@@ -19,6 +19,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from sousbot import gitops
 from sousbot.handoff import parse_worker_output
@@ -120,6 +121,7 @@ def run_test_command(
     codex: str = "codex",
     timeout_s: float = TEST_TIMEOUT_S,
     log_path: Path | None = None,
+    on_start: Callable[[int], None] | None = None,
 ) -> TestRun:
     argv = split_command(test_command)
     sandboxed = use_sandbox and sandbox_available(workdir, codex)
@@ -161,6 +163,8 @@ def run_test_command(
             )
         except OSError as exc:
             return TestRun(command=argv, exit_code=None, sandboxed=sandboxed, output_tail=str(exc))
+        if on_start is not None:
+            on_start(process.pid)
         try:
             process.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
@@ -215,11 +219,12 @@ def recheck(
     codex: str = "codex",
     log_path: Path | None = None,
     timeout_s: float = TEST_TIMEOUT_S,
+    on_start: Callable[[int], None] | None = None,
 ) -> RecheckResult:
     """Recheck the committed work between `base` and HEAD."""
     test = run_test_command(
         workdir, test_command, env=env, use_sandbox=use_sandbox, codex=codex,
-        log_path=log_path, timeout_s=timeout_s,
+        log_path=log_path, timeout_s=timeout_s, on_start=on_start,
     )
     files = gitops.changed_files(workdir, base)
     return RecheckResult(

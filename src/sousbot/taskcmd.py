@@ -31,6 +31,7 @@ from sousbot.engine import (
     Engine,
     find_store_for_task,
     resume_after_brake,
+    worker_runs_counted,
 )
 from sousbot.events import parse_events_file
 from sousbot.state import RunStore, iso, now, parse_iso
@@ -167,7 +168,7 @@ def _start_claimed(
                 1, f"refused: an open PR for this task already exists from another run: {pr.url}"
             )
 
-    used = ctx.store.worker_runs_used()
+    used = worker_runs_counted(ctx.store)
     reason = budget_reason(used, ctx.tasks.worker_run_budget)
     if reason:
         return Outcome(1, f"refused: {reason}")

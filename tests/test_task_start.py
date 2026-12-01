@@ -263,3 +263,29 @@ def test_fresh_stops_a_dead_runners_worker(project: Path) -> None:
     finally:
         if worker.poll() is None:
             worker.kill()
+
+
+def test_recheck_test_process_is_recorded(project: Path, fake_codex) -> None:
+    (project / "check.py").write_text(
+        "import time, pathlib, sys\ntime.sleep(2)\n"
+        "sys.exit(0 if pathlib.Path('result.txt').exists() else 1)\n"
+    )
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "slow check")
+    git(project, "push", "-q", "origin", "main")
+    fake_codex.set({"builder": [{"write": {"result.txt": "pass\n"}}], "reviewer": [{}]})
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    seen = []
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        state = store(project).task_state("a") or {}
+        if state.get("step") == "recheck" and state.get("worker_pid"):
+            seen.append(state["worker_pid"])
+        if state.get("status") not in (None, "running"):
+            break
+        time.sleep(0.1)
+    wait_for_runner_exit(project, "a")
+    assert seen
+    assert store(project).task_state("a")["worker_pid"] is None

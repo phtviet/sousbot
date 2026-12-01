@@ -287,7 +287,9 @@ class Engine:
             use_sandbox=self.use_sandbox,
             log_path=log_path,
             timeout_s=self.test_timeout_s,
+            on_start=lambda pid: self.update(worker_pid=pid),  # stopped by task start if we die
         )
+        self.update(worker_pid=None)
         level = apply_level(state.get("level", self.task.level), result.stop_files)
         handoff = build_handoff(
             task=self.task_id,
