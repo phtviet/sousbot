@@ -14,7 +14,7 @@ The section looks like this:
     - `gh release create`
 
 Globs are matched against paths relative to the repo root, with `/` as the
-separator. `*` and `?` stay inside one folder; `**` crosses folders.
+separator and ignoring case (Windows file names are case-insensitive). `*` and `?` stay inside one folder; `**` crosses folders.
 """
 
 from __future__ import annotations
@@ -114,7 +114,8 @@ def glob_to_regex(pattern: str) -> re.Pattern[str]:
         else:
             out.append(re.escape(pattern[i]))
             i += 1
-    return re.compile("".join(out) + r"\Z")
+    # Case-insensitive: on Windows `agents.md` is the same file as `AGENTS.md`.
+    return re.compile("".join(out) + r"\Z", re.IGNORECASE)
 
 
 def matching_globs(path: str, globs: list[str]) -> list[str]:

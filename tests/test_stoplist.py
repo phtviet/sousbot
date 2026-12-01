@@ -82,6 +82,9 @@ GLOBS = ["hooks/**", "docs/briefs/**", "AGENTS.md", "src/*.cfg", "**/secrets.py"
         "src/sousbot/./secrets.py",
         "hooks/x/../guard.py",
         "docs//briefs/0001-tasks.json",
+        "agents.md",
+        "HOOKS/Guard.py",
+        "src/sousbot/SECRETS.py",
     ],
 )
 def test_globs_match(path: str) -> None:
