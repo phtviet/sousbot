@@ -82,11 +82,15 @@ def emit(event: dict) -> None:
 
 
 def run_exec(args: list) -> int:
+    if os.environ.get("FAKE_CODEX_NO_STDIN"):
+        log({"argv": args, "role": "no-stdin", "pid": os.getpid()})
+        time.sleep(float(os.environ["FAKE_CODEX_NO_STDIN"]))
+        return 0
     prompt = sys.stdin.read()
     first = prompt.splitlines()[0] if prompt else ""
     role = first.split(":", 1)[1].strip() if first.startswith("Role:") else "unknown"
     workdir = Path(option(args, "--cd", "-C") or ".")
-    log({"argv": args, "cwd": os.getcwd(), "role": role, "prompt": prompt,
+    log({"argv": args, "cwd": os.getcwd(), "role": role, "prompt": prompt, "pid": os.getpid(),
          "env": {k: v for k, v in os.environ.items() if k.startswith(("UV_", "SOUSBOT_"))}})
     response = take_response(role)
     if response.get("silent"):

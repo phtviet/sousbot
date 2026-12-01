@@ -133,3 +133,43 @@ def test_prompts_carry_the_rules() -> None:
 
 def test_schema_file_is_valid_json() -> None:
     assert json.loads(WORKER_OUTPUT_SCHEMA.read_text(encoding="utf-8"))["type"] == "object"
+
+
+def process_alive(pid: int) -> bool:
+    import os
+    import subprocess
+
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in out
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_timeout_applies_even_when_the_worker_never_reads_its_prompt(tmp_path: Path, fake_codex, monkeypatch) -> None:
+    monkeypatch.setenv("FAKE_CODEX_NO_STDIN", "30")
+    req = request(tmp_path, timeout_s=1)
+    req.prompt = "x" * 2_000_000
+    started = time.monotonic()
+    result = CodexWorker(poll_seconds=0.05).run(req)
+    assert result.timed_out
+    assert time.monotonic() - started < 20
+
+
+def test_interrupted_wait_stops_the_worker(tmp_path: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"sleep": 30}]})
+
+    def interrupt() -> None:
+        if fake_codex.calls("builder"):
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        CodexWorker(poll_seconds=0.05).run(request(tmp_path), on_poll=interrupt)
+    pid = fake_codex.calls("builder")[0]["pid"]
+    deadline = time.monotonic() + 10
+    while process_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not process_alive(pid)

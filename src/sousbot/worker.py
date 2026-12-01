@@ -12,6 +12,7 @@ import os
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -117,6 +118,15 @@ def popen_group_kwargs() -> dict:
     return {"start_new_session": True}
 
 
+def _write_stdin(process: subprocess.Popen, data: bytes) -> None:
+    assert process.stdin is not None
+    try:
+        process.stdin.write(data)
+        process.stdin.close()
+    except (BrokenPipeError, OSError, ValueError):
+        pass
+
+
 class CodexWorker:
     """Runs a worker with `codex exec`."""
 
@@ -167,20 +177,25 @@ class CodexWorker:
                 env=env,
                 **popen_group_kwargs(),
             )
-            assert process.stdin is not None
+            # Write the prompt from a thread: a worker that never reads stdin must
+            # not block the runner before the timeout can apply.
+            writer = threading.Thread(
+                target=_write_stdin, args=(process, request.prompt.encode("utf-8")), daemon=True
+            )
+            writer.start()
             try:
-                process.stdin.write(request.prompt.encode("utf-8"))
-                process.stdin.close()
-            except (BrokenPipeError, OSError):
-                pass
-            while process.poll() is None:
-                if on_poll is not None:
-                    on_poll()
-                if request.timeout_s is not None and time.monotonic() - started > request.timeout_s:
-                    timed_out = True
-                    kill_tree(process)
-                    break
-                time.sleep(self.poll_seconds)
+                while process.poll() is None:
+                    if on_poll is not None:
+                        on_poll()
+                    if request.timeout_s is not None and time.monotonic() - started > request.timeout_s:
+                        timed_out = True
+                        kill_tree(process)
+                        break
+                    time.sleep(self.poll_seconds)
+            finally:
+                # Never leave a worker running in the worktree when the runner stops.
+                kill_tree(process)
+                writer.join(timeout=5)
         end = now()
         last_message = None
         if request.last_message_path.exists():
