@@ -1,0 +1,84 @@
+import pytest
+
+from conftest import git
+from sousbot import github
+from sousbot.github import GitHubError
+
+
+def test_task_pr_state(fake_gh) -> None:
+    assert github.task_pr_state("acme/app", "task/0001-a") == ("none", None)
+    fake_gh.add_pr("task/0001-a", state="closed")
+    assert github.task_pr_state("acme/app", "task/0001-a")[0] == "none"
+    number = fake_gh.add_pr("task/0001-a")
+    state, pr = github.task_pr_state("acme/app", "task/0001-a")
+    assert state == "open" and pr.number == number
+    fake_gh.add_pr("task/0001-a", state="closed", merged=True)
+    assert github.task_pr_state("acme/app", "task/0001-a")[0] == "merged"
+    assert github.task_pr_state("acme/app", "task/0001-b") == ("none", None)
+    call = fake_gh.calls()[0]
+    assert call["method"] == "GET" and call["path"] == "repos/acme/app/pulls"
+    assert call["fields"] == {"head": "acme:task/0001-a", "state": "all", "per_page": "100"}
+
+
+def test_create_pr_and_comment(fake_gh) -> None:
+    body = 'Line with "quotes", & ampersand | pipe ^ caret %PATH% and <angle>.\nSecond line.'
+    pr = github.create_pr("acme/app", head="task/0001-a", base="main", title="t: a & b", body=body)
+    assert pr.number == 1 and pr.state == "open" and not pr.merged
+    assert pr.url == "https://github.com/acme/app/pull/1"
+    stored = fake_gh.state()["pulls"][0]
+    assert stored["body"] == body and stored["title"] == "t: a & b"
+    comment_id = github.comment("acme/app", 1, body)
+    assert comment_id >= 1000
+    assert fake_gh.state()["comments"]["1"][0]["body"] == body
+    assert github.get_pr("acme/app", 1).head == "task/0001-a"
+
+
+def test_transient_failures_are_retried(fake_gh) -> None:
+    state = fake_gh.state()
+    state["fail"] = [{"method": "GET", "path": "pulls", "times": 2, "message": "HTTP 502: Bad Gateway"}]
+    fake_gh.set(state)
+    assert github.task_pr_state("acme/app", "task/0001-a") == ("none", None)
+    assert len(fake_gh.calls()) == 3
+
+
+def test_persistent_failure_raises(fake_gh) -> None:
+    state = fake_gh.state()
+    state["fail"] = [{"path": "pulls", "times": 9, "message": "connection reset"}]
+    fake_gh.set(state)
+    with pytest.raises(GitHubError, match="connection reset"):
+        github.prs_for_branch("acme/app", "task/0001-a")
+    assert len(fake_gh.calls()) == github.RETRIES
+
+
+def test_client_errors_are_not_retried(fake_gh) -> None:
+    with pytest.raises(GitHubError, match="HTTP 404"):
+        github.get_pr("acme/app", 99)
+    assert len(fake_gh.calls()) == 1
+
+
+def test_missing_gh(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with pytest.raises(GitHubError, match="gh not found"):
+        github.get_pr("acme/app", 1)
+
+
+@pytest.mark.parametrize(
+    ("url", "slug"),
+    [
+        ("https://github.com/phtviet/sousbot.git", "phtviet/sousbot"),
+        ("https://github.com/phtviet/sousbot", "phtviet/sousbot"),
+        ("git@github.com:phtviet/sousbot.git", "phtviet/sousbot"),
+        ("ssh://git@github.com/phtviet/sousbot.git\n", "phtviet/sousbot"),
+        ("/tmp/local/remote.git", None),
+    ],
+)
+def test_parse_slug(url: str, slug) -> None:
+    assert github.parse_slug(url) == slug
+
+
+def test_repo_slug_from_origin(repo, monkeypatch) -> None:
+    monkeypatch.delenv("SOUSBOT_REPO", raising=False)
+    git(repo, "remote", "add", "origin", "https://github.com/acme/widget.git")
+    assert github.repo_slug(repo) == "acme/widget"
+    monkeypatch.setenv("SOUSBOT_REPO", "other/name")
+    assert github.repo_slug(repo) == "other/name"

@@ -1,0 +1,158 @@
+"""A thin wrapper over `gh api` (REST only).
+
+Whether a task is done, and the state of its PR, are always read from GitHub
+(R18). Free text (titles, bodies, comments) is sent as a JSON file with
+`--input`, never on the command line, so quoting cannot break it on Windows.
+Calls that fail for reasons other than a 4xx answer are retried.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from sousbot import gitops
+
+RETRIES = 3
+RETRY_SLEEP_S = 3.0
+
+
+class GitHubError(Exception):
+    """A `gh` call failed."""
+
+
+@dataclass
+class PullRequest:
+    number: int
+    state: str  # "open" or "closed"
+    merged: bool
+    url: str
+    head: str
+    base: str
+    title: str = ""
+
+    @classmethod
+    def from_api(cls, data: dict) -> "PullRequest":
+        return cls(
+            number=int(data["number"]),
+            state=str(data.get("state", "")),
+            merged=bool(data.get("merged_at")) or bool(data.get("merged")),
+            url=str(data.get("html_url", "")),
+            head=str((data.get("head") or {}).get("ref", "")),
+            base=str((data.get("base") or {}).get("ref", "")),
+            title=str(data.get("title", "")),
+        )
+
+
+def _gh() -> str:
+    found = shutil.which("gh")
+    if not found:
+        raise GitHubError("gh not found on PATH")
+    return found
+
+
+def _is_client_error(message: str) -> bool:
+    return bool(re.search(r"HTTP 4\d\d", message))
+
+
+def gh_api(
+    path: str,
+    *,
+    method: str = "GET",
+    fields: dict[str, str] | None = None,
+    payload: dict | None = None,
+) -> object:
+    """Call `gh api` and return the parsed JSON answer."""
+    command = [_gh(), "api", "-X", method, path]
+    for key, value in (fields or {}).items():
+        command += ["-f", f"{key}={value}"]
+    input_path = None
+    if payload is not None:
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".json", delete=False, encoding="utf-8"
+        )
+        with handle:
+            json.dump(payload, handle)
+        input_path = handle.name
+        command += ["--input", input_path]
+    try:
+        last_error = ""
+        for attempt in range(RETRIES):
+            result = subprocess.run(
+                command, capture_output=True, text=True, encoding="utf-8", errors="replace"
+            )
+            if result.returncode == 0:
+                text = result.stdout.strip()
+                return json.loads(text) if text else None
+            last_error = (result.stderr or result.stdout).strip()
+            if _is_client_error(last_error):
+                break
+            if attempt < RETRIES - 1:
+                time.sleep(RETRY_SLEEP_S * (attempt + 1))
+        raise GitHubError(f"gh api {method} {path} failed: {last_error}")
+    finally:
+        if input_path:
+            os.unlink(input_path)
+
+
+def parse_slug(url: str) -> str | None:
+    match = re.search(r"github\.com[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$", url.strip())
+    return f"{match.group(1)}/{match.group(2)}" if match else None
+
+
+def repo_slug(repo_root: Path) -> str:
+    """`owner/name` from SOUSBOT_REPO or the `origin` remote."""
+    override = os.environ.get("SOUSBOT_REPO")
+    if override:
+        return override
+    url = gitops.git(repo_root, "remote", "get-url", "origin").stdout
+    slug = parse_slug(url)
+    if not slug:
+        raise GitHubError(f"origin is not a GitHub repository: {url.strip()}")
+    return slug
+
+
+def prs_for_branch(slug: str, branch: str) -> list[PullRequest]:
+    owner = slug.split("/")[0]
+    data = gh_api(
+        f"repos/{slug}/pulls",
+        fields={"head": f"{owner}:{branch}", "state": "all", "per_page": "100"},
+    )
+    return [PullRequest.from_api(item) for item in data or [] if item.get("head", {}).get("ref") == branch]
+
+
+def task_pr_state(slug: str, branch: str) -> tuple[str, PullRequest | None]:
+    """("merged", pr), ("open", pr) or ("none", None) for a task branch."""
+    prs = prs_for_branch(slug, branch)
+    for pr in prs:
+        if pr.merged:
+            return "merged", pr
+    for pr in prs:
+        if pr.state == "open":
+            return "open", pr
+    return "none", None
+
+
+def get_pr(slug: str, number: int) -> PullRequest:
+    return PullRequest.from_api(gh_api(f"repos/{slug}/pulls/{number}"))
+
+
+def create_pr(slug: str, *, head: str, base: str, title: str, body: str) -> PullRequest:
+    data = gh_api(
+        f"repos/{slug}/pulls",
+        method="POST",
+        payload={"title": title, "head": head, "base": base, "body": body},
+    )
+    return PullRequest.from_api(data)
+
+
+def comment(slug: str, number: int, body: str) -> int:
+    data = gh_api(f"repos/{slug}/issues/{number}/comments", method="POST", payload={"body": body})
+    return int(data["id"])
