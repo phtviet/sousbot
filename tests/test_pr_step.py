@@ -101,7 +101,8 @@ def test_comment_failure_is_resumed_without_duplicates(project: Path, fake_codex
     state = run(project)
     assert state["status"] == "failed" and "HTTP 502" in state["error"]
     store = RunStore.for_brief(project, "0001")
-    store.update_task("a", status="running", error=None)
+    outcome = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    assert outcome.code == 0 and "continuing at step pr" in outcome.message
     run_task(project, project / TASKS, "a")
     state = store.task_state("a")
     assert state["step"] == "pr_open"
