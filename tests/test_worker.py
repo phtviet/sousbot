@@ -173,3 +173,18 @@ def test_interrupted_wait_stops_the_worker(tmp_path: Path, fake_codex) -> None:
     while process_alive(pid) and time.monotonic() < deadline:
         time.sleep(0.1)
     assert not process_alive(pid)
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="process groups are POSIX")
+def test_background_tool_left_by_a_worker_is_stopped(tmp_path: Path, fake_codex) -> None:
+    import sys
+
+    late = tmp_path / "wt" / "late.txt"
+    writer = tmp_path / "late_writer.py"
+    writer.write_text(f"import time\ntime.sleep(2)\nopen({str(late)!r}, 'w').write('x')\n")
+    script = tmp_path / "spawn_late_writer.py"
+    script.write_text(f"import subprocess, sys\nsubprocess.Popen([sys.executable, {str(writer)!r}])\n")
+    fake_codex.set({"builder": [{"spawn": [sys.executable, str(script)]}]})
+    CodexWorker(poll_seconds=0.05).run(request(tmp_path))
+    time.sleep(3)
+    assert not late.exists()

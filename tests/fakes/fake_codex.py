@@ -99,6 +99,8 @@ def run_exec(args: list) -> int:
 
     emit({"type": "thread.started", "thread_id": "fake-thread"})
     emit({"type": "turn.started"})
+    if response.get("spawn"):
+        subprocess.run(response["spawn"])  # starts a tool that outlives this worker
     for rel, content in response.get("write", {}).items():
         target = workdir / rel
         target.parent.mkdir(parents=True, exist_ok=True)

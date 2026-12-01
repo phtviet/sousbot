@@ -92,6 +92,13 @@ def find_executable(name: str) -> str:
 
 def kill_tree(process: subprocess.Popen) -> None:
     """Stop a process and its children (Codex starts shells and tools)."""
+    if os.name != "nt":
+        # The group can outlive its leader (a tool left running in the background),
+        # so signal it even when the leader has already exited.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
     if process.poll() is not None:
         return
     if os.name == "nt":
