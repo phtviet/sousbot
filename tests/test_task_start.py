@@ -289,3 +289,26 @@ def test_recheck_test_process_is_recorded(project: Path, fake_codex) -> None:
     wait_for_runner_exit(project, "a")
     assert seen
     assert store(project).task_state("a")["worker_pid"] is None
+
+
+def test_setup_command_is_recorded_while_it_runs(project: Path, fake_bin: Path, tmp_path: Path) -> None:
+    (project / "uv.lock").write_text("version = 1\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "lock")
+    git(project, "push", "-q", "origin", "main")
+    slow_uv = tmp_path / "slow_uv.py"
+    slow_uv.write_text("import time\ntime.sleep(2)\n")
+    make_shim(fake_bin, "uv", slow_uv)
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    seen = None
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and not seen:
+        state = store(project).task_state("a") or {}
+        if state.get("step") == "setup":
+            seen = state.get("worker_pid")
+        time.sleep(0.05)
+    wait_for_runner_exit(project, "a")
+    assert seen
+    assert store(project).task_state("a")["worker_pid"] is None

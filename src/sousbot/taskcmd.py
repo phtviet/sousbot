@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -37,7 +38,7 @@ from sousbot.events import parse_events_file
 from sousbot.state import RunStore, iso, now, parse_iso
 from sousbot.stoplist import SousbotConfig, read_config
 from sousbot.tasks import Task, TaskList, load_task_list
-from sousbot.worker import CodexWorker, stop_process_tree
+from sousbot.worker import CodexWorker, kill_tree, popen_group_kwargs, stop_process_tree
 
 WAIT_DEFAULT_S = 540
 WAIT_POLL_S = 1.0
@@ -282,6 +283,30 @@ def _exclude_in_worktree(worktree: Path, pattern: str) -> None:
             handle.write(pattern + "\n")
 
 
+def _run_tracked(
+    engine: Engine, argv: list[str], cwd: Path, env: dict[str, str], timeout_s: float
+) -> tuple[int | None, str]:
+    """Run a setup command in its own process group, recorded so that `task start`
+    can stop it if this runner dies. Returns (exit code or None on timeout, output tail)."""
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.Popen(
+            argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=output,
+            stderr=subprocess.STDOUT, **popen_group_kwargs(),
+        )
+        engine.update(worker_pid=process.pid)
+        code: int | None = None
+        try:
+            code = process.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            code = None
+        finally:
+            kill_tree(process)
+            engine.update(worker_pid=None)
+        output.seek(0)
+        text = output.read().decode("utf-8", errors="replace").strip()
+    return code, "\n".join(text.splitlines()[-5:])
+
+
 def step_setup(engine: Engine, ctx: TaskContext) -> None:
     """Create the worktree from origin/main and install dependencies (online, once)."""
     worktree = ctx.worktree
@@ -320,16 +345,11 @@ def step_setup(engine: Engine, ctx: TaskContext) -> None:
         # `uv lock` or `uv run` still works after a worker bumps the version.
         for args in (["sync", "--frozen"], ["lock", "--refresh", "--check"]):
             label = "uv " + " ".join(args)
-            try:
-                result = subprocess.run(
-                    [uv, *args], cwd=worktree, env=env, capture_output=True,
-                    text=True, encoding="utf-8", errors="replace", timeout=SYNC_TIMEOUT_S,
-                )
-            except subprocess.TimeoutExpired:
+            code, tail = _run_tracked(engine, [uv, *args], worktree, env, SYNC_TIMEOUT_S)
+            if code is None:
                 engine.update(status=FAILED, error=f"setup: {label} timed out")
                 return
-            if result.returncode != 0:
-                tail = "\n".join((result.stderr or result.stdout).strip().splitlines()[-5:])
+            if code != 0:
                 engine.update(status=FAILED, error=f"setup: {label} failed: {tail}")
                 return
     engine.update(step="build", attempt=0, base_sha=gitops.head_sha(worktree))
