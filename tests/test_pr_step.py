@@ -96,7 +96,7 @@ def test_never_pushes_a_non_task_branch(project: Path, fake_codex, fake_gh) -> N
 def test_comment_failure_is_resumed_without_duplicates(project: Path, fake_codex, fake_gh) -> None:
     fake_codex.set({"builder": [PASS], "reviewer": [{}]})
     data = fake_gh.state()
-    data["fail"] = [{"method": "POST", "path": "comments", "times": 3, "message": "HTTP 502"}]
+    data["fail"] = [{"method": "POST", "path": "comments", "times": 1, "message": "HTTP 502"}]
     fake_gh.set(data)
     state = run(project)
     assert state["status"] == "failed" and "HTTP 502" in state["error"]
@@ -135,3 +135,36 @@ def test_handoff_json_is_kept(project: Path, fake_codex, fake_gh) -> None:
     store = RunStore.for_brief(project, "0001")
     first = json.loads((store.handoffs_dir / f"{state['handoffs'][0]}.json").read_text())
     assert first["schema_version"] == 1 and first["verified_by_runner"] == "yes"
+
+
+def run_with_lost_pr_answer(project: Path, fake_codex, fake_gh) -> dict:
+    """The PR POST fails, and so does the check for a PR that GitHub might have made."""
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    data = fake_gh.state()
+    data["fail"] = [{"method": "POST", "path": "pulls", "times": 1, "message": "connection reset"},
+                    {"method": "GET", "path": "pulls", "times": 3, "message": "HTTP 502"}]
+    fake_gh.set(data)
+    run_task(project, project / TASKS, "a")
+    return RunStore.for_brief(project, "0001").task_state("a")
+
+
+def test_pr_created_but_not_recorded_is_adopted(project: Path, fake_codex, fake_gh) -> None:
+    state = run_with_lost_pr_answer(project, fake_codex, fake_gh)
+    assert state["status"] == "failed" and state["step"] == "pr" and not state.get("pr")
+    fake_gh.add_pr("task/0001-a", sha=state["pushed_sha"])  # what GitHub really did
+
+    outcome = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    assert outcome.code == 0, outcome.message
+    run_task(project, project / TASKS, "a")
+    final = RunStore.for_brief(project, "0001").task_state("a")
+    assert final["step"] == "pr_open"
+    assert len(fake_gh.state()["pulls"]) == 1
+    assert len(fake_gh.state()["comments"]["1"]) == 2
+
+
+def test_open_pr_with_another_head_is_still_refused(project: Path, fake_codex, fake_gh) -> None:
+    run_with_lost_pr_answer(project, fake_codex, fake_gh)
+    fake_gh.add_pr("task/0001-a", sha="0" * 40)
+    outcome = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    assert outcome.code == 1 and "from another run" in outcome.message

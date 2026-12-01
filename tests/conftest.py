@@ -105,13 +105,14 @@ class FakeGitHub:
     def state(self) -> dict:
         return json.loads(self.state_path.read_text(encoding="utf-8"))
 
-    def add_pr(self, branch: str, state: str = "open", merged: bool = False, base: str = "main") -> int:
+    def add_pr(self, branch: str, state: str = "open", merged: bool = False, base: str = "main",
+               sha: str = "") -> int:
         data = self.state()
         number = data.get("next_number", 1)
         data["next_number"] = number + 1
         data.setdefault("pulls", []).append({
             "number": number, "state": state, "merged_at": "2026-12-01T00:00:00Z" if merged else None,
-            "title": branch, "body": "", "head": {"ref": branch}, "base": {"ref": base},
+            "title": branch, "body": "", "head": {"ref": branch, "sha": sha}, "base": {"ref": base},
             "html_url": f"https://github.com/acme/app/pull/{number}",
         })
         self.set(data)

@@ -166,6 +166,16 @@ def _start_claimed(
     local = ctx.store.task_state(task_id)
     if pr_state == "open":
         ours = local is not None and (local.get("pr") or {}).get("number") == pr.number
+        if (
+            not ours
+            and local is not None
+            and local.get("step") == "pr"
+            and pr.head_sha
+            and pr.head_sha == local.get("pushed_sha")
+        ):
+            # This run opened it, but the answer was lost before it was recorded.
+            ctx.store.update_task(task_id, pr={"number": pr.number, "url": pr.url})
+            ours = True
         if not ours:
             return Outcome(
                 1, f"refused: an open PR for this task already exists from another run: {pr.url}"
