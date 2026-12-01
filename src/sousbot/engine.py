@@ -171,6 +171,7 @@ class Engine:
             name=name,
             env=task_env(self.worktree),
             timeout_s=self.worker_timeout_s,
+            on_start=lambda pid: self.update(worker_pid=pid),
         )
         self.update(
             attempt=attempt,
@@ -182,6 +183,7 @@ class Engine:
             },
         )
         result = self.worker.run(request)
+        self.update(worker_pid=None)
         output, errors, retry = check_handoff(result.last_message, attempt)
         if output is not None and (result.timed_out or result.exit_code != 0):
             # A handoff from a run that failed is not trusted, however valid it looks.

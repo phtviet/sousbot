@@ -36,7 +36,7 @@ from sousbot.events import parse_events_file
 from sousbot.state import RunStore, iso, now, parse_iso
 from sousbot.stoplist import SousbotConfig, read_config
 from sousbot.tasks import Task, TaskList, load_task_list
-from sousbot.worker import CodexWorker
+from sousbot.worker import CodexWorker, stop_process_tree
 
 WAIT_DEFAULT_S = 540
 WAIT_POLL_S = 1.0
@@ -192,6 +192,10 @@ def _start_claimed(
         if status == RUNNING:
             if pid_alive(local.get("pid")):
                 return Outcome(1, f"refused: {task_id} is already running (pid {local.get('pid')})")
+            if local.get("worker_pid"):
+                # The dead runner's worker may still be running in the worktree.
+                stop_process_tree(int(local["worker_pid"]))
+                ctx.store.update_task(task_id, worker_pid=None)
             pid = spawn(ctx)
             return Outcome(0, f"{task_id}: the runner had ended; continuing at step {local.get('step')} (pid {pid})")
         if status == NEEDS_PLANNER:

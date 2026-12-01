@@ -44,6 +44,7 @@ class WorkerRequest:
     schema: Path = WORKER_OUTPUT_SCHEMA
     env: dict[str, str] = field(default_factory=dict)
     timeout_s: float | None = None
+    on_start: Callable[[int], None] | None = None  # gets the worker's pid
 
     @property
     def events_path(self) -> Path:
@@ -119,6 +120,17 @@ def kill_tree(process: subprocess.Popen) -> None:
         process.kill()
 
 
+def stop_process_tree(pid: int) -> None:
+    """Stop a worker left running by a runner that died (only its pid is known)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, check=False)
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL)  # workers lead their own process group
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def popen_group_kwargs() -> dict:
     """Start a child in its own process group so it can be stopped as a whole."""
     if os.name == "nt":
@@ -190,6 +202,8 @@ class CodexWorker:
                 env=env,
                 **popen_group_kwargs(),
             )
+            if request.on_start is not None:
+                request.on_start(process.pid)
             # Write the prompt from a thread: a worker that never reads stdin must
             # not block the runner before the timeout can apply.
             writer = threading.Thread(

@@ -214,3 +214,36 @@ def test_fresh_never_removes_another_tasks_worktree(project: Path, fake_codex) -
     outcome = start(project, fresh=True)
     assert outcome.code == 1 and "never removes another task's worktree" in outcome.message
     assert (worktree / "unsaved.txt").read_text() == "work in progress"
+
+
+def test_worker_of_a_dead_runner_is_stopped_before_restarting(project: Path) -> None:
+    from sousbot.background import pid_alive
+    from sousbot.worker import popen_group_kwargs
+
+    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **popen_group_kwargs())
+    try:
+        store(project).replace_task("a", {"status": "running", "step": "build", "pid": dead_pid(),
+                                          "worker_pid": worker.pid})
+        outcome = start(project)
+        assert outcome.code == 0 and "continuing at step build" in outcome.message
+        worker.wait(timeout=10)
+        assert not pid_alive(worker.pid)
+        assert store(project).task_state("a")["worker_pid"] is None
+    finally:
+        if worker.poll() is None:
+            worker.kill()
+
+
+def test_worker_pid_is_recorded_while_it_runs(project: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"write": {"result.txt": "pass\n"}, "sleep": 2}], "reviewer": [{}]})
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    seen = None
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and not seen:
+        seen = (store(project).task_state("a") or {}).get("worker_pid")
+        time.sleep(0.1)
+    wait_for_runner_exit(project, "a")
+    assert seen
+    assert store(project).task_state("a")["worker_pid"] is None
