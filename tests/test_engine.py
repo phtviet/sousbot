@@ -315,3 +315,20 @@ def test_blocked_reviewer_gets_the_retry_ruling(repo: Path, fake_codex) -> None:
     apply_decision(engine.store, "t1", {"decision": "retry", "ruling": "No, it was removed."})
     assert engine.run()["step"] == "push"
     assert "No, it was removed." in fake_codex.calls("reviewer")[1]["prompt"]
+
+
+def test_worker_waiting_for_its_recheck_counts_toward_the_budget(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS]})
+    engine = make_engine(repo, budget=1)
+
+    def build_then_stop(state: dict) -> None:
+        Engine.step_build(engine, state)
+        (repo / "STOP").write_text("")
+
+    engine.handlers["build"] = build_then_stop
+    engine.run()
+    assert engine.store.worker_runs_used() == 0  # not logged until its recheck
+    from sousbot.engine import worker_runs_counted
+
+    assert worker_runs_counted(engine.store) == 1
+    (repo / "STOP").unlink()

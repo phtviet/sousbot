@@ -50,6 +50,12 @@ class DecisionError(Exception):
     """A planner decision that does not fit the task's state."""
 
 
+def worker_runs_counted(store: RunStore) -> int:
+    """Worker runs in the run log, plus finished ones still waiting for their recheck."""
+    pending = sum(1 for t in store.read_state()["tasks"].values() if isinstance(t, dict) and t.get("pending_record"))
+    return store.worker_runs_used() + pending
+
+
 def task_env(worktree: Path) -> dict[str, str]:
     """Workers and the recheck run offline against dependencies installed at setup."""
     return {"UV_OFFLINE": "1", "UV_CACHE_DIR": str(worktree / ".uv-cache")}
@@ -144,7 +150,7 @@ class Engine:
 
     def run_worker(self, state: dict, role: str, prompt: str) -> tuple[dict | None, object] | None:
         """Run one worker. Returns (output or None, result), or None when a brake stopped it."""
-        used = self.store.worker_runs_used()
+        used = worker_runs_counted(self.store)
         reason = budget_reason(used, self.tasks.worker_run_budget)
         if reason:
             self.stop(reason, brake=BRAKE_BUDGET, resume_step=state["step"])
