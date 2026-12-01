@@ -104,3 +104,23 @@ def test_run_log_counts_worker_runs_and_survives_a_cut_line(tmp_path: Path) -> N
         handle.write('{"type": "worker_run", "ro')
     assert store.worker_runs_used() == 2
     assert len(store.read_log()) == 3
+
+
+def test_record_after_a_torn_line_is_kept(tmp_path: Path) -> None:
+    store = RunStore.for_brief(tmp_path, "0001")
+    store.append_log({"type": "worker_run", "n": 1})
+    with open(store.log_path, "a", encoding="utf-8") as handle:
+        handle.write('{"type": "worker_run", "n"')
+    store.append_log({"type": "worker_run", "n": 3})
+    assert [r["n"] for r in store.read_log()] == [1, 3]
+    assert store.worker_runs_used() == 2
+
+
+def test_cut_multibyte_character_does_not_hide_earlier_records(tmp_path: Path) -> None:
+    store = RunStore.for_brief(tmp_path, "0001")
+    store.append_log({"type": "worker_run", "note": "café"})
+    with open(store.log_path, "ab") as handle:
+        handle.write('{"type": "worker_run", "note": "caf'.encode() + "é".encode()[:1])
+    assert store.worker_runs_used() == 1
+    store.append_log({"type": "worker_run", "note": "après"})
+    assert [r["note"] for r in store.read_log()] == ["café", "après"]

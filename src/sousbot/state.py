@@ -171,8 +171,15 @@ class RunStore:
 
     def append_log(self, record: dict) -> None:
         self.ensure()
-        line = json.dumps(record, ensure_ascii=False) + "\n"
-        with open(self.log_path, "a", encoding="utf-8", newline="\n") as handle:
+        line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
+        with open(self.log_path, "ab") as handle:
+            if handle.tell() > 0:
+                # A crash can leave the last line without its newline: end it first,
+                # so this record does not join the broken one and get lost with it.
+                with open(self.log_path, "rb") as reader:
+                    reader.seek(-1, os.SEEK_END)
+                    if reader.read(1) != b"\n":
+                        line = b"\n" + line
             handle.write(line)
             handle.flush()
             os.fsync(handle.fileno())
@@ -181,7 +188,8 @@ class RunStore:
         if not self.log_path.exists():
             return []
         records = []
-        for line in self.log_path.read_text(encoding="utf-8").splitlines():
+        # errors="replace": a crash can cut a character in half at the end.
+        for line in self.log_path.read_bytes().decode("utf-8", errors="replace").splitlines():
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:
