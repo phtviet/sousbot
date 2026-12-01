@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.2 - 2026-12-02
+
+- Add brief 0001: sousbot core loop (`docs/briefs/0001-core-loop.md`).
+- The version test now reads the expected version from `pyproject.toml`, so a version
+  bump no longer needs a test edit.
+
 ## 0.0.1 - 2026-12-01
 
 - Add the Python package and `sousbot --version` command.
