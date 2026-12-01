@@ -1,0 +1,226 @@
+"""Run folders, the atomic state file and the run log (R18, R19).
+
+Layout, one run folder per brief on this machine:
+
+    .sousbot/runs/<run-id>/
+        state.json       progress of each task (step, round, status), written atomically
+        run-log.jsonl    one record per worker run, then summary records
+        handoffs/        one JSON and one markdown file per handoff
+        workers/         Codex `--json` events and stderr of each worker run
+        decisions/       the planner's decisions, as given to `sousbot task decide`
+
+Only progress lives here. Whether a task is done, and the state of PRs, CI and
+reviews, are always read from GitHub.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator
+
+STATE_SCHEMA_VERSION = 1
+LOCK_STALE_SECONDS = 60
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def parse_iso(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _replace_with_retries(source: Path, target: Path, attempts: int = 20) -> None:
+    # On Windows a rename fails while another process has the target open.
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.1)
+
+
+def atomic_write_json(path: Path, data: object) -> None:
+    """Write JSON to a temporary file in the same folder, then rename it over `path`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        _replace_with_retries(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def read_json_file(path: Path, default: object = None) -> object:
+    for attempt in range(5):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return default
+        except PermissionError:
+            time.sleep(0.1)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+class RunStore:
+    """One run folder: `<repo>/.sousbot/runs/<run-id>/`."""
+
+    def __init__(self, repo_root: Path, run_id: str) -> None:
+        self.repo_root = repo_root
+        self.run_id = run_id
+        self.path = repo_root / ".sousbot" / "runs" / run_id
+        self.state_path = self.path / "state.json"
+        self.log_path = self.path / "run-log.jsonl"
+        self.handoffs_dir = self.path / "handoffs"
+        self.workers_dir = self.path / "workers"
+        self.decisions_dir = self.path / "decisions"
+        self._lock_path = self.path / "state.lock"
+
+    @classmethod
+    def for_brief(cls, repo_root: Path, brief_number: str) -> "RunStore":
+        return cls(repo_root, f"brief-{brief_number}")
+
+    def ensure(self) -> None:
+        for folder in (self.path, self.handoffs_dir, self.workers_dir, self.decisions_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+
+    # state.json
+
+    def read_state(self) -> dict:
+        data = read_json_file(self.state_path)
+        if not isinstance(data, dict):
+            return {"schema_version": STATE_SCHEMA_VERSION, "run_id": self.run_id, "tasks": {}}
+        data.setdefault("tasks", {})
+        return data
+
+    def task_state(self, task_id: str) -> dict | None:
+        task = self.read_state()["tasks"].get(task_id)
+        return dict(task) if isinstance(task, dict) else None
+
+    def update_task(self, task_id: str, **changes: object) -> dict:
+        """Change some fields of one task's state and return the new task state."""
+        self.ensure()
+        with self._lock():
+            state = self.read_state()
+            task = dict(state["tasks"].get(task_id) or {"task": task_id})
+            task.update(changes)
+            task["updated_at"] = iso(now())
+            state["tasks"][task_id] = task
+            state["schema_version"] = STATE_SCHEMA_VERSION
+            state["run_id"] = self.run_id
+            atomic_write_json(self.state_path, state)
+            return dict(task)
+
+    def replace_task(self, task_id: str, task: dict) -> dict:
+        """Replace one task's state completely."""
+        self.ensure()
+        with self._lock():
+            state = self.read_state()
+            task = dict(task, task=task_id, updated_at=iso(now()))
+            state["tasks"][task_id] = task
+            state["schema_version"] = STATE_SCHEMA_VERSION
+            state["run_id"] = self.run_id
+            atomic_write_json(self.state_path, state)
+            return dict(task)
+
+    @contextmanager
+    def _lock(self) -> Iterator[None]:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                fd = os.open(self._lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+                break
+            except FileExistsError:
+                try:
+                    age = time.time() - self._lock_path.stat().st_mtime
+                    if age > LOCK_STALE_SECONDS:
+                        self._lock_path.unlink()
+                        continue
+                except FileNotFoundError:
+                    continue
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"state lock held: {self._lock_path}")
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            try:
+                self._lock_path.unlink()
+            except FileNotFoundError:
+                pass
+
+    # run-log.jsonl
+
+    def append_log(self, record: dict) -> None:
+        self.ensure()
+        line = json.dumps(record, ensure_ascii=False) + "\n"
+        with open(self.log_path, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(line)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def read_log(self) -> list[dict]:
+        if not self.log_path.exists():
+            return []
+        records = []
+        for line in self.log_path.read_text(encoding="utf-8").splitlines():
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # a line cut short by a crash
+            if isinstance(record, dict):
+                records.append(record)
+        return records
+
+    def worker_runs_used(self) -> int:
+        return sum(1 for r in self.read_log() if r.get("type") == "worker_run")
+
+
+def worker_run_record(
+    *,
+    role: str,
+    task: str,
+    start: datetime,
+    end: datetime,
+    turns: int,
+    input_tokens: int,
+    output_tokens: int,
+    exit: str,
+    verified: str,
+) -> dict:
+    """One run-log record for one worker run (R19).
+
+    `exit` is "ok" or a short reason such as "exit code 1".
+    `verified` is "yes" or "no" after the runner's own test run, or "n/a" for reviewers.
+    """
+    return {
+        "type": "worker_run",
+        "role": role,
+        "task": task,
+        "start": iso(start),
+        "end": iso(end),
+        "duration_s": round((end - start).total_seconds(), 1),
+        "turns": turns,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "exit": exit,
+        "verified": verified,
+    }
