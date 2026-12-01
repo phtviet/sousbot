@@ -167,7 +167,7 @@ For agents: build and review against this. It may be as long as it needs to be.
     up to 30 minutes for the review; past that, the task stops for the owner.
     Codex posts as `chatgpt-codex-connector[bot]`. A 👍 reaction from it, or a comment
     from it saying it did not find any major issues, means "reviewed, nothing found".
-    Findings arrive as review comments marked P0 to P3. After
+    Findings arrive as review comments; on GitHub Codex flags only P0 and P1. After
     merging, it deletes the remote branch and removes the worktree. A `stop` task ends as `stopped` with
     "ready for your review", and its PR stays open for the owner.
 17. Brakes, enforced by the runner: a 4th fix round is refused (the task stops); a
