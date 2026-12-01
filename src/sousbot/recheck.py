@@ -16,6 +16,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -113,8 +114,14 @@ def run_test_command(
     if not command:
         return TestRun(command=argv, exit_code=None, sandboxed=False, output_tail="empty test command")
 
-    output_file = log_path or (workdir / ".sousbot-test-output.log")
-    output_file.parent.mkdir(parents=True, exist_ok=True)
+    if log_path is None:
+        # Never in the worktree: a worker could leave a symlink there.
+        handle, name = tempfile.mkstemp(prefix="sousbot-test-", suffix=".log")
+        os.close(handle)
+        output_file = Path(name)
+    else:
+        output_file = log_path
+        output_file.parent.mkdir(parents=True, exist_ok=True)
     timed_out = False
     with open(output_file, "wb") as out:
         try:

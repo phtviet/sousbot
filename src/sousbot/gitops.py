@@ -30,8 +30,9 @@ def head_sha(cwd: Path) -> str:
 
 def changed_files(cwd: Path, base: str) -> list[str]:
     """Files that differ between `base` and HEAD."""
-    output = git(cwd, "diff", "--name-only", "--no-renames", base, "HEAD").stdout
-    return [line for line in output.splitlines() if line.strip()]
+    # -z: names come raw and NUL-separated, never quoted or escaped.
+    output = git(cwd, "diff", "--name-only", "--no-renames", "-z", base, "HEAD").stdout
+    return [name for name in output.split("\0") if name]
 
 
 def diff_text(cwd: Path, base: str) -> str:

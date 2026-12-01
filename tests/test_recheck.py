@@ -4,6 +4,8 @@ import shutil
 import sys
 from pathlib import Path
 
+import pytest
+
 from conftest import git
 from sousbot import gitops
 from sousbot.events import EventSummary
@@ -114,7 +116,27 @@ def test_output_log_is_kept_when_asked(repo: Path, tmp_path: Path, fake_codex) -
     log = tmp_path / "run" / "t1-recheck-1.log"
     recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[], log_path=log)
     assert "tests ran" in log.read_text()
-    assert not (repo / ".sousbot-test-output.log").exists()
+
+
+def test_default_output_log_never_follows_a_worker_symlink(repo: Path, tmp_path: Path, fake_codex) -> None:
+    victim = tmp_path / "outside.txt"
+    victim.write_text("keep me")
+    try:
+        (repo / ".sousbot-test-output.log").symlink_to(victim)
+    except OSError:
+        pytest.skip("symlinks need extra rights on this system")
+    base = add_change(repo, {"a.txt": "a\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
+    assert result.verified == "yes" and "tests ran" in result.test.output_tail
+    assert victim.read_text() == "keep me"
+
+
+def test_odd_file_names_still_match_stop_files(repo: Path, fake_codex) -> None:
+    name = 'hooks/odd\t"name".py' if os.name != "nt" else "hooks/odd name.py"
+    base = add_change(repo, {name: "x\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=["hooks/**"])
+    assert name in result.changed_files
+    assert name in result.stop_files
 
 
 def test_env_reaches_the_test_command(repo: Path, fake_codex) -> None:
