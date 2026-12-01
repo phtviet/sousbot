@@ -1,0 +1,150 @@
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+from conftest import git
+from sousbot import gitops
+from sousbot.events import EventSummary
+from sousbot.handoff import build_handoff, render_markdown
+from sousbot.recheck import apply_level, check_handoff, recheck, run_test_command, split_command
+
+CHECK_SCRIPT = """\
+import os, sys
+open("sandbox-flag.txt", "w").write(os.environ.get("FAKE_SANDBOXED", "0"))
+print("tests ran")
+sys.exit(int(os.environ.get("CHECK_EXIT", "0")))
+"""
+TEST_COMMAND = f'"{sys.executable}" check.py'
+
+
+def add_change(repo: Path, files: dict[str, str]) -> str:
+    base = gitops.head_sha(repo)
+    (repo / "check.py").write_text(CHECK_SCRIPT, encoding="utf-8")
+    for name, content in files.items():
+        target = repo / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    assert gitops.commit_all(repo, "change")
+    return base
+
+
+def test_passing_tests_in_the_sandbox(repo: Path, fake_codex) -> None:
+    base = add_change(repo, {"src/app.py": "x = 1\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=["hooks/**"])
+    assert result.test.exit_code == 0 and result.verified == "yes"
+    assert result.sandboxed == "yes"
+    assert (repo / "sandbox-flag.txt").read_text() == "1"
+    assert result.changed_files == ["check.py", "src/app.py"]
+    assert result.stop_files == {} and result.secrets == []
+    assert "tests ran" in result.test.output_tail
+    sandbox_calls = fake_codex.calls("sandbox")
+    assert sandbox_calls[-1]["argv"][:5] == ["sandbox", "-P", ":workspace", "-C", str(repo)]
+
+
+def test_failing_tests_mean_not_verified_whatever_the_worker_claims(repo: Path, fake_codex, monkeypatch) -> None:
+    monkeypatch.setenv("CHECK_EXIT", "1")
+    base = add_change(repo, {"src/app.py": "x = 1\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
+    assert result.test.exit_code == 1 and result.verified == "no"
+    claimed = {
+        "status": "done", "summary": "Done.", "files_changed": ["src/app.py"],
+        "claims": ['pytest printed "5 passed"'], "questions": [], "follow_ups": [],
+        "findings": [], "door": "two-way", "blast_radius": "Small.",
+    }
+    handoff = build_handoff(
+        task="t1", role="builder", attempt=1, output=claimed, events=EventSummary(), worker_exit="ok",
+        files_changed=result.changed_files, verified_by_runner=result.verified,
+        recheck_sandboxed=result.sandboxed, test_exit_code=result.test.exit_code,
+    )
+    assert handoff["verified_by_runner"] == "no"
+    assert "**Verified by runner: no**" in render_markdown(handoff)
+
+
+def test_without_a_sandbox_the_run_goes_ahead_and_says_so(repo: Path, fake_codex) -> None:
+    fake_codex.set({"sandbox": "unavailable"})
+    base = add_change(repo, {"a.txt": "a\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
+    assert result.verified == "yes" and result.sandboxed == "no"
+    assert (repo / "sandbox-flag.txt").read_text() == "0"
+
+
+def test_without_codex_the_run_goes_ahead_unsandboxed(repo: Path, monkeypatch) -> None:
+    folders = {str(Path(shutil.which("git")).parent), str(Path(sys.executable).parent)}
+    monkeypatch.setenv("PATH", os.pathsep.join(folders))
+    assert shutil.which("codex") is None
+    base = add_change(repo, {"a.txt": "a\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
+    assert result.verified == "yes" and result.sandboxed == "no"
+
+
+def test_use_sandbox_false_skips_the_probe(repo: Path, fake_codex) -> None:
+    base = add_change(repo, {"a.txt": "a\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[], use_sandbox=False)
+    assert result.sandboxed == "no" and fake_codex.calls("sandbox") == []
+
+
+def test_stop_file_changed_makes_the_task_stop_for_good(repo: Path, fake_codex) -> None:
+    base = add_change(repo, {"hooks/guard.py": "x\n", "src/a.py": "y\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=["hooks/**"])
+    assert result.stop_files == {"hooks/guard.py": ["hooks/**"]}
+    level = apply_level("go", result.stop_files)
+    assert level == "stop"
+    assert apply_level(level, {}) == "stop"
+    assert apply_level("go", {}) == "go"
+
+
+def test_secret_in_the_diff_is_found(repo: Path, fake_codex) -> None:
+    key = "AKIA" + "ABCDEFGHIJKLMNOP"
+    base = add_change(repo, {"settings.py": f"KEY = '{key}'\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
+    assert [h.describe() for h in result.secrets] == ["settings.py:1 (AWS access key id)"]
+    assert key not in result.summary()
+
+
+def test_timeout(repo: Path, fake_codex) -> None:
+    (repo / "slow.py").write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+    run = run_test_command(repo, f'"{sys.executable}" slow.py', use_sandbox=False, timeout_s=1)
+    assert run.timed_out and run.exit_code is None
+
+
+def test_output_log_is_kept_when_asked(repo: Path, tmp_path: Path, fake_codex) -> None:
+    base = add_change(repo, {"a.txt": "a\n"})
+    log = tmp_path / "run" / "t1-recheck-1.log"
+    recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[], log_path=log)
+    assert "tests ran" in log.read_text()
+    assert not (repo / ".sousbot-test-output.log").exists()
+
+
+def test_env_reaches_the_test_command(repo: Path, fake_codex) -> None:
+    (repo / "env.py").write_text("import os,sys\nsys.exit(0 if os.environ.get('UV_OFFLINE') == '1' else 5)\n")
+    run = run_test_command(repo, f'"{sys.executable}" env.py', env={"UV_OFFLINE": "1"})
+    assert run.exit_code == 0
+
+
+def test_split_command() -> None:
+    assert split_command("uv run pytest -q") == ["uv", "run", "pytest", "-q"]
+    assert split_command('"/path with space/python" -m pytest')[0] == "/path with space/python"
+
+
+def test_invalid_handoff_is_retried_once() -> None:
+    good = json.dumps({
+        "status": "done", "summary": "s", "files_changed": [], "claims": [], "questions": [],
+        "follow_ups": [], "findings": [], "door": "two-way", "blast_radius": "b",
+    })
+    assert check_handoff(good, 1)[0] is not None
+    output, errors, retry = check_handoff("not json", 1)
+    assert output is None and errors and retry
+    output, errors, retry = check_handoff("not json", 2)
+    assert output is None and not retry
+
+
+def test_changed_files_ignore_uncommitted_work(repo: Path) -> None:
+    base = gitops.head_sha(repo)
+    (repo / "loose.txt").write_text("x")
+    assert gitops.changed_files(repo, base) == []
+    assert gitops.has_changes(repo)
+    gitops.discard_changes(repo)
+    assert not gitops.has_changes(repo)
+    assert git(repo, "status", "--porcelain") == ""

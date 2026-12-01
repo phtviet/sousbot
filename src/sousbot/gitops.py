@@ -1,0 +1,58 @@
+"""Small git helpers used by the runner (never by workers)."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+
+class GitError(Exception):
+    """A git command failed."""
+
+
+def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        ["git", "-c", "core.quotepath=false", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if check and result.returncode != 0:
+        raise GitError(f"git {' '.join(args)} failed: {result.stderr.strip() or result.stdout.strip()}")
+    return result
+
+
+def head_sha(cwd: Path) -> str:
+    return git(cwd, "rev-parse", "HEAD").stdout.strip()
+
+
+def changed_files(cwd: Path, base: str) -> list[str]:
+    """Files that differ between `base` and HEAD."""
+    output = git(cwd, "diff", "--name-only", "--no-renames", base, "HEAD").stdout
+    return [line for line in output.splitlines() if line.strip()]
+
+
+def diff_text(cwd: Path, base: str) -> str:
+    """The diff between `base` and HEAD, with no context lines."""
+    return git(cwd, "diff", "--no-color", "--no-ext-diff", "--unified=0", base, "HEAD").stdout
+
+
+def has_changes(cwd: Path) -> bool:
+    return bool(git(cwd, "status", "--porcelain").stdout.strip())
+
+
+def commit_all(cwd: Path, message: str) -> bool:
+    """Commit every change in the working tree. Returns False when there was nothing."""
+    git(cwd, "add", "-A")
+    if not git(cwd, "diff", "--cached", "--quiet", check=False).returncode:
+        return False
+    git(cwd, "commit", "-q", "--no-verify", "-m", message)
+    return True
+
+
+def discard_changes(cwd: Path) -> None:
+    """Drop uncommitted changes and untracked files (ignored files stay)."""
+    git(cwd, "reset", "-q", "--hard", "HEAD")
+    git(cwd, "clean", "-q", "-fd")
