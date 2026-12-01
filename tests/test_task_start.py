@@ -132,7 +132,8 @@ def test_background_run_end_to_end(project: Path, fake_codex, fake_bin: Path, tm
     report = json.loads(wait.stdout)
     wait_for_runner_exit(project, "a")
     assert report["status"] == "stopped", report
-    assert report["step"] == "push"
+    assert report["step"] == "pr_open"
+    assert report["reason"].startswith("PR open, ready for your review")
 
     worktree = project / ".sousbot" / "worktrees" / "a"
     assert git(worktree, "rev-parse", "--abbrev-ref", "HEAD") == "task/0001-a"
@@ -167,7 +168,7 @@ def test_failed_dependency_install(project: Path, fake_bin: Path, tmp_path: Path
 
 
 def test_fresh_removes_the_old_attempt(project: Path, fake_codex) -> None:
-    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    fake_codex.set({"builder": [{"raw_output": "junk"}, {"raw_output": "junk"}]})
     from sousbot.taskcmd import spawn_runner
 
     assert start(project, spawn=spawn_runner).code == 0

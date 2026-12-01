@@ -2,7 +2,7 @@
 
 Steps: build, recheck, review, then the planner's triage through
 `sousbot task decide`, fix, recheck and review again. After review passes the
-task moves on to push and PR (t09).
+runner pushes the task branch, opens the PR and posts each handoff on it.
 
 The engine runs until the task needs the planner, stops, fails or reaches a
 step it does not handle, and then returns. Its progress lives in the run's
@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from sousbot import gitops
+from sousbot import github, gitops
 from sousbot.brakes import (
     BRAKE_BUDGET,
     BRAKE_FIX_ROUNDS,
@@ -28,7 +29,9 @@ from sousbot.brakes import (
     stop_file_reason,
 )
 from sousbot.events import parse_events_file
+from sousbot.github import GitHubError
 from sousbot.handoff import build_handoff, render_markdown
+from sousbot.prbody import pr_body, pr_title
 from sousbot.prompts import builder_prompt, fixer_prompt, reviewer_prompt
 from sousbot.recheck import apply_level, check_handoff, recheck
 from sousbot.state import RunStore, iso, now, parse_iso, worker_run_record
@@ -74,7 +77,6 @@ class Engine:
     use_sandbox: bool = True
     worker_timeout_s: float | None = WORKER_TIMEOUT_S
     test_timeout_s: float = 30 * 60
-    after_review: Callable[["Engine", dict], None] | None = None
     handlers: dict[str, Callable[[dict], None]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -83,7 +85,8 @@ class Engine:
             "recheck": self.step_recheck,
             "review": self.step_review,
             "fix": self.step_fix,
-            "push": self.step_after_review,
+            "push": self.step_push,
+            "pr": self.step_pr,
             **self.handlers,
         }
 
@@ -146,7 +149,7 @@ class Engine:
                 continue
             try:
                 handler(state)
-            except (WorkerError, gitops.GitError, OSError) as exc:
+            except (WorkerError, gitops.GitError, GitHubError, OSError) as exc:
                 self.update(status=FAILED, error=f"{step}: {exc}", worker=None)
             except Exception as exc:  # noqa: BLE001 - recorded for the planner, never silent
                 self.update(status=FAILED, error=f"{step}: {type(exc).__name__}: {exc}", worker=None)
@@ -384,11 +387,60 @@ class Engine:
             return
         self.update(step="push", review_passed_at=iso(now()))
 
-    def step_after_review(self, state: dict) -> None:
-        if self.after_review is not None:
-            self.after_review(self, state)
+    def step_push(self, state: dict) -> None:
+        """Push the task branch. Only `task/` branches are ever pushed."""
+        branch = state.get("branch") or self.tasks.branch(self.task_id)
+        if not branch.startswith("task/") or branch.split("/")[-1] in ("main", "master"):
+            self.update(status=FAILED, error=f"refusing to push branch {branch!r}")
             return
-        self.stop("review passed; pushing and opening the PR are not built yet", brake=None)
+        current = gitops.git(self.worktree, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        if current != branch:
+            self.update(status=FAILED, error=f"worktree is on {current!r}, not {branch!r}")
+            return
+        last = ""
+        for attempt in range(3):
+            result = gitops.git(
+                self.worktree, "push", "-u", "origin", f"refs/heads/{branch}:refs/heads/{branch}",
+                check=False,
+            )
+            if result.returncode == 0:
+                self.update(step="pr", pushed_sha=gitops.head_sha(self.worktree))
+                return
+            last = (result.stderr or result.stdout).strip()
+            if "rejected" in last:
+                break
+            time.sleep(2 * (attempt + 1))
+        self.update(status=FAILED, error=f"git push failed: {last}")
+
+    def step_pr(self, state: dict) -> None:
+        """Open the PR and post every handoff as a comment (R13)."""
+        slug = github.repo_slug(self.repo_root)
+        branch = state.get("branch") or self.tasks.branch(self.task_id)
+        handoffs = [self.load_handoff(stem) for stem in state.get("handoffs", [])]
+        pr = state.get("pr")
+        if not pr:
+            created = github.create_pr(
+                slug,
+                head=branch,
+                base="main",
+                title=pr_title(self.task),
+                body=pr_body(self.task, self.tasks, handoffs, state),
+            )
+            pr = {"number": created.number, "url": created.url}
+            self.update(pr=pr)
+        posted = list(state.get("posted_handoffs", []))
+        for stem in state.get("handoffs", []):
+            if stem in posted:
+                continue
+            text = (self.store.handoffs_dir / f"{stem}.md").read_text(encoding="utf-8")
+            github.comment(slug, pr["number"], text)
+            posted.append(stem)
+            self.update(posted_handoffs=posted)
+        self.update(step="pr_open")
+        self.stop(f"PR open, ready for your review: {pr['url']}")
+
+    def load_handoff(self, stem: str) -> dict:
+        return json.loads((self.store.handoffs_dir / f"{stem}.json").read_text(encoding="utf-8"))
 
 
 # decisions from the planner (`sousbot task decide <id> <file>`)

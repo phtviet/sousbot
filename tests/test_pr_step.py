@@ -1,0 +1,136 @@
+import json
+from pathlib import Path
+
+from conftest import git
+from sousbot.engine import apply_decision
+from sousbot.prbody import pr_title
+from sousbot.state import RunStore
+from sousbot.tasks import Task
+from sousbot.taskcmd import run_task, start_task
+
+TASKS = Path("docs/briefs/0001-tasks.json")
+PASS = {"write": {"result.txt": "pass\n"}, "commands": [["python check.py", 0]],
+        "output": {"follow_ups": ["Add logging."], "blast_radius": "result.txt only."}}
+FINDING = {"priority": "P3", "title": "Name", "body": "Rename it.", "file": "result.txt", "line": 1}
+
+
+def run(project: Path, task_id: str = "a") -> dict:
+    outcome = start_task(project, project / TASKS, task_id, spawn=lambda ctx: 1)
+    assert outcome.code == 0, outcome.message
+    run_task(project, project / TASKS, task_id)
+    return RunStore.for_brief(project, "0001").task_state(task_id)
+
+
+def origin(project: Path) -> Path:
+    return Path(git(project, "remote", "get-url", "origin"))
+
+
+def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    main_before = git(origin(project), "rev-parse", "main")
+    state = run(project)
+
+    assert state["status"] == "stopped" and state["step"] == "pr_open"
+    assert state["reason"] == "PR open, ready for your review: https://github.com/acme/app/pull/1"
+    assert state["pr"] == {"number": 1, "url": "https://github.com/acme/app/pull/1"}
+
+    pushed = git(origin(project), "rev-parse", "task/0001-a")
+    assert pushed == state["pushed_sha"]
+    assert git(origin(project), "rev-parse", "main") == main_before
+
+    (pr,) = fake_gh.state()["pulls"]
+    assert pr["head"]["ref"] == "task/0001-a" and pr["base"]["ref"] == "main"
+    assert pr["title"] == "a: Make the check pass"
+    body = pr["body"]
+    assert "\nDoor: two-way\n" in body
+    assert "\nBlast radius: result.txt only.\n" in body
+    assert "## Suggested follow-ups\n\n- Add logging.\n" in body
+    assert "Verified by runner: yes." in body
+
+    comments = fake_gh.state()["comments"]["1"]
+    assert [c["body"].splitlines()[0] for c in comments] == [
+        "### Handoff: builder for a (attempt 1)",
+        "### Handoff: reviewer for a (attempt 1)",
+    ]
+    assert state["posted_handoffs"] == state["handoffs"]
+
+
+def test_accepted_findings_become_follow_ups(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"findings": [FINDING],
+                                                                 "door": "one-way"}}]})
+    state = run(project)
+    assert state["status"] == "needs_planner"
+    store = RunStore.for_brief(project, "0001")
+    apply_decision(store, "a", {"decision": "accept", "later": ["Rename result.txt (P3)."]})
+    run_task(project, project / TASKS, "a")
+    body = fake_gh.state()["pulls"][0]["body"]
+    assert "- Later finding: Rename result.txt (P3)." in body
+    assert "the planner accepted the work" in body
+
+
+def test_one_way_door_wins(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [dict(PASS, output=dict(PASS["output"], door="one-way"))], "reviewer": [{}]})
+    run(project)
+    assert "\nDoor: one-way\n" in fake_gh.state()["pulls"][0]["body"]
+
+
+def test_never_pushes_a_non_task_branch(project: Path, fake_codex, fake_gh) -> None:
+    from sousbot.taskcmd import load_context, make_engine
+
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    ctx = load_context(project, project / TASKS, "a")
+    original = ctx.store.update_task
+
+    def tamper(task_id: str, **changes):
+        if changes.get("step") == "push":
+            changes["branch"] = "main"
+        return original(task_id, **changes)
+
+    ctx.store.update_task = tamper
+    state = make_engine(ctx).run()
+    assert state["status"] == "failed" and "refusing to push branch 'main'" in state["error"]
+    assert fake_gh.state()["pulls"] == []
+
+
+def test_comment_failure_is_resumed_without_duplicates(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    data = fake_gh.state()
+    data["fail"] = [{"method": "POST", "path": "comments", "times": 3, "message": "HTTP 502"}]
+    fake_gh.set(data)
+    state = run(project)
+    assert state["status"] == "failed" and "HTTP 502" in state["error"]
+    store = RunStore.for_brief(project, "0001")
+    store.update_task("a", status="running", error=None)
+    run_task(project, project / TASKS, "a")
+    state = store.task_state("a")
+    assert state["step"] == "pr_open"
+    assert len(fake_gh.state()["pulls"]) == 1
+    assert len(fake_gh.state()["comments"]["1"]) == 2
+
+
+def test_rerun_after_the_pr_is_open_is_refused(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    run(project)
+    again = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    assert again.code == 1
+    fresh = start_task(project, project / TASKS, "a", fresh=True, spawn=lambda ctx: 1)
+    assert fresh.code == 1 and "abandon the open PR" in fresh.message
+    assert fake_gh.state()["pulls"][0]["state"] == "open"
+
+
+def test_pr_title() -> None:
+    task = Task(id="t9", goal="Push the branch. Then open the PR.", done_when="x", files=["a"],
+                depends_on=[], level="go", test_command="x")
+    assert pr_title(task) == "t9: Push the branch"
+    long = Task(id="t9", goal="word " * 40, done_when="x", files=["a"], depends_on=[],
+                level="go", test_command="x")
+    assert len(pr_title(long)) <= 72 and pr_title(long).endswith("...")
+
+
+def test_handoff_json_is_kept(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    state = run(project)
+    store = RunStore.for_brief(project, "0001")
+    first = json.loads((store.handoffs_dir / f"{state['handoffs'][0]}.json").read_text())
+    assert first["schema_version"] == 1 and first["verified_by_runner"] == "yes"
