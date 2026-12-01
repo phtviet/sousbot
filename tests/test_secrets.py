@@ -102,3 +102,16 @@ def test_carriage_return_cannot_hide_a_secret(repo) -> None:
     gitops.commit_all(repo, "conf")
     hits = scan_diff(gitops.diff_text(repo, base))
     assert [h.describe() for h in hits] == ["conf.py:1 (AWS access key id)"]
+
+
+def test_gitattributes_cannot_hide_a_file_from_the_scan(repo) -> None:
+    from sousbot import gitops
+
+    key = SAMPLES["AWS access key id"]
+    (repo / ".gitattributes").write_text("config.py -diff\n", encoding="utf-8")
+    gitops.commit_all(repo, "attributes")
+    base = gitops.head_sha(repo)
+    (repo / "config.py").write_text(f'KEY = "{key}"\n', encoding="utf-8")
+    gitops.commit_all(repo, "config")
+    hits = scan_diff(gitops.diff_text(repo, base))
+    assert [h.describe() for h in hits] == ["config.py:1 (AWS access key id)"]

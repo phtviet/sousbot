@@ -38,7 +38,12 @@ def changed_files(cwd: Path, base: str) -> list[str]:
 
 def diff_text(cwd: Path, base: str) -> str:
     """The diff between `base` and HEAD, with no context lines."""
-    return git(cwd, "diff", "--no-color", "--no-ext-diff", "--unified=0", base, "HEAD").stdout
+    # --text and --no-textconv: `.gitattributes` must not turn a file into
+    # "Binary files differ" and so hide its lines from the secret scan.
+    return git(
+        cwd, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--unified=0",
+        base, "HEAD",
+    ).stdout
 
 
 def has_changes(cwd: Path) -> bool:
