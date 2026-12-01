@@ -164,7 +164,10 @@ For agents: build and review against this. It may be as long as it needs to be.
     is clean, and Codex's review either has no unresolved P0 or P1, or never started
     (no 👀 reaction within 10 minutes of the latest push, in which case the merge
     commit and a PR comment say "no Codex review"). Once 👀 appears, the runner waits
-    up to 30 minutes for the review; past that, the task stops for the owner. After
+    up to 30 minutes for the review; past that, the task stops for the owner.
+    Codex posts as `chatgpt-codex-connector[bot]`. A 👍 reaction from it, or a comment
+    from it saying it did not find any major issues, means "reviewed, nothing found".
+    Findings arrive as review comments marked P0 to P3. After
     merging, it deletes the remote branch and removes the worktree. A `stop` task ends as `stopped` with
     "ready for your review", and its PR stays open for the owner.
 17. Brakes, enforced by the runner: a 4th fix round is refused (the task stops); a
@@ -254,8 +257,8 @@ that return canned events, handoffs and GitHub responses).
   a sousbot repo and allowed in a repo without the `## sousbot` section.
 
 Checked by hand during the self-build, and recorded in the run log notes:
-- What Codex's review leaves on a PR when it finds nothing (a comment, a review, or
-  only a reaction), so the runner can tell "reviewed, nothing found" from "not run".
+- Whether automatic reviews fire on their own when a PR opens (on PR #4 only a
+  requested review ran), and whether a no-findings automatic review leaves only the 👍.
 - Whether Claude Code reliably wakes the planner when a background command finishes;
   if it does, the planner may use that in place of `task wait` loops.
 - Two or three of the planner's hardest decisions rerun at max effort, compared with
