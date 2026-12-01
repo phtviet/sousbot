@@ -63,9 +63,10 @@ Reviewers triage findings against these three.
 - The maintenance flow.
 - Testing on macOS (CI runs the unit tests on Ubuntu, but real runs are Windows only).
 
-- Codex's review: no 👀 reaction within 10 minutes of the PR opening means Codex is
-  not running, so a "go" PR merges with the note "no Codex review"; 👀 seen means wait
-  for its review, up to 30 minutes. (R16)
+- Codex's review runs on every push (repo setting "On every push"): no 👀 reaction
+  within 10 minutes of the latest push means Codex is not running, so a "go" PR merges
+  with the note "no Codex review"; 👀 seen means wait for its review, up to 30
+  minutes. (R16)
 - "Later" findings are listed in each task's PR comment, gathered into the close-out
   PR, and become GitHub issues only when the owner approves. (R23)
 
@@ -161,9 +162,16 @@ For agents: build and review against this. It may be as long as it needs to be.
     the runner posts "waiting for the planner" on the map issue.
 16. Merge: the runner squash-merges when the level is `go`, CI has passed, the recheck
     is clean, and Codex's review either has no unresolved P0 or P1, or never started
-    (no 👀 reaction on the PR within 10 minutes of it opening, in which case the merge
+    (no 👀 reaction within 10 minutes of the latest push, in which case the merge
     commit and a PR comment say "no Codex review"). Once 👀 appears, the runner waits
-    up to 30 minutes for the review; past that, the task stops for the owner. After
+    up to 30 minutes for the review; past that, the task stops for the owner.
+    Codex posts as `chatgpt-codex-connector[bot]`. The runner reads Codex's review from
+    the hidden `codex-review-state:v1` JSON marker in its summary comment: the review
+    counts only when its `commit_sha` equals the PR's latest commit and its `status` is
+    `completed`; `has_unresolved_findings` false means "reviewed, nothing found". The
+    emoji are only a fallback when there is no marker: 👀 means started (and is removed
+    when done), 👍 means nothing found. Findings arrive as review comments; on GitHub
+    Codex flags only P0 and P1. After
     merging, it deletes the remote branch and removes the worktree. A `stop` task ends as `stopped` with
     "ready for your review", and its PR stays open for the owner.
 17. Brakes, enforced by the runner: a 4th fix round is refused (the task stops); a
@@ -253,8 +261,9 @@ that return canned events, handoffs and GitHub responses).
   a sousbot repo and allowed in a repo without the `## sousbot` section.
 
 Checked by hand during the self-build, and recorded in the run log notes:
-- What Codex's review leaves on a PR when it finds nothing (a comment, a review, or
-  only a reaction), so the runner can tell "reviewed, nothing found" from "not run".
+- Whether automatic reviews fire when a PR first opens. On PR #4, the review on push
+  ran automatically (👍 plus an updated `codex-review-state:v1` marker for the latest
+  commit), but no review ran when the PR opened.
 - Whether Claude Code reliably wakes the planner when a background command finishes;
   if it does, the planner may use that in place of `task wait` loops.
 - Two or three of the planner's hardest decisions rerun at max effort, compared with
