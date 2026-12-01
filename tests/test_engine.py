@@ -304,3 +304,14 @@ def test_blocked_fixer_gets_the_retry_ruling(repo: Path, fake_codex) -> None:
     assert engine.run()["step"] == "push"
     second = fake_codex.calls("fixer")[1]["prompt"]
     assert "Use JSON." in second and "Fix the bug." in second
+
+
+def test_blocked_reviewer_gets_the_retry_ruling(repo: Path, fake_codex) -> None:
+    blocked = {"output": {"status": "blocked", "questions": ["Is the old API still used?"]}}
+    fake_codex.set({"builder": [PASS], "reviewer": [blocked, CLEAN]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["needs"]["kind"] == "ruling"
+    apply_decision(engine.store, "t1", {"decision": "retry", "ruling": "No, it was removed."})
+    assert engine.run()["step"] == "push"
+    assert "No, it was removed." in fake_codex.calls("reviewer")[1]["prompt"]

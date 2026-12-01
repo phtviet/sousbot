@@ -331,6 +331,9 @@ class Engine:
     def step_review(self, state: dict) -> None:
         recheck_summary = (state.get("last_recheck") or {}).get("summary", "(no recheck yet)")
         prompt = reviewer_prompt(self.task, self.tasks.brief, state["base_sha"], recheck_summary)
+        ruling = state.get("ruling")
+        if ruling:
+            prompt += f"\n## The planner's ruling\n\n{ruling}\n"
         ran = self.run_worker(state, "reviewer", prompt)
         if ran is None:
             return
