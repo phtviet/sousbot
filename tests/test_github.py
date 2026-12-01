@@ -82,3 +82,29 @@ def test_repo_slug_from_origin(repo, monkeypatch) -> None:
     assert github.repo_slug(repo) == "acme/widget"
     monkeypatch.setenv("SOUSBOT_REPO", "other/name")
     assert github.repo_slug(repo) == "other/name"
+
+
+def test_writes_are_not_resent(fake_gh) -> None:
+    state = fake_gh.state()
+    state["fail"] = [{"method": "POST", "path": "comments", "times": 1, "message": "connection reset"}]
+    fake_gh.set(state)
+    with pytest.raises(GitHubError, match="connection reset"):
+        github.comment("acme/app", 1, "hello")
+    assert len([c for c in fake_gh.calls() if c["method"] == "POST"]) == 1
+
+
+def test_create_pr_whose_answer_was_lost_is_found(fake_gh) -> None:
+    number = fake_gh.add_pr("task/0001-a")  # GitHub created it...
+    state = fake_gh.state()
+    state["fail"] = [{"method": "POST", "path": "pulls", "times": 1, "message": "connection reset"}]
+    fake_gh.set(state)  # ...but the answer never arrived
+    pr = github.create_pr("acme/app", head="task/0001-a", base="main", title="t", body="b")
+    assert pr.number == number and pr.state == "open"
+
+
+def test_create_pr_failure_without_a_pr_raises(fake_gh) -> None:
+    state = fake_gh.state()
+    state["fail"] = [{"method": "POST", "path": "pulls", "times": 1, "message": "connection reset"}]
+    fake_gh.set(state)
+    with pytest.raises(GitHubError):
+        github.create_pr("acme/app", head="task/0001-a", base="main", title="t", body="b")

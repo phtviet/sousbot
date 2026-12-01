@@ -3,7 +3,9 @@
 Whether a task is done, and the state of its PR, are always read from GitHub
 (R18). Free text (titles, bodies, comments) is sent as a JSON file with
 `--input`, never on the command line, so quoting cannot break it on Windows.
-Calls that fail for reasons other than a 4xx answer are retried.
+Reads that fail for reasons other than a 4xx answer are retried. Writes are
+not resent blindly: GitHub may have done one whose answer was lost, so a
+failed PR creation is checked against GitHub instead.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ class PullRequest:
     head: str
     base: str
     title: str = ""
+    head_sha: str = ""
 
     @classmethod
     def from_api(cls, data: dict) -> "PullRequest":
@@ -48,6 +51,7 @@ class PullRequest:
             head=str((data.get("head") or {}).get("ref", "")),
             base=str((data.get("base") or {}).get("ref", "")),
             title=str(data.get("title", "")),
+            head_sha=str((data.get("head") or {}).get("sha", "")),
         )
 
 
@@ -92,7 +96,7 @@ def gh_api(
                 text = result.stdout.strip()
                 return json.loads(text) if text else None
             last_error = (result.stderr or result.stdout).strip()
-            if _is_client_error(last_error):
+            if _is_client_error(last_error) or method != "GET":
                 break
             if attempt < RETRIES - 1:
                 time.sleep(RETRY_SLEEP_S * (attempt + 1))
@@ -145,11 +149,18 @@ def get_pr(slug: str, number: int) -> PullRequest:
 
 
 def create_pr(slug: str, *, head: str, base: str, title: str, body: str) -> PullRequest:
-    data = gh_api(
-        f"repos/{slug}/pulls",
-        method="POST",
-        payload={"title": title, "head": head, "base": base, "body": body},
-    )
+    """Open a PR. If the call fails, an open PR that GitHub did create is returned."""
+    try:
+        data = gh_api(
+            f"repos/{slug}/pulls",
+            method="POST",
+            payload={"title": title, "head": head, "base": base, "body": body},
+        )
+    except GitHubError:
+        for pr in prs_for_branch(slug, head):
+            if pr.state == "open" and pr.base == base:
+                return pr
+        raise
     return PullRequest.from_api(data)
 
 
