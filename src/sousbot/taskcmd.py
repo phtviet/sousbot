@@ -184,6 +184,8 @@ def _start_claimed(
                 f"refused: {ctx.worktree} is on {other!r}, which is not this task's branch "
                 f"{ctx.branch!r}; --fresh never removes another task's worktree",
             )
+        if local.get("worker_pid"):
+            stop_process_tree(int(local["worker_pid"]))  # a dead runner's worker
         _remove_local_work(ctx)
         local = None
 

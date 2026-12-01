@@ -247,3 +247,19 @@ def test_worker_pid_is_recorded_while_it_runs(project: Path, fake_codex) -> None
     wait_for_runner_exit(project, "a")
     assert seen
     assert store(project).task_state("a")["worker_pid"] is None
+
+
+def test_fresh_stops_a_dead_runners_worker(project: Path) -> None:
+    from sousbot.background import pid_alive
+    from sousbot.worker import popen_group_kwargs
+
+    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **popen_group_kwargs())
+    try:
+        store(project).replace_task("a", {"status": "failed", "step": "build", "pid": dead_pid(),
+                                          "worker_pid": worker.pid, "error": "runner died"})
+        assert start(project, fresh=True).code == 0
+        worker.wait(timeout=10)
+        assert not pid_alive(worker.pid)
+    finally:
+        if worker.poll() is None:
+            worker.kill()
