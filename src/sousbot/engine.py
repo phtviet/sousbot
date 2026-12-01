@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -48,6 +49,10 @@ STATUSES = (RUNNING, NEEDS_PLANNER, DONE, STOPPED, FAILED)
 
 DECISIONS = ("fix", "accept", "retry", "stop")
 WORKER_TIMEOUT_S = 3 * 60 * 60
+
+
+HANDOFF_MARKER = "<!-- sousbot-handoff:{run}/{stem} -->"
+HANDOFF_MARKER_RE = re.compile(r"<!-- sousbot-handoff:[^/ ]+/([^ ]+) -->")
 
 
 class DecisionError(Exception):
@@ -429,11 +434,21 @@ class Engine:
             pr = {"number": created.number, "url": created.url}
             self.update(pr=pr)
         posted = list(state.get("posted_handoffs", []))
-        for stem in state.get("handoffs", []):
-            if stem in posted:
-                continue
-            text = (self.store.handoffs_dir / f"{stem}.md").read_text(encoding="utf-8")
-            github.comment(slug, pr["number"], text)
+        unposted = [stem for stem in state.get("handoffs", []) if stem not in posted]
+        on_pr: set[str] = set()
+        if unposted and state.get("pr"):
+            # Resuming: a comment may have been posted with its answer lost, so look
+            # at the PR before resending. (A PR opened just now has no comments.)
+            on_pr = {
+                match.group(1)
+                for body in github.comment_bodies(slug, pr["number"])
+                for match in [HANDOFF_MARKER_RE.search(body)]
+                if match
+            }
+        for stem in unposted:
+            if stem not in on_pr:
+                text = (self.store.handoffs_dir / f"{stem}.md").read_text(encoding="utf-8")
+                github.comment(slug, pr["number"], f"{text}\n{HANDOFF_MARKER.format(run=self.store.run_id, stem=stem)}\n")
             posted.append(stem)
             self.update(posted_handoffs=posted)
         self.update(step="pr_open")

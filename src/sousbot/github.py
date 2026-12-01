@@ -167,3 +167,19 @@ def create_pr(slug: str, *, head: str, base: str, title: str, body: str) -> Pull
 def comment(slug: str, number: int, body: str) -> int:
     data = gh_api(f"repos/{slug}/issues/{number}/comments", method="POST", payload={"body": body})
     return int(data["id"])
+
+
+def comment_bodies(slug: str, number: int) -> list[str]:
+    """The bodies of a PR's comments (first 100 pages of 100)."""
+    bodies: list[str] = []
+    for page in range(1, 101):
+        data = gh_api(
+            f"repos/{slug}/issues/{number}/comments",
+            fields={"per_page": "100", "page": str(page)},
+        )
+        if not data:
+            break
+        bodies.extend(str(item.get("body", "")) for item in data)
+        if len(data) < 100:
+            break
+    return bodies

@@ -168,3 +168,32 @@ def test_open_pr_with_another_head_is_still_refused(project: Path, fake_codex, f
     fake_gh.add_pr("task/0001-a", sha="0" * 40)
     outcome = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
     assert outcome.code == 1 and "from another run" in outcome.message
+
+
+def test_comment_posted_but_answer_lost_is_not_posted_again(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    from sousbot import github
+
+    real_comment = github.comment
+    calls = []
+
+    def lost_answer(slug, number, body):
+        calls.append(body)
+        real_comment(slug, number, body)  # GitHub stores it...
+        if len(calls) == 1:
+            raise github.GitHubError("connection reset")  # ...but the answer is lost
+
+    github.comment = lost_answer
+    try:
+        run_task(project, project / TASKS, "a")
+    finally:
+        github.comment = real_comment
+    store = RunStore.for_brief(project, "0001")
+    assert store.task_state("a")["status"] == "failed"
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    run_task(project, project / TASKS, "a")
+    bodies = [c["body"] for c in fake_gh.state()["comments"]["1"]]
+    assert len(bodies) == 2
+    assert "<!-- sousbot-handoff:brief-0001/a-01-builder -->" in bodies[0]
+    assert "<!-- sousbot-handoff:brief-0001/a-02-reviewer -->" in bodies[1]
