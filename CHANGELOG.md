@@ -10,6 +10,8 @@
   quoted evidence (R13), and the reviewer ranks findings P0 to P3.
 - Add a fake `codex` for offline tests, run through a small launcher on the PATH on
   Windows and Ubuntu.
+- The worker output schema no longer uses `minimum`, which Codex's strict structured
+  output may not accept.
 
 ## 0.0.8 - 2026-12-02
 
