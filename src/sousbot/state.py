@@ -149,13 +149,7 @@ class RunStore:
                 os.close(fd)
                 break
             except FileExistsError:
-                try:
-                    age = time.time() - self._lock_path.stat().st_mtime
-                    if age > LOCK_STALE_SECONDS:
-                        self._lock_path.unlink()
-                        continue
-                except FileNotFoundError:
-                    continue
+                self._break_stale_lock()
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"state lock held: {self._lock_path}")
                 time.sleep(0.05)
@@ -164,6 +158,34 @@ class RunStore:
         finally:
             try:
                 self._lock_path.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _break_stale_lock(self) -> None:
+        """Remove a lock left by a crashed writer, one breaker at a time.
+
+        The age is checked again while holding the breaker lock, so a writer
+        that just took a fresh lock never has it removed by a slower breaker.
+        """
+        breaker = self._lock_path.with_name(self._lock_path.name + ".break")
+        try:
+            fd = os.open(breaker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+        except FileExistsError:
+            try:
+                if time.time() - breaker.stat().st_mtime > LOCK_STALE_SECONDS:
+                    breaker.unlink()  # a breaker that crashed
+            except FileNotFoundError:
+                pass
+            return
+        try:
+            if time.time() - self._lock_path.stat().st_mtime > LOCK_STALE_SECONDS:
+                self._lock_path.unlink()
+        except FileNotFoundError:
+            pass
+        finally:
+            try:
+                breaker.unlink()
             except FileNotFoundError:
                 pass
 

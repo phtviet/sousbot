@@ -133,3 +133,21 @@ def test_unicode_line_separators_stay_inside_a_record(tmp_path: Path) -> None:
         {"type": "worker_run", "exit": "error: first\u2028second\u0085third\u2029"}
     ]
     assert store.worker_runs_used() == 1
+
+
+def test_slow_breaker_does_not_remove_a_fresh_lock(tmp_path: Path) -> None:
+    """A breaker that judged the old lock stale must not remove the next writer's lock."""
+    store = RunStore.for_brief(tmp_path, "0001")
+    store.ensure()
+    lock = store.path / "state.lock"
+    lock.write_text("123")  # a fresh lock, held by a live writer
+    store._break_stale_lock()  # re-checks the age under the breaker lock
+    assert lock.exists()
+    old = lock.stat().st_mtime - state_module.LOCK_STALE_SECONDS - 5
+    os.utime(lock, (old, old))
+    (store.path / "state.lock.break").write_text("")  # another breaker is at work
+    store._break_stale_lock()
+    assert lock.exists()
+    (store.path / "state.lock.break").unlink()
+    store._break_stale_lock()
+    assert not lock.exists()
