@@ -1,0 +1,139 @@
+import copy
+import json
+
+import pytest
+
+from sousbot.events import CommandRun, EventSummary
+from sousbot.handoff import (
+    WORKER_OUTPUT_SCHEMA,
+    build_handoff,
+    load_schema,
+    parse_worker_output,
+    render_markdown,
+    unbacked_quality_words,
+    validate_handoff,
+)
+
+OUTPUT = {
+    "status": "done",
+    "summary": "Added the parser.",
+    "files_changed": ["src/app.py"],
+    "claims": ["`uv run pytest` printed \"5 passed\"", "All tests pass."],
+    "questions": [],
+    "follow_ups": ["Add a test for empty input."],
+    "findings": [],
+    "door": "two-way",
+    "blast_radius": "The parser only.",
+}
+
+FINDING = {"priority": "P1", "title": "Off by one", "body": "Loop skips the last item.",
+           "file": "src/app.py", "line": 12}
+
+
+def test_valid_output_passes() -> None:
+    data, errors = parse_worker_output(json.dumps(OUTPUT))
+    assert errors == [] and data == OUTPUT
+
+
+def test_output_in_a_code_fence_passes() -> None:
+    data, errors = parse_worker_output("```json\n" + json.dumps(OUTPUT) + "\n```")
+    assert errors == [] and data == OUTPUT
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda o: o.pop("summary"), "$.summary: missing"),
+        (lambda o: o.update(status="finished"), '$.status: must be one of "done", "blocked", "failed"'),
+        (lambda o: o.update(claims="tests pass"), "$.claims: must be array"),
+        (lambda o: o.update(extra=1), "$.extra: not allowed"),
+        (lambda o: o.update(door="sideways"), '$.door: must be one of "one-way", "two-way"'),
+        (lambda o: o.update(findings=[dict(FINDING, priority="P9")]), "$.findings[0].priority: must be one of"),
+        (lambda o: o.update(findings=[dict(FINDING, line=-1)]), "$.findings[0].line: must be at least 0"),
+        (lambda o: o.update(findings=[dict(FINDING, line=True)]), "$.findings[0].line: must be integer"),
+    ],
+)
+def test_invalid_output_names_the_field(change, expected: str) -> None:
+    broken = copy.deepcopy(OUTPUT)
+    change(broken)
+    data, errors = parse_worker_output(json.dumps(broken))
+    assert data is None
+    assert any(e.startswith(expected) for e in errors), errors
+
+
+@pytest.mark.parametrize("text", [None, "", "  ", "{not json", "[]"])
+def test_unusable_output(text) -> None:
+    data, errors = parse_worker_output(text)
+    assert data is None and errors
+
+
+def test_worker_schema_is_strict_for_codex() -> None:
+    """Codex structured output needs every property required and no extras."""
+    def check(schema: dict) -> None:
+        if schema.get("type") == "object":
+            assert schema.get("additionalProperties") is False
+            assert set(schema["required"]) == set(schema["properties"])
+        for child in schema.get("properties", {}).values():
+            check(child)
+        if "items" in schema:
+            check(schema["items"])
+    check(load_schema(WORKER_OUTPUT_SCHEMA))
+
+
+def events() -> EventSummary:
+    return EventSummary(
+        commands=[CommandRun("uv run pytest", 1, "failed"), CommandRun("echo `x`", 0, "completed")],
+        turns=2, input_tokens=100, cached_input_tokens=10, output_tokens=20,
+    )
+
+
+def make_handoff(**overrides) -> dict:
+    args = dict(
+        task="t1", role="builder", attempt=1, output=OUTPUT, events=events(), worker_exit="ok",
+        files_changed=["src/app.py", "tests/test_app.py"], verified_by_runner="no",
+        recheck_sandboxed="yes", test_exit_code=1,
+    )
+    args.update(overrides)
+    return build_handoff(**args)
+
+
+def test_handoff_takes_commands_from_events_and_labels_claims() -> None:
+    handoff = make_handoff()
+    assert validate_handoff(handoff) == []
+    assert handoff["schema_version"] == 1
+    assert handoff["commands"][0] == {"command": "uv run pytest", "exit_code": 1, "status": "failed"}
+    assert "files changed: src/app.py" in handoff["claims"]
+    assert handoff["files_changed"] == ["src/app.py", "tests/test_app.py"]
+    assert handoff["verified_by_runner"] == "no"
+
+
+def test_handoff_schema_rejects_a_bad_value() -> None:
+    handoff = make_handoff()
+    handoff["verified_by_runner"] = "probably"
+    assert validate_handoff(handoff)
+
+
+def test_markdown_shows_verification_and_claims() -> None:
+    text = render_markdown(make_handoff())
+    assert "**Verified by runner: no**" in text
+    assert "exit code 1, sandboxed: yes" in text
+    assert "- Claim: All tests pass." in text
+    assert "- exit 1: `uv run pytest`" in text
+    assert "- exit 0: `` echo `x` ``" in text
+    assert "Door: two-way" in text
+    assert "- Add a test for empty input." in text
+
+
+def test_markdown_for_a_reviewer_lists_findings() -> None:
+    output = dict(OUTPUT, findings=[FINDING])
+    text = render_markdown(make_handoff(role="reviewer", output=output, verified_by_runner="n/a",
+                                        recheck_sandboxed="n/a", test_exit_code=None))
+    assert "**Verified by runner: n/a**" in text
+    assert "Runner's test run" not in text
+    assert "- **P1** Off by one (`src/app.py:12`): Loop skips the last item." in text
+
+
+def test_quality_words_without_quotes_are_flagged() -> None:
+    assert unbacked_quality_words(["The change was successful.", "A robust fix"]) == ["successful", "robust"]
+    assert unbacked_quality_words(['pytest printed "1 successful run"', "`--comprehensive` flag"]) == []
+    assert unbacked_quality_words(["unsuccessful attempt"]) == []

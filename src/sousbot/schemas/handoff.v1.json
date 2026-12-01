@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sousbot handoff, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task",
+    "role",
+    "attempt",
+    "status",
+    "summary",
+    "files_changed",
+    "claims",
+    "commands",
+    "worker_exit",
+    "usage",
+    "verified_by_runner",
+    "recheck_sandboxed",
+    "test_exit_code",
+    "stop_files_changed",
+    "secrets_found",
+    "unbacked_quality_words",
+    "questions",
+    "follow_ups",
+    "findings",
+    "door",
+    "blast_radius"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "task": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "builder",
+        "reviewer",
+        "fixer"
+      ]
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "done",
+        "blocked",
+        "failed"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "files_changed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "command",
+          "exit_code",
+          "status"
+        ],
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "worker_exit": {
+      "type": "string"
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turns",
+        "input_tokens",
+        "cached_input_tokens",
+        "output_tokens"
+      ],
+      "properties": {
+        "turns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cached_input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "verified_by_runner": {
+      "type": "string",
+      "enum": [
+        "yes",
+        "no",
+        "n/a"
+      ]
+    },
+    "recheck_sandboxed": {
+      "type": "string",
+      "enum": [
+        "yes",
+        "no",
+        "n/a"
+      ]
+    },
+    "test_exit_code": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "stop_files_changed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "secrets_found": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unbacked_quality_words": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "follow_ups": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "priority",
+          "title",
+          "body",
+          "file",
+          "line"
+        ],
+        "properties": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "door": {
+      "type": "string",
+      "enum": [
+        "one-way",
+        "two-way"
+      ]
+    },
+    "blast_radius": {
+      "type": "string"
+    }
+  }
+}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.8 - 2026-12-02
+
+- Add the versioned handoff schema (`schemas/handoff.v1.json`) and the worker output
+  schema given to `codex exec --output-schema` (`schemas/worker-output.v1.json`) (R13).
+- Read Codex `--json` events: the commands actually run with exit codes, turns and
+  tokens. Handoffs take their command log from these events, not from the worker.
+- Render a handoff as markdown for a PR comment, with "Verified by runner", the
+  worker's claims labelled as claims, and quality words used without quoted evidence.
+
 ## 0.0.7 - 2026-12-02
 
 - Add the run folder `.sousbot/runs/<run-id>/` (R18): `state.json` written atomically
