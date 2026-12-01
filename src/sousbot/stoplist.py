@@ -19,6 +19,7 @@ separator. `*` and `?` stay inside one folder; `**` crosses folders.
 
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,14 +85,17 @@ def _unquote(item: str) -> str:
 
 
 def normalize_path(path: str) -> str:
+    """Repo-relative path with `/`, and `.` and `..` segments resolved."""
     path = path.replace("\\", "/")
-    while path.startswith("./"):
-        path = path[2:]
-    return path
+    if not path:
+        return path
+    return posixpath.normpath(path).lstrip("/")
 
 
 def glob_to_regex(pattern: str) -> re.Pattern[str]:
-    pattern = normalize_path(pattern)
+    pattern = pattern.replace("\\", "/")
+    while pattern.startswith("./"):
+        pattern = pattern[2:]
     out: list[str] = []
     i = 0
     while i < len(pattern):

@@ -197,3 +197,10 @@ def test_check_does_not_change_its_input() -> None:
     before = copy.deepcopy(data)
     check_task_list(data, STOP_FILES)
     assert data == before
+
+
+def test_stop_file_spelled_another_way_is_still_caught() -> None:
+    errors = check_task_list(task_list(task("a", files=["src/../AGENTS.md"])), STOP_FILES)
+    assert errors == [
+        "task a, field level: is go but its files match stop-files: AGENTS.md (AGENTS.md)"
+    ]
