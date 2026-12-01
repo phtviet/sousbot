@@ -177,6 +177,13 @@ def _start_claimed(
             return Outcome(1, f"refused: --fresh would abandon the open PR {pr.url}")
         if local.get("status") == RUNNING and pid_alive(local.get("pid")):
             return Outcome(1, f"refused: {task_id} is running (pid {local.get('pid')})")
+        other = _foreign_worktree_branch(ctx)
+        if other is not None:
+            return Outcome(
+                1,
+                f"refused: {ctx.worktree} is on {other!r}, which is not this task's branch "
+                f"{ctx.branch!r}; --fresh never removes another task's worktree",
+            )
         _remove_local_work(ctx)
         local = None
 
@@ -212,6 +219,15 @@ def _start_claimed(
     })
     pid = spawn(ctx)
     return Outcome(0, f"{task_id}: started on {ctx.branch} in {ctx.worktree} (pid {pid})")
+
+
+def _foreign_worktree_branch(ctx: TaskContext) -> str | None:
+    """The branch of an existing worktree at the task's path, if it is not ours."""
+    if not ctx.worktree.exists():
+        return None
+    result = gitops.git(ctx.worktree, "rev-parse", "--abbrev-ref", "HEAD", check=False)
+    current = result.stdout.strip() if result.returncode == 0 else "(unknown)"
+    return None if current == ctx.branch else current
 
 
 def _remove_local_work(ctx: TaskContext) -> None:

@@ -201,3 +201,16 @@ def test_overlapping_starts_are_refused(project: Path) -> None:
     (runs.path / "start-a.lock").unlink()
     assert start(project).code == 0
     assert not (runs.path / "start-a.lock").exists()
+
+
+def test_fresh_never_removes_another_tasks_worktree(project: Path, fake_codex) -> None:
+    worktree = project / ".sousbot" / "worktrees" / "a"
+    git(project, "worktree", "add", "-q", "-b", "task/0002-a", str(worktree))
+    (worktree / "unsaved.txt").write_text("work in progress")
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    wait_for_runner_exit(project, "a")
+    outcome = start(project, fresh=True)
+    assert outcome.code == 1 and "never removes another task's worktree" in outcome.message
+    assert (worktree / "unsaved.txt").read_text() == "work in progress"
