@@ -46,6 +46,13 @@ Reviewers triage findings against these three.
   events. (R13)
 - A stop list of path globs and commands in each app's AGENTS.md, checked in code. (R6, R12)
 - Three hooks in v0.1: secrets, protected push, stop commands. (R20)
+- Static "never" rules are Claude Code deny rules committed to each app repo, checked
+  before auto mode; hooks cover what deny rules cannot, such as secrets in a diff. (R3, R20)
+- The planner session runs in auto mode, with allow rules for `sousbot`, `git` and `gh`,
+  so approvals never stall a run. (R2, R3, R22)
+- The runner's own test run executes code nobody reviewed (dependencies, test
+  scripts), so it runs inside the same sandbox as the workers where the system allows
+  it, and says so when it cannot. (R12)
 - Installed as a Claude Code plugin, with a terminal route as well. (R1 to R3)
 - Three planning skills: interview, to-brief, to-tasks. (R21)
 - Every brief has a real-use check line, decided by the owner. (R21)
@@ -88,12 +95,17 @@ For agents: build and review against this. It may be as long as it needs to be.
    (logged in), `codex` (logged in) and `claude` are available. For each missing item
    it prints the item and the exact command that fixes it, and exits with code 1.
    When the plugin is missing, it asks before running `claude plugin marketplace add`
-   and `claude plugin install`. With everything present it prints "sousbot setup: OK"
-   and exits 0. It never installs anything without asking.
+   and `claude plugin install`. It also checks that Claude Code's auto mode is
+   available and says how to turn it on if not. With everything present it prints
+   "sousbot setup: OK" and exits 0. It never installs anything without asking.
 3. `sousbot init`, run inside a git repo:
    - adds a `## sousbot` section to AGENTS.md (creating AGENTS.md if absent) with empty
      `stop-files` and `stop-commands` lists;
    - adds `.sousbot/` to `.gitignore`;
+   - adds to the committed `.claude/settings.json` (creating it if absent): deny rules
+     for reading `.env` files and SSH keys, pushing to `main` or `master`, and force
+     pushes; and allow rules for `sousbot`, `git` and `gh` commands, so the planner's
+     auto mode is not interrupted. Existing rules are kept; only missing rules are added;
    - never overwrites existing content: if a file exists with different content where
      it would write, it prints the difference and changes nothing for that file;
    - running it twice changes nothing the second time;
@@ -138,7 +150,12 @@ For agents: build and review against this. It may be as long as it needs to be.
     `--output-schema` set to the handoff schema. Builders and fixers run at medium
     reasoning, reviewers at high. The reviewer returns findings ranked P0 to P3.
 12. Recheck, done by the runner itself after every build and fix:
-    - runs the task's `test_command` in the worktree and records the exit code;
+    - runs the task's `test_command` in the worktree and records the exit code. The
+      test run executes code nobody reviewed (dependencies, scripts), so it runs inside
+      the same sandbox as the workers (writes only inside the worktree, no network),
+      for example through Codex's own sandbox command if it offers one. Where no
+      sandbox is available on the system, the run goes ahead, the handoff records
+      `recheck_sandboxed: no`, and the README's honesty ledger states the risk;
     - compares the changed files with the stop-files globs; any match sets the task's
       level to `stop`, and nothing can set it back to `go`;
     - scans the diff for secrets (key and token patterns) and stops the task on a match;
@@ -196,7 +213,9 @@ For agents: build and review against this. It may be as long as it needs to be.
 20. The plugin's hooks block, in repos that have a `## sousbot` section in AGENTS.md
     only (elsewhere they do nothing): `git push` to `main` or `master`; `git commit`
     when the staged diff matches a secret pattern; any command matching the
-    stop-commands list. A blocked action prints which rule blocked it.
+    stop-commands list. A blocked action prints which rule blocked it. Hooks that block
+    exit with code 2, the code that makes Claude Code stop and go back; exit code 1
+    does not block.
 
 **Skills**
 
@@ -212,7 +231,7 @@ For agents: build and review against this. It may be as long as it needs to be.
     task list and waits for the owner's approval; commits the approved list by PR;
     then for each task in order runs `task start` and loops on `task wait` until the
     task is done, stopped or needs it, never ending its turn while a task is running.
-    The planner runs at high effort.
+    The planner runs at high effort, in auto mode.
 23. After the last task merges, the planner opens a close-out PR: the brief's Status
     set to Done with the version and PR numbers, a CHANGELOG entry, proposed VISION
     updates and retro proposals (mistakes that repeated, each with a suggested test or
@@ -257,10 +276,16 @@ that return canned events, handoffs and GitHub responses).
 - Init: running twice changes nothing; an existing different file is never
   overwritten; outside a git repo it exits 1.
 - Setup: each missing tool is reported with its fix command and exit code 1.
+- Init: the deny and allow rules are added to `.claude/settings.json` once, existing
+  rules are kept, and a second run adds nothing.
+- Recheck: the handoff records whether the test run was sandboxed.
+- Hooks: every blocking hook exits with code 2.
 - Hooks: a push to main, a secret in a commit and a stop command are each blocked in
   a sousbot repo and allowed in a repo without the `## sousbot` section.
 
 Checked by hand during the self-build, and recorded in the run log notes:
+- Whether the runner's test run can use a sandbox on Windows, and how.
+- That an overnight run is never stalled by a permission prompt in the planner session.
 - Whether automatic reviews fire when a PR first opens. On PR #4, the review on push
   ran automatically (👍 plus an updated `codex-review-state:v1` marker for the latest
   commit), but no review ran when the PR opened.
