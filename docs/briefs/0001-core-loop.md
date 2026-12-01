@@ -33,6 +33,9 @@ Reviewers triage findings against these three.
 - The planner (a Claude Code session) decides; the runner (`sousbot`) executes. (R7 to R18)
 - The owner approves each task list once before a run. (R22)
 - Tasks run one at a time, each in its own git worktree and branch. (R8)
+- The worker-run budget is 4 runs per task, stored in the tasks file so the owner
+  can raise it. When it runs out, the run stops and posts on the map issue; once the
+  owner raises it, the run resumes. (R17)
 - Run progress lives on the owner's PC; the work itself lives on GitHub; the approved
   task list is committed so a run can resume on any machine at task level. (R18, R19)
 - Runs start from a slash command; the planner waits in bounded chunks. (R9, R22)
@@ -128,8 +131,8 @@ For agents: build and review against this. It may be as long as it needs to be.
    findings, makes rulings and talks to the owner. Everything else is the runner.
 8. `sousbot task start <tasks-file> <id>`:
    - refuses (exit 1, with the reason) when: a task it depends on has no merged PR;
-     a `STOP` file exists at the repo root; the brief has used 20 worker runs; an open
-     PR for this task already exists from another run;
+     a `STOP` file exists at the repo root; the worker-run budget in the tasks file is
+     used up; an open PR for this task already exists from another run;
    - when the task's PR is already merged, reports "already merged" and exits 0;
    - otherwise creates a worktree at `.sousbot/worktrees/<id>` on a new branch
      `task/NNNN-<id>` from `origin/main`, starts the task as a background process that
@@ -192,8 +195,12 @@ For agents: build and review against this. It may be as long as it needs to be.
     merging, it deletes the remote branch and removes the worktree. A `stop` task ends as `stopped` with
     "ready for your review", and its PR stays open for the owner.
 17. Brakes, enforced by the runner: a 4th fix round is refused (the task stops); a
-    21st worker run in one brief is refused (the run stops); a `STOP` file halts the
-    run at the next step boundary. Every brake posts its reason on the map issue.
+    worker run past the worker-run budget is refused (the run stops); a `STOP` file
+    halts the run at the next step boundary. Every brake posts its reason on the map
+    issue. The budget is the `worker_run_budget` field of the tasks file, set to 4 runs
+    for each task the runner builds when the list is written; the owner raises it by
+    editing that field. Once the budget has room again, `sousbot task start` resumes the
+    stopped task from the step where the brake stopped it.
 
 **State and logs**
 
@@ -264,8 +271,9 @@ that return canned events, handoffs and GitHub responses).
 - Stop list: globs match and miss as expected; a `go` task touching a stop file is
   set to `stop` and stays `stop`.
 - Steps: a task with a passing build and clean review merges; one with findings goes
-  through triage and a fix round; a 4th fix round is refused; a 21st worker run is
-  refused; a `STOP` file halts at the next step.
+  through triage and a fix round; a 4th fix round is refused; a worker run past the
+  budget is refused and the run stops, and after the budget is raised `task start`
+  resumes the task; a `STOP` file halts at the next step.
 - Recheck: a failing test sets `verified_by_runner` to `no` even when the handoff
   claims the tests passed; a secret in the diff stops the task; an invalid handoff is
   retried once, then stops.
