@@ -62,3 +62,32 @@ def test_scan_diff_reports_added_lines_only() -> None:
     ]
     assert hits[0].describe() == "config.py:4 (AWS access key id)"
     assert secret not in hits[0].describe()
+
+
+def test_added_line_starting_with_plus_plus_is_content(repo) -> None:
+    from sousbot import gitops
+
+    key = SAMPLES["AWS access key id"]
+    base = gitops.head_sha(repo)
+    (repo / "notes.txt").write_text(f"++ {key}\nkey={key}\n", encoding="utf-8")
+    gitops.commit_all(repo, "notes")
+    hits = scan_diff(gitops.diff_text(repo, base))
+    assert [h.describe() for h in hits] == [
+        "notes.txt:1 (AWS access key id)",
+        "notes.txt:2 (AWS access key id)",
+    ]
+    assert all(key not in h.describe() for h in hits)
+
+
+def test_form_feed_cannot_hide_a_secret(repo) -> None:
+    from sousbot import gitops
+
+    key = SAMPLES["AWS access key id"]
+    base = gitops.head_sha(repo)
+    (repo / "conf.py").write_text(f'X = 1 \f API_KEY = "{key}"\nY = "a\u2028b {key}"\n', encoding="utf-8")
+    gitops.commit_all(repo, "conf")
+    hits = scan_diff(gitops.diff_text(repo, base))
+    assert [h.describe() for h in hits] == [
+        "conf.py:1 (AWS access key id)",
+        "conf.py:2 (AWS access key id)",
+    ]

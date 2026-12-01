@@ -140,11 +140,12 @@ def run_test_command(
             process.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
             timed_out = True
+        finally:
+            # Also on Ctrl-C: the test runs in its own process group.
             kill_tree(process)
-    text = output_file.read_text(encoding="utf-8", errors="replace")
+    tail = read_tail(output_file)
     if log_path is None:
         output_file.unlink()
-    tail = "\n".join(text.splitlines()[-OUTPUT_TAIL_LINES:])
     return TestRun(
         command=argv,
         exit_code=None if timed_out else process.returncode,
@@ -152,6 +153,16 @@ def run_test_command(
         timed_out=timed_out,
         output_tail=tail,
     )
+
+
+def read_tail(path: Path, lines: int = OUTPUT_TAIL_LINES, max_bytes: int = 64 * 1024) -> str:
+    """The last lines of a file, reading at most `max_bytes` from its end."""
+    with open(path, "rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        handle.seek(max(0, size - max_bytes))
+        data = handle.read()
+    return "\n".join(data.decode("utf-8", errors="replace").splitlines()[-lines:])
 
 
 def apply_level(current: str, stop_matches: dict[str, list[str]]) -> str:

@@ -48,22 +48,39 @@ def scan_line(text: str) -> str | None:
 
 
 def scan_diff(diff: str) -> list[SecretHit]:
-    """Check the added lines of a unified diff."""
+    """Check the added lines of a unified diff.
+
+    Lines are split on newlines only, and hunk line counts tell content from
+    headers, so an added line that starts with `++ ` is still content.
+    """
     hits: list[SecretHit] = []
     current = ""
     line_no = 0
-    for raw in diff.splitlines():
+    old_left = new_left = 0
+    for raw in diff.split("\n"):
+        if old_left > 0 or new_left > 0:
+            if raw.startswith("+"):
+                rule = scan_line(raw[1:])
+                if rule:
+                    hits.append(SecretHit(current, line_no, rule))
+                line_no += 1
+                new_left -= 1
+            elif raw.startswith("-"):
+                old_left -= 1
+            elif raw.startswith("\\"):
+                pass  # "\ No newline at end of file"
+            else:
+                old_left -= 1
+                new_left -= 1
+                line_no += 1
+            continue
         if raw.startswith("+++ "):
             path = raw[4:].strip()
             current = path[2:] if path.startswith("b/") else path
-            continue
-        if raw.startswith("@@"):
-            match = re.search(r"\+(\d+)", raw)
-            line_no = int(match.group(1)) if match else 0
-            continue
-        if raw.startswith("+") and not raw.startswith("+++"):
-            rule = scan_line(raw[1:])
-            if rule:
-                hits.append(SecretHit(current, line_no, rule))
-            line_no += 1
+        elif raw.startswith("@@"):
+            match = re.match(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", raw)
+            if match:
+                old_left = int(match.group(1)) if match.group(1) is not None else 1
+                line_no = int(match.group(2))
+                new_left = int(match.group(3)) if match.group(3) is not None else 1
     return hits

@@ -170,3 +170,34 @@ def test_changed_files_ignore_uncommitted_work(repo: Path) -> None:
     gitops.discard_changes(repo)
     assert not gitops.has_changes(repo)
     assert git(repo, "status", "--porcelain") == ""
+
+
+def test_output_tail_reads_only_the_end(tmp_path: Path) -> None:
+    from sousbot.recheck import read_tail
+
+    big = tmp_path / "big.log"
+    big.write_text("".join(f"line {i}\n" for i in range(200_000)))
+    tail = read_tail(big)
+    assert tail.splitlines()[-1] == "line 199999" and len(tail.splitlines()) == 40
+
+
+def test_interrupted_recheck_stops_the_test(repo: Path, monkeypatch, tmp_path: Path) -> None:
+    import subprocess as sp
+
+    flag = tmp_path / "late.txt"
+    (repo / "slow.py").write_text(f"import time\ntime.sleep(2)\nopen({str(flag)!r}, 'w').write('x')\n")
+    original_wait = sp.Popen.wait
+
+    def interrupted_wait(self, timeout=None):
+        if timeout is not None and timeout > 100:
+            raise KeyboardInterrupt
+        return original_wait(self, timeout=timeout)
+
+    monkeypatch.setattr(sp.Popen, "wait", interrupted_wait)
+    with pytest.raises(KeyboardInterrupt):
+        run_test_command(repo, f'"{sys.executable}" slow.py', use_sandbox=False)
+    monkeypatch.undo()
+    import time
+
+    time.sleep(3)
+    assert not flag.exists()
