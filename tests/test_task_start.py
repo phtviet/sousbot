@@ -1,0 +1,177 @@
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from conftest import git, make_shim, simple_task, wait_for_runner_exit, write_tasks
+from sousbot.state import RunStore, now, worker_run_record
+from sousbot.taskcmd import start_task
+
+TASKS = Path("docs/briefs/0001-tasks.json")
+PASS = {"write": {"result.txt": "pass\n"}}
+
+
+def no_spawn(ctx) -> int:
+    return 4242
+
+
+def start(project: Path, task_id: str = "a", **kwargs):
+    return start_task(project, project / TASKS, task_id, spawn=kwargs.pop("spawn", no_spawn), **kwargs)
+
+
+def store(project: Path) -> RunStore:
+    return RunStore.for_brief(project, "0001")
+
+
+def dead_pid() -> int:
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    return process.pid
+
+
+def test_refuses_with_a_stop_file(project: Path) -> None:
+    (project / "STOP").write_text("")
+    outcome = start(project)
+    assert outcome.code == 1 and "STOP file" in outcome.message
+
+
+def test_already_merged(project: Path, fake_gh) -> None:
+    fake_gh.add_pr("task/0001-a", state="closed", merged=True)
+    outcome = start(project)
+    assert outcome.code == 0 and outcome.message.startswith("a: already merged")
+
+
+def test_refuses_an_unmerged_dependency(project: Path, fake_gh) -> None:
+    outcome = start(project, "b")
+    assert outcome.code == 1 and "depends on a, which has no merged PR" in outcome.message
+    fake_gh.add_pr("task/0001-a", state="closed", merged=True)
+    assert start(project, "b").code == 0
+
+
+def test_refuses_an_open_pr_from_another_run(project: Path, fake_gh) -> None:
+    fake_gh.add_pr("task/0001-a")
+    outcome = start(project)
+    assert outcome.code == 1 and "already exists from another run" in outcome.message
+
+
+def test_refuses_when_the_budget_is_used_up(project: Path) -> None:
+    write_tasks(project, [simple_task("a")], budget=1)
+    store(project).append_log(worker_run_record(
+        role="builder", task="x", start=now(), end=now(), turns=1,
+        input_tokens=1, output_tokens=1, exit="ok", verified="yes",
+    ))
+    outcome = start(project)
+    assert outcome.code == 1 and "budget is used up (1 of 1)" in outcome.message
+
+
+def test_fresh_start_records_the_task_and_returns_quickly(project: Path) -> None:
+    started = time.monotonic()
+    outcome = start(project)
+    assert time.monotonic() - started < 5
+    assert outcome.code == 0 and "started on task/0001-a" in outcome.message
+    state = store(project).task_state("a")
+    assert state["status"] == "running" and state["step"] == "setup"
+    assert state["branch"] == "task/0001-a" and state["worktree"] == ".sousbot/worktrees/a"
+
+
+def test_local_states(project: Path) -> None:
+    runs = store(project)
+    runs.replace_task("a", {"status": "needs_planner", "step": "review"})
+    assert "waiting for the planner" in start(project).message
+    runs.replace_task("a", {"status": "running", "step": "build", "pid": os.getpid()})
+    assert "already running" in start(project).message
+    runs.replace_task("a", {"status": "running", "step": "review", "pid": dead_pid()})
+    outcome = start(project)
+    assert outcome.code == 0 and "continuing at step review" in outcome.message
+    runs.replace_task("a", {"status": "stopped", "step": "push", "reason": "a secret", "brake": "secret"})
+    outcome = start(project)
+    assert outcome.code == 1 and "--fresh" in outcome.message
+
+
+def test_budget_stop_resumes_after_the_owner_raises_it(project: Path) -> None:
+    write_tasks(project, [simple_task("a")], budget=1)
+    runs = store(project)
+    runs.append_log(worker_run_record(
+        role="builder", task="a", start=now(), end=now(), turns=1,
+        input_tokens=1, output_tokens=1, exit="ok", verified="yes",
+    ))
+    runs.replace_task("a", {"status": "stopped", "step": "review", "brake": "budget",
+                            "resume_step": "review", "reason": "budget used up"})
+    assert start(project).code == 1
+    write_tasks(project, [simple_task("a")], budget=4)
+    outcome = start(project)
+    assert outcome.code == 0 and "resumed at step review" in outcome.message
+    state = runs.task_state("a")
+    assert state["status"] == "running" and state["step"] == "review" and state["brake"] is None
+
+
+def test_background_run_end_to_end(project: Path, fake_codex, fake_bin: Path, tmp_path: Path) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    (project / "uv.lock").write_text("version = 1\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "lock")
+    git(project, "push", "-q", "origin", "main")
+    uv_log = tmp_path / "uv-calls.jsonl"
+    fake_uv = tmp_path / "fake_uv.py"
+    fake_uv.write_text(
+        "import json, os, sys\n"
+        f"open({str(uv_log)!r}, 'a').write(json.dumps({{'argv': sys.argv[1:], 'cwd': os.getcwd(), "
+        "'cache': os.environ.get('UV_CACHE_DIR'), 'offline': os.environ.get('UV_OFFLINE')}) + '\\n')\n"
+    )
+    make_shim(fake_bin, "uv", fake_uv)
+
+    started = time.monotonic()
+    result = subprocess.run(["sousbot", "task", "start", str(TASKS), "a"], cwd=project,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert time.monotonic() - started < 5
+    wait = subprocess.run(["sousbot", "task", "wait", "a", "--timeout", "60", "--json"], cwd=project,
+                          capture_output=True, text=True)
+    report = json.loads(wait.stdout)
+    wait_for_runner_exit(project, "a")
+    assert report["status"] == "stopped", report
+    assert report["step"] == "push"
+
+    worktree = project / ".sousbot" / "worktrees" / "a"
+    assert git(worktree, "rev-parse", "--abbrev-ref", "HEAD") == "task/0001-a"
+    assert git(worktree, "status", "--porcelain") == ""
+    (call,) = [json.loads(line) for line in uv_log.read_text().splitlines()]
+    assert call["argv"] == ["sync", "--frozen"]
+    assert Path(call["cwd"]).resolve() == worktree.resolve()
+    assert Path(call["cache"]).resolve() == (worktree / ".uv-cache").resolve()
+    assert call["offline"] is None
+    assert fake_codex.calls("builder")[0]["env"]["UV_OFFLINE"] == "1"
+    log = (project / ".git" / "info" / "exclude").read_text()
+    assert ".uv-cache/" in log.splitlines()
+
+
+def test_failed_dependency_install(project: Path, fake_bin: Path, tmp_path: Path) -> None:
+    (project / "uv.lock").write_text("version = 1\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "lock")
+    git(project, "push", "-q", "origin", "main")
+    bad_uv = tmp_path / "bad_uv.py"
+    bad_uv.write_text("import sys\nsys.stderr.write('error: no network\\n')\nsys.exit(2)\n")
+    make_shim(fake_bin, "uv", bad_uv)
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    wait_for_runner_exit(project, "a")
+    state = store(project).task_state("a")
+    assert state["status"] == "failed" and "uv sync --frozen failed" in state["error"]
+    assert "no network" in state["error"]
+
+
+def test_fresh_removes_the_old_attempt(project: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    wait_for_runner_exit(project, "a")
+    assert start(project).code == 1
+    outcome = start(project, fresh=True)
+    assert outcome.code == 0 and "started" in outcome.message
+    assert not (project / ".sousbot" / "worktrees" / "a").exists()
+    assert git(project, "branch", "--list", "task/0001-a") == ""

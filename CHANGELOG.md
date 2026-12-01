@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.13 - 2026-12-02
+
+- Add `sousbot task start <tasks-file> <id>` (R8). It refuses, with the reason, for an
+  unmerged dependency, a `STOP` file, a used-up worker-run budget or an open PR from
+  another run, and reports "already merged". Otherwise it records the task and starts
+  the runner in the background, returning at once. `--fresh` starts a stopped task
+  again from the beginning.
+- The runner's first step creates the worktree at `.sousbot/worktrees/<id>` on
+  `task/NNNN-<id>` from `origin/main`, then runs `uv sync --frozen` with the uv cache
+  inside the worktree, so workers and the recheck can run offline.
+- A task stopped by the budget or a `STOP` file resumes from the same step when
+  `task start` runs again after the budget is raised or the file is removed (R17).
+- Add `sousbot task wait <id> [--timeout 540] [--json]` (R9): one status (`running`,
+  `needs_planner`, `done`, `stopped` or `failed`) within the timeout plus 5 seconds,
+  in at most 20 lines.
+- `sousbot task decide` now starts the runner again in the background when the task
+  continues.
+
 ## 0.0.12 - 2026-12-02
 
 - Add a thin `gh api` wrapper: find a task's PR by its branch (merged, open or none),

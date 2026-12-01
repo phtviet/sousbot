@@ -66,10 +66,54 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
     line = f"{args.id}: {state['status']}"
     if state.get("status") == "running":
         line += f", next step {state['step']}"
+        if not args.no_continue:
+            from sousbot.taskcmd import load_context, spawn_runner
+
+            ctx = load_context(root, Path(state["tasks_file"]), args.id)
+            line += f" (runner pid {spawn_runner(ctx)})"
     if state.get("reason"):
         line += f" ({state['reason']})"
     print(line)
     return 0
+
+
+def cmd_task_start(args: argparse.Namespace) -> int:
+    from sousbot.github import GitHubError
+    from sousbot.taskcmd import start_task
+
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("not a git repository")
+        return 1
+    try:
+        outcome = start_task(root, args.tasks_file, args.id, fresh=args.fresh)
+    except (TaskListError, GitHubError) as exc:
+        print(f"refused: {exc}")
+        return 1
+    print(outcome.message)
+    return outcome.code
+
+
+def cmd_task_wait(args: argparse.Namespace) -> int:
+    from sousbot.taskcmd import format_json, format_report, wait_task
+
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("not a git repository")
+        return 1
+    result = wait_task(root, args.id, args.timeout)
+    print(format_json(result) if args.json else format_report(result))
+    return 0
+
+
+def cmd_task_run(args: argparse.Namespace) -> int:
+    from sousbot.taskcmd import run_task
+
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("not a git repository")
+        return 1
+    return run_task(root, args.tasks_file, args.id)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -86,13 +130,36 @@ def build_parser() -> argparse.ArgumentParser:
     check.set_defaults(func=cmd_tasks_check)
 
     task = commands.add_parser("task", help="run one task")
-    task_commands = task.add_subparsers(dest="task_command", required=True)
+    task_commands = task.add_subparsers(
+        dest="task_command", required=True, metavar="{start,wait,decide}"
+    )
     decide = task_commands.add_parser(
         "decide", help="record the planner's decision for a task that needs it"
     )
     decide.add_argument("id")
     decide.add_argument("file", type=Path, help="JSON: decision, findings, later, ruling, reason")
+    decide.add_argument("--no-continue", action="store_true", help=argparse.SUPPRESS)
     decide.set_defaults(func=cmd_task_decide)
+
+    start = task_commands.add_parser("start", help="start a task in the background (R8)")
+    start.add_argument("tasks_file", type=Path)
+    start.add_argument("id")
+    start.add_argument(
+        "--fresh", action="store_true",
+        help="remove this task's local worktree, branch and progress, and start again",
+    )
+    start.set_defaults(func=cmd_task_start)
+
+    wait = task_commands.add_parser("wait", help="wait for a task's status (R9)")
+    wait.add_argument("id")
+    wait.add_argument("--timeout", type=float, default=540, help="seconds (default 540)")
+    wait.add_argument("--json", action="store_true", help="print the status as JSON")
+    wait.set_defaults(func=cmd_task_wait)
+
+    run = task_commands.add_parser("_run")
+    run.add_argument("tasks_file", type=Path)
+    run.add_argument("id")
+    run.set_defaults(func=cmd_task_run)
     return parser
 
 

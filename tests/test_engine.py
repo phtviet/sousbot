@@ -272,14 +272,14 @@ def test_cli_decide(repo: Path, fake_codex, tmp_path: Path) -> None:
     assert find_store_for_task(repo, "t1").path == engine.store.path
     decision = tmp_path / "decision.json"
     decision.write_text(json.dumps({"decision": "fix", "findings": [0]}))
-    result = subprocess.run(["sousbot", "task", "decide", "t1", str(decision)], cwd=repo,
+    result = subprocess.run(["sousbot", "task", "decide", "t1", str(decision), "--no-continue"], cwd=repo,
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stdout
     assert result.stdout.strip() == "t1: running, next step fix"
-    again = subprocess.run(["sousbot", "task", "decide", "t1", str(decision)], cwd=repo,
+    again = subprocess.run(["sousbot", "task", "decide", "t1", str(decision), "--no-continue"], cwd=repo,
                            capture_output=True, text=True)
     assert again.returncode == 1 and "not waiting for the planner" in again.stdout
-    missing = subprocess.run(["sousbot", "task", "decide", "nope", str(decision)], cwd=repo,
+    missing = subprocess.run(["sousbot", "task", "decide", "nope", str(decision), "--no-continue"], cwd=repo,
                              capture_output=True, text=True)
     assert missing.returncode == 1 and "no run has a task nope" in missing.stdout
 

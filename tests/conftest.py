@@ -133,3 +133,62 @@ def fake_gh(tmp_path: Path, fake_bin: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("SOUSBOT_REPO", "acme/app")
     monkeypatch.setattr("sousbot.github.RETRY_SLEEP_S", 0.0)
     return fake
+
+
+CHECK_SCRIPT = """\
+import pathlib, sys
+p = pathlib.Path("result.txt")
+sys.exit(0 if p.exists() and p.read_text().strip() == "pass" else 1)
+"""
+
+
+def write_tasks(repo: Path, tasks: list[dict], budget: int = 20) -> Path:
+    path = repo / "docs" / "briefs" / "0001-tasks.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"brief": "docs/briefs/0001-x.md", "worker_run_budget": budget,
+                                "tasks": tasks}, indent=2), encoding="utf-8")
+    return path
+
+
+def simple_task(task_id: str, depends_on: list[str] | None = None) -> dict:
+    return {
+        "id": task_id, "goal": "Make the check pass.", "done_when": "check.py exits 0.",
+        "files": ["result.txt"], "depends_on": depends_on or [], "level": "go",
+        "test_command": f'"{sys.executable}" check.py',
+    }
+
+
+@pytest.fixture
+def project(tmp_path: Path, fake_codex, fake_gh) -> Path:
+    """An app repo with a sousbot section, a task list and a local `origin`."""
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    repo = init_repo(tmp_path / "app")
+    (repo / "AGENTS.md").write_text(
+        "# App\n\n## sousbot\n\nmap-issue: 1\n\nstop-files:\n- `hooks/**`\n\nstop-commands:\n",
+        encoding="utf-8",
+    )
+    (repo / ".gitignore").write_text(".sousbot/\n", encoding="utf-8")
+    (repo / "check.py").write_text(CHECK_SCRIPT, encoding="utf-8")
+    write_tasks(repo, [simple_task("a"), simple_task("b", ["a"])])
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "set up")
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "-q", "origin", "main")
+    return repo
+
+
+def wait_for_runner_exit(repo: Path, task_id: str, timeout: float = 60) -> None:
+    import time
+
+    from sousbot.background import pid_alive
+    from sousbot.engine import find_store_for_task
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        store = find_store_for_task(repo, task_id)
+        state = store.task_state(task_id) if store else None
+        if state and state.get("status") != "running" and not pid_alive(state.get("pid")):
+            return
+        time.sleep(0.2)
+    raise AssertionError(f"runner for {task_id} did not finish")
