@@ -92,6 +92,9 @@ class Engine:
             "fix": self.step_fix,
             "push": self.step_push,
             "pr": self.step_pr,
+            "pr_open": lambda state: self.stop(
+                f"PR open, ready for your review: {(state.get('pr') or {}).get('url')}"
+            ),
             **self.handlers,
         }
 
@@ -110,11 +113,14 @@ class Engine:
     def update(self, **changes: object) -> dict:
         return self.store.update_task(self.task_id, **changes)
 
-    def stop(self, reason: str, brake: str | None = None, resume_step: str | None = None) -> None:
+    def stop(
+        self, reason: str, brake: str | None = None, resume_step: str | None = None, **changes: object
+    ) -> None:
         if brake:
             self.store.append_log({"type": "brake", "task": self.task_id, "brake": brake,
                                    "reason": reason, "at": iso(now())})
-        self.update(status=STOPPED, reason=reason, brake=brake, resume_step=resume_step, worker=None)
+        self.update(status=STOPPED, reason=reason, brake=brake, resume_step=resume_step, worker=None,
+                    **changes)
 
     def needs_planner(self, kind: str, detail: str, findings: list[dict] | None = None) -> None:
         state = self.state()
@@ -451,8 +457,8 @@ class Engine:
                 github.comment(slug, pr["number"], f"{text}\n{HANDOFF_MARKER.format(run=self.store.run_id, stem=stem)}\n")
             posted.append(stem)
             self.update(posted_handoffs=posted)
-        self.update(step="pr_open")
-        self.stop(f"PR open, ready for your review: {pr['url']}")
+        # One update: a crash can never leave the task running at the end step.
+        self.stop(f"PR open, ready for your review: {pr['url']}", step="pr_open")
 
     def load_handoff(self, stem: str) -> dict:
         return json.loads((self.store.handoffs_dir / f"{stem}.json").read_text(encoding="utf-8"))

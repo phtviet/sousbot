@@ -197,3 +197,14 @@ def test_comment_posted_but_answer_lost_is_not_posted_again(project: Path, fake_
     assert len(bodies) == 2
     assert "<!-- sousbot-handoff:brief-0001/a-01-builder -->" in bodies[0]
     assert "<!-- sousbot-handoff:brief-0001/a-02-reviewer -->" in bodies[1]
+
+
+def test_task_left_running_at_the_pr_end_step_still_ends_stopped(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    state = run(project)
+    store = RunStore.for_brief(project, "0001")
+    store.update_task("a", status="running", reason=None)  # as an older crash could leave it
+    run_task(project, project / TASKS, "a")
+    final = store.task_state("a")
+    assert final["status"] == "stopped" and final["step"] == "pr_open"
+    assert final["reason"] == state["reason"]
