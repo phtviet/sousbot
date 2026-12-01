@@ -91,3 +91,14 @@ def test_form_feed_cannot_hide_a_secret(repo) -> None:
         "conf.py:1 (AWS access key id)",
         "conf.py:2 (AWS access key id)",
     ]
+
+
+def test_carriage_return_cannot_hide_a_secret(repo) -> None:
+    from sousbot import gitops
+
+    key = SAMPLES["AWS access key id"]
+    base = gitops.head_sha(repo)
+    (repo / "conf.py").write_bytes(f'X = 1\rAPI_KEY = "{key}"\n'.encode())
+    gitops.commit_all(repo, "conf")
+    hits = scan_diff(gitops.diff_text(repo, base))
+    assert [h.describe() for h in hits] == ["conf.py:1 (AWS access key id)"]

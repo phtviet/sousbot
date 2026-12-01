@@ -11,13 +11,14 @@ class GitError(Exception):
 
 
 def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        ["git", "-c", "core.quotepath=false", *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+    raw = subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=cwd, capture_output=True)
+    # Decode by hand: text mode would turn a bare carriage return into a newline,
+    # which could split a diff line and hide what follows it from the secret scan.
+    result = subprocess.CompletedProcess(
+        raw.args,
+        raw.returncode,
+        raw.stdout.decode("utf-8", errors="replace"),
+        raw.stderr.decode("utf-8", errors="replace"),
     )
     if check and result.returncode != 0:
         raise GitError(f"git {' '.join(args)} failed: {result.stderr.strip() or result.stdout.strip()}")
