@@ -247,12 +247,14 @@ class Engine:
 
     def step_fix(self, state: dict) -> None:
         pending = state.get("pending_fix") or {}
+        rulings = [pending.get("ruling") or "", state.get("ruling") or ""]
+        ruling = "\n\n".join(dict.fromkeys(r for r in rulings if r))
         prompt = fixer_prompt(
             self.task,
             self.tasks.brief,
             state["base_sha"],
             pending.get("findings", []),
-            pending.get("ruling", ""),
+            ruling,
         )
         self._maker_step(state, "fixer", prompt)
 
@@ -424,6 +426,9 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         return dict(common, status=STOPPED, reason=f"stopped by the planner: {reason}", brake=None)
 
     if kind == "retry":
+        if needs.get("kind") == "triage":
+            # A new fix must go through `fix`, which applies the fix-round limit.
+            raise DecisionError("retry answers a ruling; for a triage use fix, accept or stop")
         step = needs.get("step") or state.get("step")
         if step == "recheck":
             step = "fix" if int(state.get("fix_round", 0)) else "build"

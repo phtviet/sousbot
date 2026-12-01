@@ -282,3 +282,25 @@ def test_cli_decide(repo: Path, fake_codex, tmp_path: Path) -> None:
     missing = subprocess.run(["sousbot", "task", "decide", "nope", str(decision)], cwd=repo,
                              capture_output=True, text=True)
     assert missing.returncode == 1 and "no run has a task nope" in missing.stdout
+
+
+def test_retry_is_refused_for_a_triage(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [FAIL]})
+    engine = make_engine(repo)
+    engine.run()
+    with pytest.raises(DecisionError, match="retry answers a ruling"):
+        apply_decision(engine.store, "t1", {"decision": "retry"})
+
+
+def test_blocked_fixer_gets_the_retry_ruling(repo: Path, fake_codex) -> None:
+    blocked = {"output": {"status": "blocked", "questions": ["Which format?"]}}
+    fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING, CLEAN], "fixer": [blocked, PASS]})
+    engine = make_engine(repo)
+    engine.run()
+    apply_decision(engine.store, "t1", {"decision": "fix", "ruling": "Fix the bug."})
+    state = engine.run()
+    assert state["needs"]["kind"] == "ruling"
+    apply_decision(engine.store, "t1", {"decision": "retry", "ruling": "Use JSON."})
+    assert engine.run()["step"] == "push"
+    second = fake_codex.calls("fixer")[1]["prompt"]
+    assert "Use JSON." in second and "Fix the bug." in second
