@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.4 - 2026-12-02
+
+- Brief 0001: deny rules committed by `sousbot init`, the planner in auto mode with
+  allow rules, the runner's test run inside the workers' sandbox, and blocking hooks
+  exiting with code 2.
+
 ## 0.0.3 - 2026-12-02
 
 - Brief 0001: Codex reviews on every push, so the 10-minute wait for its 👀 reaction
