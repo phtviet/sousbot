@@ -63,9 +63,10 @@ Reviewers triage findings against these three.
 - The maintenance flow.
 - Testing on macOS (CI runs the unit tests on Ubuntu, but real runs are Windows only).
 
-- Codex's review: no 👀 reaction within 10 minutes of the PR opening means Codex is
-  not running, so a "go" PR merges with the note "no Codex review"; 👀 seen means wait
-  for its review, up to 30 minutes. (R16)
+- Codex's review runs on every push (repo setting "On every push"): no 👀 reaction
+  within 10 minutes of the latest push means Codex is not running, so a "go" PR merges
+  with the note "no Codex review"; 👀 seen means wait for its review, up to 30
+  minutes. (R16)
 - "Later" findings are listed in each task's PR comment, gathered into the close-out
   PR, and become GitHub issues only when the owner approves. (R23)
 
@@ -161,7 +162,7 @@ For agents: build and review against this. It may be as long as it needs to be.
     the runner posts "waiting for the planner" on the map issue.
 16. Merge: the runner squash-merges when the level is `go`, CI has passed, the recheck
     is clean, and Codex's review either has no unresolved P0 or P1, or never started
-    (no 👀 reaction on the PR within 10 minutes of it opening, in which case the merge
+    (no 👀 reaction within 10 minutes of the latest push, in which case the merge
     commit and a PR comment say "no Codex review"). Once 👀 appears, the runner waits
     up to 30 minutes for the review; past that, the task stops for the owner. After
     merging, it deletes the remote branch and removes the worktree. A `stop` task ends as `stopped` with
