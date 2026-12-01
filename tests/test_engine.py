@@ -1,0 +1,284 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from conftest import git
+from sousbot import gitops
+from sousbot.engine import (
+    DecisionError,
+    Engine,
+    apply_decision,
+    find_store_for_task,
+    resume_after_brake,
+)
+from sousbot.state import RunStore
+from sousbot.stoplist import SousbotConfig
+from sousbot.tasks import Task, TaskList
+from sousbot.worker import CodexWorker
+
+CHECK = """\
+import pathlib, sys
+p = pathlib.Path("result.txt")
+sys.exit(0 if p.exists() and p.read_text().strip() == "pass" else 1)
+"""
+FINDING = {"priority": "P1", "title": "Bug", "body": "It breaks.", "file": "app.py", "line": 3}
+PASS = {"write": {"result.txt": "pass\n"}, "commands": [["python check.py", 0]]}
+FAIL = {"write": {"result.txt": "fail\n"}, "output": {"claims": ['tests printed "1 passed"']}}
+CLEAN = {}
+WITH_FINDING = {"output": {"findings": [FINDING]}}
+
+
+def make_engine(repo: Path, budget: int = 20, level: str = "go") -> Engine:
+    """A task in its own worktree under .sousbot/worktrees/, as the runner makes it."""
+    (repo / "check.py").write_text(CHECK, encoding="utf-8")
+    (repo / ".gitignore").write_text(".sousbot/\n", encoding="utf-8")
+    gitops.commit_all(repo, "add check")
+    worktree = repo / ".sousbot" / "worktrees" / "t1"
+    git(repo, "worktree", "add", "-q", "-b", "task/0001-t1", str(worktree))
+    task = Task(
+        id="t1", goal="Make the check pass.", done_when="check.py exits 0.",
+        files=["result.txt"], depends_on=[], level=level,
+        test_command=f'"{sys.executable}" check.py',
+    )
+    tasks = TaskList(path=repo / "0001-tasks.json", brief="docs/briefs/0001-x.md",
+                     worker_run_budget=budget, tasks=[task])
+    store = RunStore.for_brief(repo, "0001")
+    store.replace_task("t1", {"status": "running", "step": "build", "fix_round": 0,
+                              "level": level, "base_sha": gitops.head_sha(worktree)})
+    return Engine(
+        repo_root=repo, tasks=tasks, task=task, store=store,
+        config=SousbotConfig(present=True, stop_files=["hooks/**"]),
+        worktree=worktree, worker=CodexWorker(poll_seconds=0.02), use_sandbox=False,
+    )
+
+
+def worker_records(engine: Engine) -> list[dict]:
+    return [r for r in engine.store.read_log() if r["type"] == "worker_run"]
+
+
+def test_passing_build_and_clean_review_pass_review(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [CLEAN]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["status"] == "stopped" and state["step"] == "push"
+    assert state["reason"].startswith("review passed")
+    assert [(r["role"], r["verified"]) for r in worker_records(engine)] == [
+        ("builder", "yes"), ("reviewer", "n/a"),
+    ]
+    assert state["handoffs"] == ["t1-01-builder", "t1-02-reviewer"]
+    handoff = json.loads((engine.store.handoffs_dir / "t1-01-builder.json").read_text())
+    assert handoff["verified_by_runner"] == "yes"
+    assert handoff["commands"] == [{"command": "python check.py", "exit_code": 0, "status": "completed"}]
+    assert "result.txt" in handoff["files_changed"]
+    assert (engine.store.handoffs_dir / "t1-01-builder.md").exists()
+    assert git(engine.worktree, "log", "-1", "--format=%s") == "t1: builder (fix round 0)"
+    builder_call = fake_codex.calls("builder")[0]
+    assert builder_call["env"]["UV_OFFLINE"] == "1"
+
+
+def test_findings_go_through_triage_and_a_fix_round(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING, CLEAN], "fixer": [PASS]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["status"] == "needs_planner"
+    assert state["needs"]["kind"] == "triage" and state["needs"]["findings"] == [FINDING]
+
+    state = apply_decision(engine.store, "t1", {"decision": "fix", "ruling": "Fix the bug only.",
+                                                "later": ["Rename the module."]})
+    assert state["status"] == "running" and state["step"] == "fix" and state["fix_round"] == 1
+    state = engine.run()
+    assert state["step"] == "push"
+    assert state["later"] == ["Rename the module."]
+    fixer_prompt = fake_codex.calls("fixer")[0]["prompt"]
+    assert "Fix the bug only." in fixer_prompt and '"title": "Bug"' in fixer_prompt
+    roles = [r["role"] for r in worker_records(engine)]
+    assert roles == ["builder", "reviewer", "fixer", "reviewer"]
+    decisions = [r for r in engine.store.read_log() if r["type"] == "decision"]
+    assert decisions[0]["decision"] == "fix"
+
+
+def test_fourth_fix_round_is_refused(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer_default": WITH_FINDING, "fixer_default": PASS})
+    engine = make_engine(repo)
+    state = engine.run()
+    for expected_round in (1, 2, 3):
+        state = apply_decision(engine.store, "t1", {"decision": "fix"})
+        assert state["fix_round"] == expected_round
+        state = engine.run()
+        assert state["status"] == "needs_planner"
+    state = apply_decision(engine.store, "t1", {"decision": "fix"})
+    assert state["status"] == "stopped" and state["brake"] == "fix_rounds"
+    assert "fix round 4 refused" in state["reason"]
+    assert len(fake_codex.calls("fixer")) == 3
+
+
+def test_budget_brake_stops_and_resumes_after_a_raise(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING, CLEAN], "fixer": [PASS]})
+    engine = make_engine(repo, budget=2)
+    engine.run()
+    apply_decision(engine.store, "t1", {"decision": "fix"})
+    state = engine.run()
+    assert state["status"] == "stopped" and state["brake"] == "budget"
+    assert state["resume_step"] == "fix"
+    assert "used up (2 of 2)" in state["reason"]
+    assert fake_codex.calls("fixer") == []
+    brakes = [r for r in engine.store.read_log() if r["type"] == "brake"]
+    assert brakes[0]["brake"] == "budget"
+
+    engine.tasks.worker_run_budget = 4  # the owner raised it in the tasks file
+    resume_after_brake(engine.store, "t1")
+    state = engine.run()
+    assert state["step"] == "push"
+    assert len(worker_records(engine)) == 4
+
+
+def test_stop_file_halts_at_the_next_step_and_resumes(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [CLEAN]})
+    engine = make_engine(repo)
+    (repo / "STOP").write_text("")
+    state = engine.run()
+    assert state["status"] == "stopped" and state["brake"] == "stop_file"
+    assert state["resume_step"] == "build"
+    assert fake_codex.calls() == []
+    (repo / "STOP").unlink()
+    resume_after_brake(engine.store, "t1")
+    assert engine.run()["step"] == "push"
+
+
+def test_stop_file_between_steps(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS]})
+    engine = make_engine(repo)
+
+    def build_then_stop(state: dict) -> None:
+        Engine.step_build(engine, state)
+        (repo / "STOP").write_text("")
+
+    engine.handlers["build"] = build_then_stop
+    state = engine.run()
+    assert state["status"] == "stopped" and state["resume_step"] == "recheck"
+    (repo / "STOP").unlink()
+
+
+def test_failing_test_is_not_verified_even_when_claimed(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [FAIL]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["status"] == "needs_planner"
+    assert state["needs"]["findings"][0]["title"] == "The runner's test run failed"
+    handoff = json.loads((engine.store.handoffs_dir / "t1-01-builder.json").read_text())
+    assert handoff["verified_by_runner"] == "no"
+    assert 'tests printed "1 passed"' in handoff["claims"]
+    assert worker_records(engine)[0]["verified"] == "no"
+    with pytest.raises(DecisionError, match="did not pass"):
+        apply_decision(engine.store, "t1", {"decision": "accept"})
+
+
+def test_invalid_handoff_is_retried_once_then_stops(repo: Path, fake_codex) -> None:
+    junk = {"raw_output": "not json", "write": {"junk.txt": "x"}}
+    fake_codex.set({"builder": [junk, junk]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["status"] == "stopped" and state["brake"] == "invalid_handoff"
+    assert len(fake_codex.calls("builder")) == 2
+    assert len(worker_records(engine)) == 2
+    assert not (engine.worktree / "junk.txt").exists()
+
+
+def test_invalid_handoff_then_a_valid_one(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"raw_output": "{}"}, PASS], "reviewer": [CLEAN]})
+    engine = make_engine(repo)
+    assert engine.run()["step"] == "push"
+
+
+def test_secret_in_the_diff_stops_the_task(repo: Path, fake_codex) -> None:
+    key = "AKIA" + "ABCDEFGHIJKLMNOP"
+    fake_codex.set({"builder": [{"write": {"result.txt": "pass\n", "conf.py": f"K = '{key}'\n"}}]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["status"] == "stopped" and state["brake"] == "secret"
+    assert "conf.py:1 (AWS access key id)" in state["reason"]
+    assert key not in json.dumps(state)
+
+
+def test_stop_file_change_makes_the_task_stop_level(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"write": {"result.txt": "pass\n", "hooks/guard.py": "x\n"}}],
+                    "reviewer": [CLEAN]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["level"] == "stop" and state["step"] == "push"
+
+
+def test_blocked_builder_needs_a_ruling_then_retries(repo: Path, fake_codex) -> None:
+    blocked = {"output": {"status": "blocked", "questions": ["Which format?"]}}
+    fake_codex.set({"builder": [blocked, PASS], "reviewer": [CLEAN]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["status"] == "needs_planner" and state["needs"]["kind"] == "ruling"
+    assert "Which format?" in state["needs"]["detail"]
+    with pytest.raises(DecisionError, match="needs a triage"):
+        apply_decision(engine.store, "t1", {"decision": "fix"})
+    state = apply_decision(engine.store, "t1", {"decision": "retry", "ruling": "Use JSON."})
+    assert state["step"] == "build"
+    assert engine.run()["step"] == "push"
+    assert "Use JSON." in fake_codex.calls("builder")[1]["prompt"]
+
+
+def test_reviewer_changes_are_discarded(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{"write": {"sneaky.txt": "x"}}]})
+    engine = make_engine(repo)
+    engine.run()
+    assert not (engine.worktree / "sneaky.txt").exists()
+    handoff = json.loads((engine.store.handoffs_dir / "t1-02-reviewer.json").read_text())
+    assert any("discarded" in c for c in handoff["claims"])
+
+
+def test_missing_codex_fails_the_task(repo: Path, monkeypatch, tmp_path: Path) -> None:
+    engine = make_engine(repo)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    state = engine.run()
+    assert state["status"] == "failed" and "codex not found" in state["error"]
+
+
+def test_decisions_are_checked(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING]})
+    engine = make_engine(repo)
+    with pytest.raises(DecisionError, match="not waiting"):
+        apply_decision(engine.store, "t1", {"decision": "fix"})
+    engine.run()
+    with pytest.raises(DecisionError, match="must be one of"):
+        apply_decision(engine.store, "t1", {"decision": "maybe"})
+    with pytest.raises(DecisionError, match="indexes"):
+        apply_decision(engine.store, "t1", {"decision": "fix", "findings": [5]})
+    state = apply_decision(engine.store, "t1", {"decision": "stop", "reason": "Wrong approach."})
+    assert state["status"] == "stopped" and "Wrong approach." in state["reason"]
+    assert len(list(engine.store.decisions_dir.glob("t1-*.json"))) == 1
+
+
+def test_accept_moves_on_to_push(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"findings": [dict(FINDING, priority="P3")]}}]})
+    engine = make_engine(repo)
+    engine.run()
+    state = apply_decision(engine.store, "t1", {"decision": "accept", "later": ["Tidy names."]})
+    assert state["step"] == "push" and state["later"] == ["Tidy names."]
+
+
+def test_cli_decide(repo: Path, fake_codex, tmp_path: Path) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING]})
+    engine = make_engine(repo)
+    engine.run()
+    assert find_store_for_task(repo, "t1").path == engine.store.path
+    decision = tmp_path / "decision.json"
+    decision.write_text(json.dumps({"decision": "fix", "findings": [0]}))
+    result = subprocess.run(["sousbot", "task", "decide", "t1", str(decision)], cwd=repo,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.strip() == "t1: running, next step fix"
+    again = subprocess.run(["sousbot", "task", "decide", "t1", str(decision)], cwd=repo,
+                           capture_output=True, text=True)
+    assert again.returncode == 1 and "not waiting for the planner" in again.stdout
+    missing = subprocess.run(["sousbot", "task", "decide", "nope", str(decision)], cwd=repo,
+                             capture_output=True, text=True)
+    assert missing.returncode == 1 and "no run has a task nope" in missing.stdout
