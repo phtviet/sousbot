@@ -188,8 +188,10 @@ class RunStore:
         if not self.log_path.exists():
             return []
         records = []
-        # errors="replace": a crash can cut a character in half at the end.
-        for line in self.log_path.read_bytes().decode("utf-8", errors="replace").splitlines():
+        # Split on the JSONL newline only (not on U+2028 and the like), then decode
+        # each line; errors="replace" because a crash can cut a character in half.
+        for raw in self.log_path.read_bytes().split(b"\n"):
+            line = raw.decode("utf-8", errors="replace")
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:

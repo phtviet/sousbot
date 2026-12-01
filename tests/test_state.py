@@ -76,7 +76,7 @@ def test_stale_lock_is_broken(tmp_path: Path) -> None:
 
 
 def test_worker_run_record_fields() -> None:
-    start = now()
+    start = now().replace(microsecond=0)
     end = start + timedelta(seconds=90.04)
     record = worker_run_record(
         role="builder", task="t1", start=start, end=end, turns=3,
@@ -124,3 +124,12 @@ def test_cut_multibyte_character_does_not_hide_earlier_records(tmp_path: Path) -
     assert store.worker_runs_used() == 1
     store.append_log({"type": "worker_run", "note": "après"})
     assert [r["note"] for r in store.read_log()] == ["café", "après"]
+
+
+def test_unicode_line_separators_stay_inside_a_record(tmp_path: Path) -> None:
+    store = RunStore.for_brief(tmp_path, "0001")
+    store.append_log({"type": "worker_run", "exit": "error: first\u2028second\u0085third\u2029"})
+    assert store.read_log() == [
+        {"type": "worker_run", "exit": "error: first\u2028second\u0085third\u2029"}
+    ]
+    assert store.worker_runs_used() == 1
