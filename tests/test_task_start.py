@@ -137,8 +137,10 @@ def test_background_run_end_to_end(project: Path, fake_codex, fake_bin: Path, tm
     worktree = project / ".sousbot" / "worktrees" / "a"
     assert git(worktree, "rev-parse", "--abbrev-ref", "HEAD") == "task/0001-a"
     assert git(worktree, "status", "--porcelain") == ""
-    (call,) = [json.loads(line) for line in uv_log.read_text().splitlines()]
-    assert call["argv"] == ["sync", "--frozen"]
+    sync, lock = [json.loads(line) for line in uv_log.read_text().splitlines()]
+    assert sync["argv"] == ["sync", "--frozen"]
+    assert lock["argv"] == ["lock", "--refresh", "--check"]
+    call = sync
     assert Path(call["cwd"]).resolve() == worktree.resolve()
     assert Path(call["cache"]).resolve() == (worktree / ".uv-cache").resolve()
     assert call["offline"] is None

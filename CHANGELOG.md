@@ -9,7 +9,9 @@
   again from the beginning.
 - The runner's first step creates the worktree at `.sousbot/worktrees/<id>` on
   `task/NNNN-<id>` from `origin/main`, then runs `uv sync --frozen` with the uv cache
-  inside the worktree, so workers and the recheck can run offline.
+  inside the worktree, and `uv lock --refresh --check`, which changes nothing but caches
+  the index data. Workers and the recheck can then run offline, even after a worker
+  bumps the version and `uv` has to lock again.
 - A task stopped by the budget or a `STOP` file resumes from the same step when
   `task start` runs again after the budget is raised or the file is removed (R17).
 - Add `sousbot task wait <id> [--timeout 540] [--json]` (R9): one status (`running`,

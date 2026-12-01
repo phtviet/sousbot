@@ -233,18 +233,23 @@ def step_setup(engine: Engine, ctx: TaskContext) -> None:
             return
         env = {**os.environ, "UV_CACHE_DIR": str(worktree / ".uv-cache")}
         env.pop("UV_OFFLINE", None)
-        try:
-            result = subprocess.run(
-                [uv, "sync", "--frozen"], cwd=worktree, env=env, capture_output=True,
-                text=True, encoding="utf-8", errors="replace", timeout=SYNC_TIMEOUT_S,
-            )
-        except subprocess.TimeoutExpired:
-            engine.update(status=FAILED, error="setup: uv sync --frozen timed out")
-            return
-        if result.returncode != 0:
-            tail = "\n".join((result.stderr or result.stdout).strip().splitlines()[-5:])
-            engine.update(status=FAILED, error=f"setup: uv sync --frozen failed: {tail}")
-            return
+        # `uv sync --frozen` installs the locked packages. `uv lock --refresh --check`
+        # changes nothing but caches the index data, so that a later offline
+        # `uv lock` or `uv run` still works after a worker bumps the version.
+        for args in (["sync", "--frozen"], ["lock", "--refresh", "--check"]):
+            label = "uv " + " ".join(args)
+            try:
+                result = subprocess.run(
+                    [uv, *args], cwd=worktree, env=env, capture_output=True,
+                    text=True, encoding="utf-8", errors="replace", timeout=SYNC_TIMEOUT_S,
+                )
+            except subprocess.TimeoutExpired:
+                engine.update(status=FAILED, error=f"setup: {label} timed out")
+                return
+            if result.returncode != 0:
+                tail = "\n".join((result.stderr or result.stdout).strip().splitlines()[-5:])
+                engine.update(status=FAILED, error=f"setup: {label} failed: {tail}")
+                return
     engine.update(step="build", attempt=0, base_sha=gitops.head_sha(worktree))
 
 
