@@ -341,3 +341,17 @@ def test_failed_worker_run_is_not_trusted_even_with_a_valid_handoff(repo: Path, 
     assert state["status"] == "stopped" and state["brake"] == "invalid_handoff"
     assert "exit code 3" in state["reason"]
     assert len(fake_codex.calls("reviewer")) == 2
+def test_runner_hands_over_after_a_decision(repo: Path, fake_codex) -> None:
+    """A decision applied while the old runner is still finishing its step wins."""
+    fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING]})
+    engine = make_engine(repo)
+    original = engine.handlers["review"]
+
+    def review_then_decide(state: dict) -> None:
+        original(state)
+        apply_decision(engine.store, "t1", {"decision": "fix"})  # the planner is quick
+
+    engine.handlers["review"] = review_then_decide
+    state = engine.run()
+    assert state["status"] == "running" and state["step"] == "fix"
+    assert fake_codex.calls("fixer") == []  # left for the new runner

@@ -14,9 +14,10 @@ import os
 import shutil
 import subprocess
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from sousbot import gitops, github
 from sousbot.background import pid_alive, runner_argv, spawn_detached
@@ -88,6 +89,40 @@ def spawn_runner(ctx: TaskContext) -> int:
 # task start
 
 
+CLAIM_STALE_S = 120
+
+
+@contextmanager
+def claim(ctx: TaskContext) -> Iterator[bool]:
+    """Only one `task start` at a time may decide about a task and start its runner."""
+    ctx.store.ensure()
+    path = ctx.store.path / f"start-{ctx.task.id}.lock"
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > CLAIM_STALE_S:
+                    path.unlink()
+                    continue
+            except FileNotFoundError:
+                continue
+            yield False
+            return
+    else:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def start_task(
     repo_root: Path,
     tasks_path: Path,
@@ -97,6 +132,19 @@ def start_task(
     spawn: Callable[[TaskContext], int] = spawn_runner,
 ) -> Outcome:
     ctx = load_context(repo_root, tasks_path, task_id)
+    with claim(ctx) as claimed:
+        if not claimed:
+            return Outcome(1, f"refused: another sousbot task start for {task_id} is in progress")
+        return _start_claimed(ctx, repo_root, task_id, fresh, spawn)
+
+
+def _start_claimed(
+    ctx: TaskContext,
+    repo_root: Path,
+    task_id: str,
+    fresh: bool,
+    spawn: Callable[[TaskContext], int],
+) -> Outcome:
     reason = stop_file_reason(repo_root)
     if reason:
         return Outcome(1, f"refused: {reason}")
@@ -214,7 +262,18 @@ def _exclude_in_worktree(worktree: Path, pattern: str) -> None:
 def step_setup(engine: Engine, ctx: TaskContext) -> None:
     """Create the worktree from origin/main and install dependencies (online, once)."""
     worktree = ctx.worktree
-    if not worktree.exists():
+    if worktree.exists():
+        current = gitops.git(worktree, "rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip()
+        if current != ctx.branch:
+            engine.update(
+                status=FAILED,
+                error=(
+                    f"setup: {worktree} is on {current or 'no branch'!r}, not {ctx.branch!r}; "
+                    "remove that worktree first (git worktree remove)"
+                ),
+            )
+            return
+    else:
         last = ""
         for attempt in range(3):
             result = gitops.git(ctx.repo_root, "fetch", "-q", "origin", "main", check=False)

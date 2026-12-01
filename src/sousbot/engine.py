@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -125,10 +126,14 @@ class Engine:
 
     def run(self) -> dict:
         """Advance the task until it needs the planner or reaches an end."""
-        self.update(pid=os.getpid())
+        token = uuid.uuid4().hex
+        self.update(pid=os.getpid(), runner=token)
         while True:
             state = self.state()
             if state.get("status") != RUNNING:
+                return state
+            if state.get("runner") != token:
+                # A planner decision or another runner took the task over.
                 return state
             step = state.get("step", "build")
             reason = stop_file_reason(self.repo_root)
@@ -428,6 +433,7 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
     ruling = str(decision.get("ruling", ""))
     later = [str(item) for item in decision.get("later", [])]
     common = {
+        "runner": None,  # the runner that asked for this decision must not carry on
         "needs": None,
         "later": list(state.get("later", [])) + later,
         "attempt": 0,
@@ -484,7 +490,8 @@ def resume_after_brake(store: RunStore, task_id: str) -> dict:
     if state is None or state.get("status") != STOPPED or not state.get("resume_step"):
         raise DecisionError(f"task {task_id} has no brake to resume from")
     return store.update_task(
-        task_id, status=RUNNING, step=state["resume_step"], resume_step=None, brake=None, reason=None
+        task_id, status=RUNNING, step=state["resume_step"], resume_step=None, brake=None,
+        reason=None, runner=None,
     )
 
 

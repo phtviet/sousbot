@@ -177,3 +177,27 @@ def test_fresh_removes_the_old_attempt(project: Path, fake_codex) -> None:
     assert outcome.code == 0 and "started" in outcome.message
     assert not (project / ".sousbot" / "worktrees" / "a").exists()
     assert git(project, "branch", "--list", "task/0001-a") == ""
+
+
+def test_worktree_on_another_branch_is_not_reused(project: Path, fake_codex) -> None:
+    worktree = project / ".sousbot" / "worktrees" / "a"
+    git(project, "worktree", "add", "-q", "-b", "task/0002-a", str(worktree))
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    wait_for_runner_exit(project, "a")
+    state = store(project).task_state("a")
+    assert state["status"] == "failed" and "is on 'task/0002-a', not 'task/0001-a'" in state["error"]
+    assert fake_codex.calls() == []
+
+
+def test_overlapping_starts_are_refused(project: Path) -> None:
+    runs = store(project)
+    runs.ensure()
+    (runs.path / "start-a.lock").write_text("")
+    outcome = start(project)
+    assert outcome.code == 1 and "another sousbot task start for a" in outcome.message
+    assert runs.task_state("a") is None
+    (runs.path / "start-a.lock").unlink()
+    assert start(project).code == 0
+    assert not (runs.path / "start-a.lock").exists()
