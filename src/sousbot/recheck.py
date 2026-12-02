@@ -128,6 +128,12 @@ def run_test_command(
     else:
         # Look the program up on the PATH the test will run with, not the runner's.
         merged_path = {**os.environ, **(env or {})}.get("PATH")
+        if merged_path:
+            # Relative entries mean the test's directory, not the runner's.
+            merged_path = os.pathsep.join(
+                entry if not entry or os.path.isabs(entry) else str(workdir / entry)
+                for entry in merged_path.split(os.pathsep)
+            )
         resolved = shutil.which(argv[0], path=merged_path) if argv else None
         command = [resolved or argv[0], *argv[1:]] if argv else argv
     if not command:

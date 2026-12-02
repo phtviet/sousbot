@@ -226,3 +226,18 @@ def test_program_is_found_on_the_tests_own_path(repo: Path, tmp_path: Path, monk
     path = str(test_bin) + os.pathsep + os.environ["PATH"]
     run = run_test_command(repo, "mytool", env={"PATH": path}, use_sandbox=False)
     assert run.exit_code == 7
+
+
+def test_relative_path_entries_mean_the_worktree(repo: Path, tmp_path: Path, monkeypatch) -> None:
+    from conftest import make_shim
+
+    runner_bin = tmp_path / "runner-bin"
+    ok, seven = tmp_path / "exit0.py", tmp_path / "exit7.py"
+    ok.write_text("import sys\nsys.exit(0)\n")
+    seven.write_text("import sys\nsys.exit(7)\n")
+    make_shim(runner_bin, "mytool", ok)
+    make_shim(repo / "bin", "mytool", seven)
+    monkeypatch.chdir(tmp_path)
+    path = "bin" + os.pathsep + str(runner_bin) + os.pathsep + os.environ.get("PATH", "")
+    run = run_test_command(repo, "mytool", env={"PATH": path}, use_sandbox=False)
+    assert run.exit_code == 7
