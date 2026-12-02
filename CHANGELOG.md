@@ -1,26 +1,19 @@
 # Changelog
 
-## 0.0.18 - 2026-12-03
-
-- Ignore stale Codex review markers when applying the latest push's ten-minute
-  no-review deadline. Current eyes reactions still wait up to thirty minutes.
-
-## 0.0.17 - 2026-12-03
-
-- Stop merge waits when CI fails, naming the failing check, or remains pending
-  30 minutes after the latest push. Stop immediately when the last recheck is
-  not verified yes.
-- Advance merge clocks in offline tests, including background runners, and
-  update PR tests for go tasks reaching the merge step.
-
 ## 0.0.16 - 2026-12-03
 
 - Wait for CI and Codex after opening a task PR. Read commit-specific review
-  markers, stop on failed or timed-out reviews, and send unresolved P0 or P1
-  findings to the planner using the existing three-fix-round limit.
-- Squash-merge eligible go tasks, noting "no Codex review" when none starts
-  within ten minutes of the latest push. Delete the remote task branch and remove
-  the worktree after merging. Stop tasks stay open with "ready for your review".
+  markers, ignoring stale markers from earlier commits, stop on failed or timed-out
+  reviews, and send unresolved P0 or P1 findings to the planner using the existing
+  three-fix-round limit.
+- Stop merge waits when CI fails, naming the failing check, or remains pending
+  30 minutes after the latest push. Stop immediately when the last recheck is not
+  verified yes.
+- Squash-merge eligible go tasks, noting "no Codex review" when none starts within
+  ten minutes of the latest push. Delete the remote task branch and remove the
+  worktree after merging. Stop tasks stay open with "ready for your review".
+- Advance merge clocks in offline tests, including background runners, and update
+  PR tests for go tasks reaching the merge step.
 
 ## 0.0.15 - 2026-12-02
 
