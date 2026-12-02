@@ -63,3 +63,32 @@ def fake_codex(tmp_path: Path, fake_bin: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("FAKE_CODEX_SCENARIO", str(fake.scenario_path))
     monkeypatch.setenv("FAKE_CODEX_LOG", str(fake.log_path))
     return fake
+
+
+def git(cwd: Path, *args: str) -> str:
+    import subprocess
+
+    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    return result.stdout.strip()
+
+
+def init_repo(path: Path) -> Path:
+    """A git repo with one commit, set up the same way on Windows and Ubuntu."""
+    path.mkdir(parents=True, exist_ok=True)
+    git(path, "init", "-q", "-b", "main")
+    for key, value in [
+        ("user.name", "Test"),
+        ("user.email", "test@example.com"),
+        ("core.autocrlf", "false"),
+        ("commit.gpgsign", "false"),
+    ]:
+        git(path, "config", key, value)
+    (path / "README.md").write_text("start\n", encoding="utf-8")
+    git(path, "add", "-A")
+    git(path, "commit", "-q", "-m", "start")
+    return path
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    return init_repo(tmp_path / "repo")

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.10 - 2026-12-02
+
+- Add the runner's recheck (R12): the task's test command runs inside Codex's sandbox
+  (`codex sandbox -P :workspace`, writes only inside the worktree, no network) when a
+  probe shows it works, and otherwise runs unsandboxed and records
+  `recheck_sandboxed: no`.
+- The recheck compares changed files with stop-files (a match makes the task `stop`
+  for good), scans the added lines of the diff for secrets, and gives an invalid
+  handoff one retry.
+- Add secret patterns (private keys and AWS, GitHub, Anthropic, OpenAI, Slack, Google
+  and Stripe keys, plus secrets assigned in code). Hits name the file, line and kind,
+  never the value.
+
 ## 0.0.9 - 2026-12-02
 
 - Add the worker interface (role, prompt, schema, sandbox) with `codex exec` as its
