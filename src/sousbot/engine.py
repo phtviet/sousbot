@@ -1,0 +1,503 @@
+"""The step engine for one task (R10, R12, R17).
+
+Steps: build, recheck, review, then the planner's triage through
+`sousbot task decide`, fix, recheck and review again. After review passes the
+task moves on to push and PR (t09).
+
+The engine runs until the task needs the planner, stops, fails or reaches a
+step it does not handle, and then returns. Its progress lives in the run's
+state.json, so a later call carries on from the recorded step.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from sousbot import gitops
+from sousbot.brakes import (
+    BRAKE_BUDGET,
+    BRAKE_FIX_ROUNDS,
+    BRAKE_STOP_FILE,
+    budget_reason,
+    fix_round_reason,
+    stop_file_reason,
+)
+from sousbot.events import parse_events_file
+from sousbot.handoff import build_handoff, render_markdown
+from sousbot.prompts import builder_prompt, fixer_prompt, reviewer_prompt
+from sousbot.recheck import apply_level, check_handoff, recheck
+from sousbot.state import RunStore, iso, now, parse_iso, worker_run_record
+from sousbot.stoplist import SousbotConfig
+from sousbot.tasks import Task, TaskList
+from sousbot.worker import Worker, WorkerError, WorkerRequest
+
+RUNNING = "running"
+NEEDS_PLANNER = "needs_planner"
+DONE = "done"
+STOPPED = "stopped"
+FAILED = "failed"
+STATUSES = (RUNNING, NEEDS_PLANNER, DONE, STOPPED, FAILED)
+
+DECISIONS = ("fix", "accept", "retry", "stop")
+WORKER_TIMEOUT_S = 3 * 60 * 60
+
+
+class DecisionError(Exception):
+    """A planner decision that does not fit the task's state."""
+
+
+def worker_runs_counted(store: RunStore) -> int:
+    """Worker runs in the run log, plus finished ones still waiting for their recheck."""
+    pending = sum(1 for t in store.read_state()["tasks"].values() if isinstance(t, dict) and t.get("pending_record"))
+    return store.worker_runs_used() + pending
+
+
+def task_env(worktree: Path) -> dict[str, str]:
+    """Workers and the recheck run offline against dependencies installed at setup."""
+    return {"UV_OFFLINE": "1", "UV_CACHE_DIR": str(worktree / ".uv-cache")}
+
+
+@dataclass
+class Engine:
+    repo_root: Path
+    tasks: TaskList
+    task: Task
+    store: RunStore
+    config: SousbotConfig
+    worktree: Path
+    worker: Worker
+    use_sandbox: bool = True
+    worker_timeout_s: float | None = WORKER_TIMEOUT_S
+    test_timeout_s: float = 30 * 60
+    after_review: Callable[["Engine", dict], None] | None = None
+    handlers: dict[str, Callable[[dict], None]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.handlers = {
+            "build": self.step_build,
+            "recheck": self.step_recheck,
+            "review": self.step_review,
+            "fix": self.step_fix,
+            "push": self.step_after_review,
+            **self.handlers,
+        }
+
+    # helpers
+
+    @property
+    def task_id(self) -> str:
+        return self.task.id
+
+    def state(self) -> dict:
+        state = self.store.task_state(self.task_id)
+        if state is None:
+            raise RuntimeError(f"no state for task {self.task_id}")
+        return state
+
+    def update(self, **changes: object) -> dict:
+        return self.store.update_task(self.task_id, **changes)
+
+    def stop(self, reason: str, brake: str | None = None, resume_step: str | None = None) -> None:
+        if brake:
+            self.store.append_log({"type": "brake", "task": self.task_id, "brake": brake,
+                                   "reason": reason, "at": iso(now())})
+        self.update(status=STOPPED, reason=reason, brake=brake, resume_step=resume_step, worker=None)
+
+    def needs_planner(self, kind: str, detail: str, findings: list[dict] | None = None) -> None:
+        state = self.state()
+        self.update(
+            status=NEEDS_PLANNER,
+            needs={
+                "kind": kind,
+                "detail": detail,
+                "step": state["step"],
+                "findings": findings or [],
+                "since": iso(now()),
+            },
+            worker=None,
+        )
+
+    # the loop
+
+    def run(self) -> dict:
+        """Advance the task until it needs the planner or reaches an end."""
+        self.update(pid=os.getpid())
+        while True:
+            state = self.state()
+            if state.get("status") != RUNNING:
+                return state
+            step = state.get("step", "build")
+            reason = stop_file_reason(self.repo_root)
+            if reason:
+                self.stop(reason, brake=BRAKE_STOP_FILE, resume_step=step)
+                continue
+            handler = self.handlers.get(step)
+            if handler is None:
+                self.update(status=FAILED, error=f"unknown step {step!r}")
+                continue
+            try:
+                handler(state)
+            except (WorkerError, gitops.GitError, OSError) as exc:
+                self.update(status=FAILED, error=f"{step}: {exc}", worker=None)
+            except Exception as exc:  # noqa: BLE001 - recorded for the planner, never silent
+                self.update(status=FAILED, error=f"{step}: {type(exc).__name__}: {exc}", worker=None)
+
+    # workers
+
+    def run_worker(self, state: dict, role: str, prompt: str) -> tuple[dict | None, object] | None:
+        """Run one worker. Returns (output or None, result), or None when a brake stopped it."""
+        used = worker_runs_counted(self.store)
+        reason = budget_reason(used, self.tasks.worker_run_budget)
+        if reason:
+            self.stop(reason, brake=BRAKE_BUDGET, resume_step=state["step"])
+            return None
+        attempt = int(state.get("attempt", 0)) + 1
+        name = f"{self.task_id}-{used + 1:02d}-{role}"
+        request = WorkerRequest(
+            role=role,
+            task_id=self.task_id,
+            prompt=prompt,
+            workdir=self.worktree,
+            out_dir=self.store.workers_dir,
+            name=name,
+            env=task_env(self.worktree),
+            timeout_s=self.worker_timeout_s,
+        )
+        self.update(
+            attempt=attempt,
+            worker={
+                "role": role,
+                "name": name,
+                "events": str(request.events_path),
+                "started_at": iso(now()),
+            },
+        )
+        result = self.worker.run(request)
+        output, errors, retry = check_handoff(result.last_message, attempt)
+        if output is not None and (result.timed_out or result.exit_code != 0):
+            # A handoff from a run that failed is not trusted, however valid it looks.
+            output, errors = None, [f"$: the worker run ended with {result.exit_text}"]
+            retry = attempt < 2
+        record = worker_run_record(
+            role=role,
+            task=self.task_id,
+            start=result.start,
+            end=result.end,
+            turns=result.events.turns,
+            input_tokens=result.events.input_tokens,
+            output_tokens=result.events.output_tokens,
+            exit=result.exit_text,
+            verified="n/a" if role == "reviewer" else "no",
+        )
+        if output is None:
+            self.store.append_log(record)
+            gitops.discard_changes(self.worktree)
+            if retry:
+                self.update(worker=None, last_invalid=errors[:5])
+            else:
+                self.stop(
+                    f"{role} gave an invalid handoff twice: " + "; ".join(errors[:3]),
+                    brake="invalid_handoff",
+                )
+            return output, result
+        if role == "reviewer":
+            self.store.append_log(record)
+        else:
+            # The verified field is known only after the runner's recheck.
+            self.update(pending_record=record)
+        return output, result
+
+    def save_handoff(self, handoff: dict) -> str:
+        self.store.ensure()
+        existing = sorted(self.store.handoffs_dir.glob(f"{self.task_id}-*.json"))
+        stem = f"{self.task_id}-{len(existing) + 1:02d}-{handoff['role']}"
+        json_path = self.store.handoffs_dir / f"{stem}.json"
+        json_path.write_text(json.dumps(handoff, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        (self.store.handoffs_dir / f"{stem}.md").write_text(render_markdown(handoff), encoding="utf-8")
+        handoffs = list(self.state().get("handoffs", []))
+        handoffs.append(stem)
+        self.update(handoffs=handoffs)
+        return stem
+
+    def _maker_step(self, state: dict, role: str, prompt: str) -> None:
+        """A builder or fixer run, then on to the recheck."""
+        ran = self.run_worker(state, role, prompt)
+        if ran is None:
+            return
+        output, result = ran
+        if output is None:
+            return  # retried on the next loop, or stopped
+        fix_round = int(state.get("fix_round", 0))
+        gitops.commit_all(self.worktree, f"{self.task_id}: {role} (fix round {fix_round})")
+        self.update(
+            step="recheck",
+            attempt=0,
+            worker=None,
+            pending={
+                "role": role,
+                "attempt": int(self.state().get("attempt", 1)),
+                "output": output,
+                "events": str(result.events_path),
+                "worker_exit": result.exit_text,
+            },
+        )
+
+    # steps
+
+    def step_build(self, state: dict) -> None:
+        prompt = builder_prompt(self.task, self.tasks.brief)
+        ruling = state.get("ruling")
+        if ruling:
+            prompt += f"\n## The planner's ruling\n\n{ruling}\n"
+        self._maker_step(state, "builder", prompt)
+
+    def step_fix(self, state: dict) -> None:
+        pending = state.get("pending_fix") or {}
+        rulings = [pending.get("ruling") or "", state.get("ruling") or ""]
+        ruling = "\n\n".join(dict.fromkeys(r for r in rulings if r))
+        prompt = fixer_prompt(
+            self.task,
+            self.tasks.brief,
+            state["base_sha"],
+            pending.get("findings", []),
+            ruling,
+        )
+        self._maker_step(state, "fixer", prompt)
+
+    def step_recheck(self, state: dict) -> None:
+        pending = state["pending"]
+        log_path = self.store.workers_dir / f"{self.task_id}-recheck-{len(state.get('handoffs', [])) + 1:02d}.log"
+        result = recheck(
+            self.worktree,
+            base=state["base_sha"],
+            test_command=self.task.test_command,
+            stop_globs=self.config.stop_files,
+            env=task_env(self.worktree),
+            use_sandbox=self.use_sandbox,
+            log_path=log_path,
+            timeout_s=self.test_timeout_s,
+        )
+        level = apply_level(state.get("level", self.task.level), result.stop_files)
+        handoff = build_handoff(
+            task=self.task_id,
+            role=pending["role"],
+            attempt=pending["attempt"],
+            output=pending["output"],
+            events=parse_events_file(Path(pending["events"])),
+            worker_exit=pending["worker_exit"],
+            files_changed=result.changed_files,
+            verified_by_runner=result.verified,
+            recheck_sandboxed=result.sandboxed,
+            test_exit_code=result.test.exit_code,
+            stop_files_changed=sorted(result.stop_files),
+            secrets_found=[hit.describe() for hit in result.secrets],
+        )
+        stem = self.save_handoff(handoff)
+        record = state.get("pending_record")
+        if record:
+            self.store.append_log(dict(record, verified=result.verified))
+        self.update(
+            level=level,
+            pending=None,
+            pending_record=None,
+            last_recheck={
+                "verified": result.verified,
+                "sandboxed": result.sandboxed,
+                "test_exit_code": result.test.exit_code,
+                "summary": result.summary(),
+                "handoff": stem,
+            },
+        )
+        if result.secrets:
+            self.stop(
+                "possible secret in the diff: " + ", ".join(h.describe() for h in result.secrets),
+                brake="secret",
+            )
+            return
+        if handoff["status"] != "done":
+            questions = handoff["questions"] or ["(no question given)"]
+            self.needs_planner(
+                "ruling",
+                f"the {pending['role']} reported {handoff['status']}: " + " | ".join(questions),
+            )
+            return
+        if result.verified != "yes":
+            finding = {
+                "priority": "P1",
+                "title": "The runner's test run failed",
+                "body": f"`{self.task.test_command}` exited with {result.test.exit_code}. "
+                f"Last output:\n{result.test.output_tail}",
+                "file": "",
+                "line": 0,
+            }
+            self.needs_planner("triage", "the runner's test run did not pass", [finding])
+            return
+        self.update(step="review", attempt=0)
+
+    def step_review(self, state: dict) -> None:
+        recheck_summary = (state.get("last_recheck") or {}).get("summary", "(no recheck yet)")
+        prompt = reviewer_prompt(self.task, self.tasks.brief, state["base_sha"], recheck_summary)
+        ruling = state.get("ruling")
+        if ruling:
+            prompt += f"\n## The planner's ruling\n\n{ruling}\n"
+        ran = self.run_worker(state, "reviewer", prompt)
+        if ran is None:
+            return
+        output, result = ran
+        if output is None:
+            return
+        notes = []
+        if gitops.has_changes(self.worktree):
+            gitops.discard_changes(self.worktree)
+            notes.append("the reviewer changed files; the runner discarded the changes")
+        handoff = build_handoff(
+            task=self.task_id,
+            role="reviewer",
+            attempt=int(self.state().get("attempt", 1)),
+            output=output,
+            events=result.events,
+            worker_exit=result.exit_text,
+            files_changed=[],
+        )
+        handoff["claims"].extend(f"runner note: {n}" for n in notes)
+        self.save_handoff(handoff)
+        self.update(attempt=0, worker=None)
+        if handoff["status"] != "done":
+            questions = handoff["questions"] or ["(no question given)"]
+            self.needs_planner("ruling", "the reviewer reported " + handoff["status"] + ": " + " | ".join(questions))
+            return
+        if handoff["findings"]:
+            self.needs_planner("triage", f"the review has {len(handoff['findings'])} finding(s)", handoff["findings"])
+            return
+        self.update(step="push", review_passed_at=iso(now()))
+
+    def step_after_review(self, state: dict) -> None:
+        if self.after_review is not None:
+            self.after_review(self, state)
+            return
+        self.stop("review passed; pushing and opening the PR are not built yet", brake=None)
+
+
+# decisions from the planner (`sousbot task decide <id> <file>`)
+
+
+def apply_decision(store: RunStore, task_id: str, decision: dict) -> dict:
+    """Check a planner decision against the task's state, record it and apply it."""
+    state = store.task_state(task_id)
+    if state is None:
+        raise DecisionError(f"no state for task {task_id}")
+    changes = _decision_changes(state, task_id, decision)
+
+    needs = state.get("needs") or {}
+    store.ensure()
+    count = len(list(store.decisions_dir.glob(f"{task_id}-*.json")))
+    (store.decisions_dir / f"{task_id}-{count + 1:02d}.json").write_text(
+        json.dumps({"at": iso(now()), "needs": needs, "decision": decision}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    waited = 0.0
+    if needs.get("since"):
+        waited = (now() - parse_iso(needs["since"])).total_seconds()
+    store.append_log({
+        "type": "decision",
+        "task": task_id,
+        "decision": decision.get("decision"),
+        "needs": needs.get("kind"),
+        "waited_s": round(waited, 1),
+        "at": iso(now()),
+    })
+    if changes.get("brake") == BRAKE_FIX_ROUNDS:
+        store.append_log({"type": "brake", "task": task_id, "brake": BRAKE_FIX_ROUNDS,
+                          "reason": changes["reason"], "at": iso(now())})
+    return store.update_task(task_id, **changes)
+
+
+def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
+    if state.get("status") != NEEDS_PLANNER:
+        raise DecisionError(
+            f"task {task_id} is {state.get('status')}, not waiting for the planner"
+        )
+    kind = decision.get("decision")
+    if kind not in DECISIONS:
+        raise DecisionError(f"decision must be one of {', '.join(DECISIONS)}, not {kind!r}")
+    needs = state.get("needs") or {}
+    ruling = str(decision.get("ruling", ""))
+    later = [str(item) for item in decision.get("later", [])]
+    common = {
+        "needs": None,
+        "later": list(state.get("later", [])) + later,
+        "attempt": 0,
+        "ruling": ruling or None,
+    }
+
+    if kind == "stop":
+        reason = str(decision.get("reason") or "no reason given")
+        return dict(common, status=STOPPED, reason=f"stopped by the planner: {reason}", brake=None)
+
+    if kind == "retry":
+        if needs.get("kind") == "triage":
+            # A new fix must go through `fix`, which applies the fix-round limit.
+            raise DecisionError("retry answers a ruling; for a triage use fix, accept or stop")
+        step = needs.get("step") or state.get("step")
+        if step == "recheck":
+            step = "fix" if int(state.get("fix_round", 0)) else "build"
+        return dict(common, status=RUNNING, step=step)
+
+    if needs.get("kind") != "triage":
+        raise DecisionError(f"{kind} needs a triage, but the task needs a {needs.get('kind')}")
+
+    if kind == "accept":
+        last = state.get("last_recheck") or {}
+        if last.get("verified") != "yes":
+            raise DecisionError("cannot accept: the runner's last test run did not pass")
+        return dict(common, status=RUNNING, step="push")
+
+    findings = needs.get("findings", [])
+    chosen = decision.get("findings")
+    if chosen is not None:
+        try:
+            findings = [findings[int(i)] for i in chosen]
+        except (IndexError, ValueError, TypeError) as exc:
+            raise DecisionError(
+                f"findings must be indexes into the {len(findings)} finding(s)"
+            ) from exc
+    next_round = int(state.get("fix_round", 0)) + 1
+    reason = fix_round_reason(next_round)
+    if reason:
+        return dict(common, status=STOPPED, reason=reason, brake=BRAKE_FIX_ROUNDS)
+    return dict(
+        common,
+        status=RUNNING,
+        step="fix",
+        fix_round=next_round,
+        pending_fix={"findings": findings, "ruling": ruling},
+    )
+
+
+def resume_after_brake(store: RunStore, task_id: str) -> dict:
+    """Carry on a task that a budget or STOP-file brake stopped, from the same step."""
+    state = store.task_state(task_id)
+    if state is None or state.get("status") != STOPPED or not state.get("resume_step"):
+        raise DecisionError(f"task {task_id} has no brake to resume from")
+    return store.update_task(
+        task_id, status=RUNNING, step=state["resume_step"], resume_step=None, brake=None, reason=None
+    )
+
+
+def find_store_for_task(repo_root: Path, task_id: str) -> RunStore | None:
+    """The run folder that holds this task, the most recently updated first."""
+    runs = repo_root / ".sousbot" / "runs"
+    found: list[tuple[str, RunStore]] = []
+    if runs.is_dir():
+        for folder in runs.iterdir():
+            store = RunStore(repo_root, folder.name)
+            state = store.task_state(task_id)
+            if state is not None:
+                found.append((str(state.get("updated_at", "")), store))
+    if not found:
+        return None
+    return max(found, key=lambda item: item[0])[1]

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.11 - 2026-12-02
+
+- Add the step engine for one task (R10): build, recheck, review, triage by the
+  planner, fix, then recheck and review again. Worker work is committed by the
+  runner; a reviewer's file changes are discarded.
+- Add `sousbot task decide <id> <file>` with the decisions `fix`, `accept`, `retry`
+  and `stop`. `accept` is refused unless the runner's last test run passed.
+- Add the brakes (R17): a 4th fix round is refused; a worker run past the tasks
+  file's `worker_run_budget` stops the run, and the task resumes from the same step
+  once the budget is raised; a `STOP` file halts at the next step boundary; an
+  invalid handoff gets one retry with a fresh worker.
+- Ignore `.sousbot/` in git.
+
 ## 0.0.10 - 2026-12-02
 
 - Add the runner's recheck (R12): the task's test command runs inside Codex's sandbox

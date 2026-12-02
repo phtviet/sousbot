@@ -7,6 +7,7 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
+from sousbot.engine import DecisionError, apply_decision, find_store_for_task
 from sousbot.stoplist import read_config
 from sousbot.tasks import TaskListError, check_task_list, read_json
 
@@ -40,6 +41,37 @@ def cmd_tasks_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_task_decide(args: argparse.Namespace) -> int:
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("not a git repository")
+        return 1
+    store = find_store_for_task(root, args.id)
+    if store is None:
+        print(f"no run has a task {args.id}")
+        return 1
+    try:
+        decision = read_json(args.file)
+    except TaskListError as exc:
+        print(exc)
+        return 1
+    if not isinstance(decision, dict):
+        print(f"{args.file}: the decision must be a JSON object")
+        return 1
+    try:
+        state = apply_decision(store, args.id, decision)
+    except DecisionError as exc:
+        print(f"decision refused: {exc}")
+        return 1
+    line = f"{args.id}: {state['status']}"
+    if state.get("status") == "running":
+        line += f", next step {state['step']}"
+    if state.get("reason"):
+        line += f" ({state['reason']})"
+    print(line)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sousbot")
     parser.add_argument(
@@ -52,6 +84,15 @@ def build_parser() -> argparse.ArgumentParser:
     check = tasks_commands.add_parser("check", help="check a task list (R6)")
     check.add_argument("file", type=Path)
     check.set_defaults(func=cmd_tasks_check)
+
+    task = commands.add_parser("task", help="run one task")
+    task_commands = task.add_subparsers(dest="task_command", required=True)
+    decide = task_commands.add_parser(
+        "decide", help="record the planner's decision for a task that needs it"
+    )
+    decide.add_argument("id")
+    decide.add_argument("file", type=Path, help="JSON: decision, findings, later, ruling, reason")
+    decide.set_defaults(func=cmd_task_decide)
     return parser
 
 
