@@ -93,6 +93,94 @@ def test_merge_gates(merge_engine, fake_gh, monkeypatch, case):
     assert not fake_gh.state()["pulls"][0].get("merged")
 
 
+@pytest.mark.parametrize("kind", ["status", "check"])
+def test_failed_ci_stops_immediately_and_names_check(merge_engine, fake_gh, monkeypatch, kind):
+    from sousbot import merge
+
+    data = fake_gh.state()
+    if kind == "status":
+        data["ci"] = {"state": "failure", "statuses": [
+            {"context": "unit tests", "state": "failure"},
+            {"context": "unit tests", "state": "pending"},
+        ]}
+    else:
+        data["checks"] = {"check_runs": [
+            {"name": "unit tests", "status": "completed", "conclusion": "failure"},
+            {"name": "lint", "status": "in_progress", "conclusion": None},
+        ]}
+    fake_gh.set(data)
+    # CI failure must stop even while Codex is inside its initial wait window.
+    merge_engine.update(pushed_at=iso(now()))
+    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("failed CI must not wait"))
+    state = merge_engine.run()
+    assert state["status"] == "stopped"
+    assert state["reason"] == "CI failed: unit tests (failure); ready for your review"
+    assert not fake_gh.state()["pulls"][0].get("merged")
+    assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
+
+
+@pytest.mark.parametrize("age", [1800, 1801])
+def test_pending_ci_past_deadline_stops(merge_engine, fake_gh, monkeypatch, age):
+    from sousbot import merge
+
+    data = fake_gh.state()
+    data["ci"] = {"state": "pending", "statuses": [{"context": "tests", "state": "pending"}]}
+    fake_gh.set(data)
+    merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=age)))
+    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("expired CI must not wait"))
+    state = merge_engine.run()
+    assert state["status"] == "stopped"
+    assert state["reason"] == "CI still pending 30 minutes after the latest push; ready for your review"
+    assert not fake_gh.state()["pulls"][0].get("merged")
+
+
+def test_pending_ci_wait_is_bounded(merge_engine, fake_gh):
+    from sousbot import merge
+
+    data = fake_gh.state()
+    data["ci"] = {"state": "pending", "statuses": []}
+    fake_gh.set(data)
+    merge_engine.update(pushed_at=iso(merge.now()))
+    state = merge_engine.run()  # The fixture advances time on each sleep.
+    assert state["status"] == "stopped"
+    assert "CI still pending 30 minutes" in state["reason"]
+    assert not fake_gh.state()["pulls"][0].get("merged")
+
+
+def test_pending_ci_can_finish_before_deadline(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+
+    data = fake_gh.state()
+    data["ci"] = {"state": "pending", "statuses": []}
+    data["comments"]["1"] = [marker()]
+    fake_gh.set(data)
+    waited = []
+
+    def finish_ci(seconds):
+        waited.append(seconds)
+        data = fake_gh.state()
+        data["ci"] = {"state": "success", "statuses": [{"context": "tests", "state": "success"}]}
+        fake_gh.set(data)
+
+    monkeypatch.setattr(merge, "sleep", finish_ci)
+    monkeypatch.setattr(merge, "remove_worktree", lambda engine: None)
+    assert merge_engine.run()["status"] == "done"
+    assert waited == [merge.POLL_SECONDS]
+    assert fake_gh.state()["pulls"][0]["merged"]
+
+
+@pytest.mark.parametrize("recheck", [{"verified": "no"}, {}, None])
+def test_unverified_recheck_stops_without_waiting(merge_engine, fake_gh, monkeypatch, recheck):
+    from sousbot import merge
+
+    merge_engine.update(last_recheck=recheck)
+    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("unverified recheck must not wait"))
+    state = merge_engine.run()
+    assert state["status"] == "stopped"
+    assert state["reason"] == "last recheck is not verified yes; ready for your review"
+    assert not fake_gh.state()["pulls"][0].get("merged")
+
+
 def test_completed_review_merges_without_no_review_note(merge_engine, fake_gh, monkeypatch):
     from sousbot import merge
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: None)

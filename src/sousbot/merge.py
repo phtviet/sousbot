@@ -9,6 +9,7 @@ from sousbot.codex_review import review_state
 from sousbot.state import now, parse_iso
 
 POLL_SECONDS = 15
+CI_TIMEOUT_SECONDS = 30 * 60
 
 
 def remove_worktree(engine) -> None:
@@ -45,11 +46,15 @@ def step_merge(engine, state: dict) -> None:
     if not state.get("pushed_at"):
         engine.stop("latest push time is unknown; ready for your review")
         return
+    if (state.get("last_recheck") or {}).get("verified") != "yes":
+        engine.stop("last recheck is not verified yes; ready for your review")
+        return
+    age = (now() - parse_iso(state["pushed_at"])).total_seconds()
     comments = github.api_list(f"repos/{slug}/issues/{number}/comments")
     reactions = github.api_list(f"repos/{slug}/issues/{number}/reactions")
     inline = github.api_list(f"repos/{slug}/pulls/{number}/comments")
     review = review_state(comments, reactions, inline, pr.head_sha,
-                          (now() - parse_iso(state["pushed_at"])).total_seconds(),
+                          age,
                           pushed_at=state["pushed_at"],
                           eyes_seen=state.get("codex_started_sha") == pr.head_sha)
     if review.started:
@@ -57,12 +62,17 @@ def step_merge(engine, state: dict) -> None:
     if review.status in ("failed", "timeout"):
         engine.stop(review.reason)
         return
+    ci, reason = github.ci_state(slug, pr.head_sha)
+    if ci == "failed":
+        engine.stop(f"{reason}; ready for your review")
+        return
+    if ci == "pending" and age >= CI_TIMEOUT_SECONDS:
+        engine.stop("CI still pending 30 minutes after the latest push; ready for your review")
+        return
     if review.status == "findings":
         engine.needs_planner("triage", "Codex has unresolved P0 or P1 findings", review.findings)
         return
-    if (review.status not in ("clean", "absent")
-            or (state.get("last_recheck") or {}).get("verified") != "yes"
-            or not github.ci_passed(slug, pr.head_sha)):
+    if review.status not in ("clean", "absent") or ci == "pending":
         sleep(POLL_SECONDS)
         return
     note = "no Codex review" if review.status == "absent" else "Codex reviewed the latest commit"

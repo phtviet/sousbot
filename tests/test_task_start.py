@@ -5,12 +5,34 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from conftest import git, make_shim, simple_task, wait_for_runner_exit, write_tasks
 from sousbot.state import RunStore, now, worker_run_record
 from sousbot.taskcmd import start_task
 
 TASKS = Path("docs/briefs/0001-tasks.json")
 PASS = {"write": {"result.txt": "pass\n"}}
+
+
+@pytest.fixture(autouse=True)
+def fast_background_merge(tmp_path, monkeypatch):
+    """Apply the virtual merge clock in detached Python runners too."""
+    startup = tmp_path / "python-startup"
+    startup.mkdir()
+    (startup / "sitecustomize.py").write_text(
+        "from datetime import timedelta\n"
+        "from sousbot import merge\n"
+        "from sousbot.state import now\n"
+        "_merge_offset = timedelta()\n"
+        "def _advance_merge(seconds):\n"
+        "    global _merge_offset\n"
+        "    _merge_offset += timedelta(seconds=max(seconds, 1800))\n"
+        "merge.sleep = _advance_merge\n"
+        "merge.now = lambda: now() + _merge_offset\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTHONPATH", str(startup) + os.pathsep + os.environ.get("PYTHONPATH", ""))
 
 
 def no_spawn(ctx) -> int:
@@ -133,7 +155,7 @@ def test_background_run_end_to_end(project: Path, fake_codex, fake_bin: Path, tm
     wait_for_runner_exit(project, "a")
     assert report["status"] == "stopped", report
     assert report["step"] == "pr_open"
-    assert report["reason"].startswith("PR open, ready for your review")
+    assert report["reason"] == "CI still pending 30 minutes after the latest push; ready for your review"
 
     worktree = project / ".sousbot" / "worktrees" / "a"
     assert git(worktree, "rev-parse", "--abbrev-ref", "HEAD") == "task/0001-a"

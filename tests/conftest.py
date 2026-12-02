@@ -13,6 +13,23 @@ import pytest
 FAKES = Path(__file__).resolve().parent / "fakes"
 
 
+@pytest.fixture(autouse=True)
+def fast_merge_clock(monkeypatch):
+    """Merge waits advance a virtual clock, never wall time."""
+    from datetime import timedelta
+    from sousbot import merge
+    from sousbot.state import now
+
+    current = now()
+
+    def advance(seconds):
+        nonlocal current
+        current += timedelta(seconds=max(seconds, 1800))
+
+    monkeypatch.setattr(merge, "now", lambda: current)
+    monkeypatch.setattr(merge, "sleep", advance)
+
+
 def make_shim(bin_dir: Path, name: str, script: Path) -> Path:
     """Put a program called `name` on the PATH that runs a Python script."""
     bin_dir.mkdir(parents=True, exist_ok=True)
@@ -160,7 +177,7 @@ def simple_task(task_id: str, depends_on: list[str] | None = None) -> dict:
 
 
 @pytest.fixture
-def project(tmp_path: Path, fake_codex, fake_gh) -> Path:
+def project(tmp_path: Path, fake_codex, fake_gh, monkeypatch) -> Path:
     """An app repo with a sousbot section, a task list and a local `origin`."""
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -176,6 +193,7 @@ def project(tmp_path: Path, fake_codex, fake_gh) -> Path:
     git(repo, "commit", "-q", "-m", "set up")
     git(repo, "remote", "add", "origin", str(origin))
     git(repo, "push", "-q", "origin", "main")
+    monkeypatch.setenv("FAKE_GH_REPO", str(repo))
     return repo
 
 

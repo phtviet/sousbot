@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.17 - 2026-12-03
+
+- Stop merge waits when CI fails, naming the failing check, or remains pending
+  30 minutes after the latest push. Stop immediately when the last recheck is
+  not verified yes.
+- Advance merge clocks in offline tests, including background runners, and
+  update PR tests for go tasks reaching the merge step.
+
 ## 0.0.16 - 2026-12-03
 
 - Wait for CI and Codex after opening a task PR. Read commit-specific review

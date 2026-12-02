@@ -9,6 +9,7 @@ a number of times, for retry tests:
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -121,9 +122,13 @@ def main() -> int:
                 return fail("Validation Failed (HTTP 422): a pull request already exists")
         number = state.get("next_number", 1)
         state["next_number"] = number + 1
+        # The runner creates a PR from the branch it has just pushed.
+        head = subprocess.run(["git", "rev-parse", f"refs/heads/{payload['head']}"],
+                              cwd=os.environ.get("FAKE_GH_REPO"), capture_output=True, text=True)
         pr = {
             "number": number, "state": "open", "merged_at": None, "title": payload["title"],
-            "body": payload["body"], "head": {"ref": payload["head"]}, "base": {"ref": payload["base"]},
+            "body": payload["body"], "head": {"ref": payload["head"],
+                "sha": head.stdout.strip() if head.returncode == 0 else ""}, "base": {"ref": payload["base"]},
             "html_url": f"https://github.com/{parts[1]}/{parts[2]}/pull/{number}",
         }
         pulls.append(pr)
