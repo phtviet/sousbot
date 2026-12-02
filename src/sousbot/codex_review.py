@@ -27,7 +27,7 @@ def _bot(item: dict) -> bool:
 def review_state(comments: list[dict], reactions: list[dict], review_comments: list[dict],
                  sha: str, age: float, *, pushed_at: str | None = None,
                  eyes_seen: bool = False) -> ReviewState:
-    """Markers take precedence over emoji, including stale or malformed markers.
+    """Current or malformed markers take precedence over emoji.
 
     A marker for another commit cannot approve this commit. Remembering eyes
     prevents a removed reaction from being mistaken for a review that never ran.
@@ -48,12 +48,15 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     for comment in comments:
         if not _bot(comment) or MARKER not in comment.get("body", ""):
             continue
-        saw_marker = True
         tail = comment["body"].split(MARKER, 1)[1].lstrip(" \t\r\n:")
         try:
             value, _ = json.JSONDecoder().raw_decode(tail)
         except (ValueError, TypeError):
+            saw_marker = True
             continue
+        if isinstance(value, dict) and "commit_sha" in value and value["commit_sha"] != sha:
+            continue
+        saw_marker = True
         if isinstance(value, dict) and value.get("commit_sha") == sha:
             current = value
     if current is not None:

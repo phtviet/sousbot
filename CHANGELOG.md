@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.18 - 2026-12-03
+
+- Ignore stale Codex review markers when applying the latest push's ten-minute
+  no-review deadline. Current eyes reactions still wait up to thirty minutes.
+
 ## 0.0.17 - 2026-12-03
 
 - Stop merge waits when CI fails, naming the failing check, or remains pending

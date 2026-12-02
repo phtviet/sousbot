@@ -25,8 +25,14 @@ def merge_engine(tmp_path, fake_gh):
     return Engine(tmp_path, tasks, task, store, SousbotConfig(), tmp_path / "worktree", None)
 
 
-def test_no_review_merges_and_cleans_up(merge_engine, fake_gh, monkeypatch):
+@pytest.mark.parametrize("stale_marker", [False, True])
+def test_no_review_merges_and_cleans_up(merge_engine, fake_gh, monkeypatch, stale_marker):
     from sousbot import merge
+    if stale_marker:
+        data = fake_gh.state()
+        data["comments"]["1"] = [marker("old")]
+        fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("no review past ten minutes must not wait"))
     removed = []
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: removed.append(engine.worktree))
     state = merge_engine.run()
@@ -36,9 +42,30 @@ def test_no_review_merges_and_cleans_up(merge_engine, fake_gh, monkeypatch):
     assert data["merge_payload"]["merge_method"] == "squash"
     assert data["merge_payload"]["sha"] == "head"
     assert "no Codex review" in data["merge_payload"]["commit_message"]
-    assert "no Codex review" in data["comments"]["1"][0]["body"]
+    assert any(item["body"] == "no Codex review" for item in data["comments"]["1"])
     assert data["deleted_branches"] == ["task/0001-a"]
     assert removed == [merge_engine.worktree]
+
+
+def test_stale_marker_with_current_eyes_stops_after_wait(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+
+    data = fake_gh.state()
+    data["comments"]["1"] = [marker("old")]
+    data["reactions"] = [{"content": "eyes", "user": {"login": BOT}, "created_at": iso(now())}]
+    fake_gh.set(data)
+    waited = []
+
+    def expire_wait(seconds):
+        waited.append(seconds)
+        merge_engine.update(pushed_at=iso(now() - timedelta(seconds=1801)))
+
+    monkeypatch.setattr(merge, "sleep", expire_wait)
+    state = merge_engine.run()
+    assert waited == [merge.POLL_SECONDS]
+    assert state["status"] == "stopped"
+    assert state["reason"] == "Codex review did not complete within 30 minutes"
+    assert not fake_gh.state()["pulls"][0].get("merged")
 
 
 @pytest.mark.parametrize("case,reason", [("stop", "ready for your review"), ("failed", "quota used up"), ("eyes", "30 minutes")])

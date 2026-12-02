@@ -11,7 +11,7 @@ def marker(sha="head", status="completed", unresolved=False, reason=""):
 
 
 @pytest.mark.parametrize("sha,status,expected", [
-    ("head", "completed", "clean"), ("old", "completed", "waiting"),
+    ("head", "completed", "clean"), ("old", "completed", "absent"),
     ("head", "running", "waiting"), ("head", "failed", "failed"),
 ])
 def test_marker_requires_current_completed_review(sha, status, expected):
@@ -43,9 +43,27 @@ def test_marker_wins_over_thumbs_up_and_other_authors():
     assert review_state([forged], [], [], "head", 600).status == "absent"
 
 
-def test_stale_marker_does_not_allow_emoji_approval():
-    thumbs = [{"content": "+1", "user": {"login": BOT}}]
-    assert review_state([marker("old")], thumbs, [], "head", 601).status == "waiting"
+def test_stale_marker_does_not_disable_current_emoji_fallback():
+    thumbs = [{"content": "+1", "user": {"login": BOT}, "created_at": "2026-12-02T00:00:01Z"}]
+    assert review_state([marker("old")], thumbs, [], "head", 601,
+                        pushed_at="2026-12-02T00:00:00Z").status == "clean"
+
+
+@pytest.mark.parametrize("status", ["completed", "running", "failed"])
+@pytest.mark.parametrize("age,expected", [(599, "waiting"), (600, "absent"), (601, "absent"), (1800, "absent")])
+def test_stale_marker_is_ignored_without_eyes(status, age, expected):
+    result = review_state([marker("old", status)], [], [], "head", age)
+    assert result.status == expected
+    assert not result.started
+
+
+@pytest.mark.parametrize("age,expected", [(601, "waiting"), (1799, "waiting"), (1800, "timeout")])
+def test_stale_marker_with_current_eyes_waits_for_review(age, expected):
+    eyes = [{"content": "eyes", "user": {"login": BOT}, "created_at": "2026-12-02T00:00:01Z"}]
+    result = review_state([marker("old")], eyes, [], "head", age,
+                          pushed_at="2026-12-02T00:00:00Z")
+    assert result.status == expected
+    assert result.started
 
 
 def test_current_marker_beats_stale_marker_and_old_findings():
