@@ -201,3 +201,13 @@ def test_interrupted_recheck_stops_the_test(repo: Path, monkeypatch, tmp_path: P
 
     time.sleep(3)
     assert not flag.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows command-line rules")
+def test_windows_quoting_inside_an_argument() -> None:
+    assert split_command('python -m pytest --junit-xml="test results.xml"') == [
+        "python", "-m", "pytest", "--junit-xml=test results.xml",
+    ]
+    assert split_command('"C:\\Program Files\\Python\\python.exe" -c "print(1)"') == [
+        "C:\\Program Files\\Python\\python.exe", "-c", "print(1)",
+    ]

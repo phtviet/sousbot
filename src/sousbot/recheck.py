@@ -72,9 +72,26 @@ class RecheckResult:
 
 def split_command(command: str) -> list[str]:
     if os.name == "nt":
-        parts = shlex.split(command, posix=False)
-        return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] == '"' else p for p in parts]
+        return _windows_split(command)
     return shlex.split(command)
+
+
+def _windows_split(command: str) -> list[str]:
+    """Split a command line the way Windows programs do (CommandLineToArgvW)."""
+    import ctypes
+    from ctypes import wintypes
+
+    shell32 = ctypes.windll.shell32
+    shell32.CommandLineToArgvW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+    shell32.CommandLineToArgvW.restype = ctypes.POINTER(wintypes.LPWSTR)
+    count = ctypes.c_int()
+    argv = shell32.CommandLineToArgvW(command, ctypes.byref(count))
+    if not argv:
+        raise ValueError(f"cannot split command: {command!r}")
+    try:
+        return [argv[i] for i in range(count.value)]
+    finally:
+        ctypes.windll.kernel32.LocalFree(argv)
 
 
 def sandbox_prefix(codex: str, workdir: Path) -> list[str]:
