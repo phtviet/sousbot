@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sousbot worker output, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "summary",
+    "files_changed",
+    "claims",
+    "questions",
+    "follow_ups",
+    "findings",
+    "door",
+    "blast_radius"
+  ],
+  "properties": {
+    "status": {"type": "string", "enum": ["done", "blocked", "failed"]},
+    "summary": {"type": "string"},
+    "files_changed": {"type": "array", "items": {"type": "string"}},
+    "claims": {"type": "array", "items": {"type": "string"}},
+    "questions": {"type": "array", "items": {"type": "string"}},
+    "follow_ups": {"type": "array", "items": {"type": "string"}},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["priority", "title", "body", "file", "line"],
+        "properties": {
+          "priority": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
+          "title": {"type": "string"},
+          "body": {"type": "string"},
+          "file": {"type": "string"},
+          "line": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "door": {"type": "string", "enum": ["one-way", "two-way"]},
+    "blast_radius": {"type": "string"}
+  }
+}
