@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.7 - 2026-12-02
+
+- Add the run folder `.sousbot/runs/<run-id>/` (R18): `state.json` written atomically
+  through a temporary file and a rename, with a lock and retries for Windows, plus
+  `handoffs/`, `workers/` and `decisions/`.
+- Add `run-log.jsonl` with one record per worker run (R19): role, task, start, end,
+  duration, turns, input and output tokens, exit result and verified.
+
 ## 0.0.6 - 2026-12-02
 
 - Add `sousbot tasks check <file>` (R6): names the task and field for each error and
