@@ -196,7 +196,9 @@ def test_background_run_end_to_end(project: Path, fake_codex, fake_bin: Path, tm
         for folder in (".tools/", ".tmp/", ".uv-python/"):
             assert folder in excluded
     else:
-        assert "UV_PYTHON_INSTALL_DIR" not in worker_env and "TEMP" not in worker_env
+        # Other systems: whatever the runner inherited, untouched (CI's setup-uv sets some).
+        for name in ("UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "TEMP", "TMP"):
+            assert worker_env.get(name) == os.environ.get(name), name
 
 
 @pytest.mark.skipif(os.name != "nt", reason="the worktree toolchain is Windows only")
