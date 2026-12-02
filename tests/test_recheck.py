@@ -211,3 +211,18 @@ def test_windows_quoting_inside_an_argument() -> None:
     assert split_command('"C:\\Program Files\\Python\\python.exe" -c "print(1)"') == [
         "C:\\Program Files\\Python\\python.exe", "-c", "print(1)",
     ]
+
+
+def test_program_is_found_on_the_tests_own_path(repo: Path, tmp_path: Path, monkeypatch) -> None:
+    from conftest import make_shim
+
+    runner_bin, test_bin = tmp_path / "runner-bin", tmp_path / "test-bin"
+    ok, seven = tmp_path / "exit0.py", tmp_path / "exit7.py"
+    ok.write_text("import sys\nsys.exit(0)\n")
+    seven.write_text("import sys\nsys.exit(7)\n")
+    make_shim(runner_bin, "mytool", ok)  # what the runner itself would find
+    make_shim(test_bin, "mytool", seven)  # what the test's own PATH says
+    monkeypatch.setenv("PATH", str(runner_bin) + os.pathsep + os.environ.get("PATH", ""))
+    path = str(test_bin) + os.pathsep + os.environ["PATH"]
+    run = run_test_command(repo, "mytool", env={"PATH": path}, use_sandbox=False)
+    assert run.exit_code == 7

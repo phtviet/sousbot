@@ -126,7 +126,9 @@ def run_test_command(
     if sandboxed:
         command = [*sandbox_prefix(shutil.which(codex) or codex, workdir), *argv]
     else:
-        resolved = shutil.which(argv[0]) if argv else None
+        # Look the program up on the PATH the test will run with, not the runner's.
+        merged_path = {**os.environ, **(env or {})}.get("PATH")
+        resolved = shutil.which(argv[0], path=merged_path) if argv else None
         command = [resolved or argv[0], *argv[1:]] if argv else argv
     if not command:
         return TestRun(command=argv, exit_code=None, sandboxed=False, output_tail="empty test command")
