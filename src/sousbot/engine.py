@@ -408,11 +408,14 @@ class Engine:
         if current != branch:
             self.update(status=FAILED, error=f"worktree is on {current!r}, not {branch!r}")
             return
+        lease = self._abandoned_remote_lease(branch, state)
+        if lease is None:
+            return  # _abandoned_remote_lease recorded why
         last = ""
         for attempt in range(3):
             result = gitops.git(
-                self.worktree, "push", "-u", "origin", f"refs/heads/{branch}:refs/heads/{branch}",
-                check=False,
+                self.worktree, "push", "-u", *lease, "origin",
+                f"refs/heads/{branch}:refs/heads/{branch}", check=False,
             )
             if result.returncode == 0:
                 self.update(step="pr", pushed_sha=gitops.head_sha(self.worktree))
@@ -422,6 +425,32 @@ class Engine:
                 break
             time.sleep(2 * (attempt + 1))
         self.update(status=FAILED, error=f"git push failed: {last}")
+
+    def _abandoned_remote_lease(self, branch: str, state: dict) -> list[str] | None:
+        """Extra push arguments, or None when the push must not happen.
+
+        A remote task branch that this attempt did not build (left by a closed PR,
+        before `--fresh`) is replaced, with a lease on the exact commit seen, but
+        only when no open PR uses that branch.
+        """
+        remote = gitops.git(self.worktree, "ls-remote", "origin", f"refs/heads/{branch}").stdout.split()
+        if not remote:
+            return []
+        remote_sha = remote[0]
+        known = gitops.git(self.worktree, "cat-file", "-e", f"{remote_sha}^{{commit}}", check=False)
+        if known.returncode == 0 and gitops.git(
+            self.worktree, "merge-base", "--is-ancestor", remote_sha, "HEAD", check=False
+        ).returncode == 0:
+            return []  # our own earlier push; a normal push moves it forward
+        pr_state, pr = github.task_pr_state(github.repo_slug(self.repo_root), branch)
+        if pr_state == "open":
+            self.update(
+                status=FAILED,
+                error=f"remote {branch} has other commits and an open PR ({pr.url}); not replacing it",
+            )
+            return None
+        self.update(replaced_remote_sha=remote_sha)
+        return [f"--force-with-lease=refs/heads/{branch}:{remote_sha}"]
 
     def step_pr(self, state: dict) -> None:
         """Open the PR and post every handoff as a comment (R13)."""

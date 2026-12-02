@@ -228,3 +228,39 @@ def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh) -> 
     assert state["status"] == "stopped" and state["step"] == "pr_closed"
     assert "is closed" in state["reason"]
     assert fake_gh.state()["comments"].get("1", []) == []
+
+
+def test_reviewer_one_way_door_counts(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"door": "one-way"}}]})
+    run(project)
+    assert "\nDoor: one-way\n" in fake_gh.state()["pulls"][0]["body"]
+
+
+def test_fresh_start_replaces_an_abandoned_remote_branch(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS, PASS], "reviewer_default": {}})
+    first = run(project)
+    old_sha = first["pushed_sha"]
+    data = fake_gh.state()
+    data["pulls"][0]["state"] = "closed"  # the owner closed the first PR
+    fake_gh.set(data)
+    outcome = start_task(project, project / TASKS, "a", fresh=True, spawn=lambda ctx: 1)
+    assert outcome.code == 0, outcome.message
+    run_task(project, project / TASKS, "a")
+    state = RunStore.for_brief(project, "0001").task_state("a")
+    assert state["step"] == "pr_open", state.get("error")
+    assert state["replaced_remote_sha"] == old_sha
+    assert git(origin(project), "rev-parse", "task/0001-a") == state["pushed_sha"] != old_sha
+
+
+def test_remote_branch_with_an_open_pr_is_never_replaced(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS, PASS], "reviewer_default": {}})
+    first = run(project)
+    data = fake_gh.state()
+    data["pulls"][0]["state"] = "closed"
+    fake_gh.set(data)
+    assert start_task(project, project / TASKS, "a", fresh=True, spawn=lambda ctx: 1).code == 0
+    fake_gh.add_pr("task/0001-a")  # someone opened a PR on the old branch meanwhile
+    run_task(project, project / TASKS, "a")
+    state = RunStore.for_brief(project, "0001").task_state("a")
+    assert state["status"] == "failed" and "not replacing it" in state["error"]
+    assert git(origin(project), "rev-parse", "task/0001-a") == first["pushed_sha"]

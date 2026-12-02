@@ -67,7 +67,8 @@ def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> s
     level = state.get("level", task.level)
     lines.append(f"- Level: {level}." + (f" Stop files changed: {', '.join(stop_files)}." if stop_files else ""))
 
-    doors = [h["door"] for h in makers]
+    # Reviewers assess reversibility too; any one-way call makes the PR one-way.
+    doors = [h["door"] for h in makers + reviews]
     door = "one-way" if "one-way" in doors else (doors[-1] if doors else "two-way")
     blast = last_maker["blast_radius"] if last_maker else "Unknown."
     lines += ["", f"Door: {door}", f"Blast radius: {blast}", "", "## Suggested follow-ups", ""]
