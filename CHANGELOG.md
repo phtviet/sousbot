@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.9 - 2026-12-02
+
+- Add the worker interface (role, prompt, schema, sandbox) with `codex exec` as its
+  first implementation (R11): a fresh session each run, `--sandbox workspace-write`
+  with no network, `--json` events saved to the run folder, `--output-schema`, medium
+  reasoning for builders and fixers and high for reviewers.
+- Add the builder, reviewer and fixer prompts. They forbid quality words without
+  quoted evidence (R13), and the reviewer ranks findings P0 to P3.
+- Add a fake `codex` for offline tests, run through a small launcher on the PATH on
+  Windows and Ubuntu.
+- The worker output schema no longer uses `minimum`, which Codex's strict structured
+  output may not accept.
+
 ## 0.0.8 - 2026-12-02
 
 - Add the versioned handoff schema (`schemas/handoff.v1.json`) and the worker output

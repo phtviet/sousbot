@@ -49,7 +49,6 @@ def test_output_in_a_code_fence_passes() -> None:
         (lambda o: o.update(extra=1), "$.extra: not allowed"),
         (lambda o: o.update(door="sideways"), '$.door: must be one of "one-way", "two-way"'),
         (lambda o: o.update(findings=[dict(FINDING, priority="P9")]), "$.findings[0].priority: must be one of"),
-        (lambda o: o.update(findings=[dict(FINDING, line=-1)]), "$.findings[0].line: must be at least 0"),
         (lambda o: o.update(findings=[dict(FINDING, line=True)]), "$.findings[0].line: must be integer"),
     ],
 )
@@ -68,8 +67,9 @@ def test_unusable_output(text) -> None:
 
 
 def test_worker_schema_is_strict_for_codex() -> None:
-    """Codex structured output needs every property required and no extras."""
+    """Codex structured output needs every property required, no extras, no minimum."""
     def check(schema: dict) -> None:
+        assert "minimum" not in schema
         if schema.get("type") == "object":
             assert schema.get("additionalProperties") is False
             assert set(schema["required"]) == set(schema["properties"])
@@ -137,3 +137,8 @@ def test_quality_words_without_quotes_are_flagged() -> None:
     assert unbacked_quality_words(["The change was successful.", "A robust fix"]) == ["successful", "robust"]
     assert unbacked_quality_words(['pytest printed "1 successful run"', "`--comprehensive` flag"]) == []
     assert unbacked_quality_words(["unsuccessful attempt"]) == []
+
+
+def test_negative_line_is_refused_locally() -> None:
+    data, errors = parse_worker_output(json.dumps(dict(OUTPUT, findings=[dict(FINDING, line=-1)])))
+    assert data is None and errors == ["$.findings[0].line: must be at least 0"]

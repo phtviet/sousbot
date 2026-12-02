@@ -1,0 +1,210 @@
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from sousbot.handoff import QUALITY_WORDS, WORKER_OUTPUT_SCHEMA, parse_worker_output
+from sousbot.prompts import builder_prompt, fixer_prompt, reviewer_prompt
+from sousbot.tasks import Task
+from sousbot.worker import CodexWorker, WorkerError, WorkerRequest
+
+TASK = Task(
+    id="t1", goal="Add a parser.", done_when="Parser tests pass.", files=["src/p.py"],
+    depends_on=[], level="go", test_command="uv run pytest",
+)
+
+
+def request(tmp_path: Path, role: str = "builder", **extra) -> WorkerRequest:
+    workdir = tmp_path / "wt"
+    workdir.mkdir(exist_ok=True)
+    prompts = {
+        "builder": builder_prompt(TASK, "docs/briefs/0001-x.md"),
+        "reviewer": reviewer_prompt(TASK, "docs/briefs/0001-x.md", "abc123", "Tests: exit code 0."),
+        "fixer": fixer_prompt(TASK, "docs/briefs/0001-x.md", "abc123", [{"title": "x"}], "Fix it."),
+    }
+    return WorkerRequest(
+        role=role, task_id="t1", prompt=prompts[role], workdir=workdir,
+        out_dir=tmp_path / "run" / "workers", name=f"t1-{role}-1", **extra,
+    )
+
+
+def test_codex_exec_command_line(tmp_path: Path, fake_codex) -> None:
+    result = CodexWorker(poll_seconds=0.05).run(request(tmp_path, env={"UV_OFFLINE": "1"}))
+    assert result.exit_code == 0 and result.exit_text == "ok"
+    (call,) = fake_codex.calls()
+    argv = call["argv"]
+    assert argv[0] == "exec" and "resume" not in argv
+    assert "--json" in argv
+    assert argv[argv.index("--sandbox") + 1] == "workspace-write"
+    assert "sandbox_workspace_write.network_access=false" in argv
+    assert "model_reasoning_effort=medium" in argv
+    assert Path(argv[argv.index("--cd") + 1]) == tmp_path / "wt"
+    assert Path(argv[argv.index("--output-schema") + 1]) == WORKER_OUTPUT_SCHEMA
+    assert argv[-1] == "-"
+    assert Path(call["cwd"]).resolve() == (tmp_path / "wt").resolve()
+    assert call["env"]["UV_OFFLINE"] == "1"
+
+
+@pytest.mark.parametrize(("role", "effort"), [("builder", "medium"), ("fixer", "medium"), ("reviewer", "high")])
+def test_reasoning_effort_by_role(tmp_path: Path, fake_codex, role: str, effort: str) -> None:
+    CodexWorker(poll_seconds=0.05).run(request(tmp_path, role))
+    (call,) = fake_codex.calls()
+    assert call["role"] == role
+    assert f"model_reasoning_effort={effort}" in call["argv"]
+
+
+def test_events_are_saved_and_read(tmp_path: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{
+        "commands": [["uv run pytest", 0]],
+        "output": {"summary": "Built it.", "claims": ['pytest printed "3 passed"']},
+        "write": {"src/p.py": "x = 1\n"},
+    }]})
+    req = request(tmp_path)
+    result = CodexWorker(poll_seconds=0.05).run(req)
+    assert req.events_path.exists()
+    assert [(c.command, c.exit_code) for c in result.events.commands] == [("uv run pytest", 0)]
+    assert result.events.turns == 1 and result.events.output_tokens == 20
+    output, errors = parse_worker_output(result.last_message)
+    assert errors == [] and output["summary"] == "Built it."
+    assert (tmp_path / "wt" / "src" / "p.py").exists()
+
+
+def test_each_run_is_a_fresh_session(tmp_path: Path, fake_codex) -> None:
+    worker = CodexWorker(poll_seconds=0.05)
+    worker.run(request(tmp_path))
+    worker.run(request(tmp_path))
+    calls = fake_codex.calls()
+    assert len(calls) == 2
+    assert all(c["argv"][0] == "exec" and "resume" not in c["argv"] for c in calls)
+
+
+def test_failed_worker(tmp_path: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"exit_code": 3, "raw_output": "oops"}]})
+    result = CodexWorker(poll_seconds=0.05).run(request(tmp_path))
+    assert result.exit_code == 3 and result.exit_text == "exit code 3"
+    assert parse_worker_output(result.last_message)[0] is None
+
+
+def test_timeout_stops_the_worker(tmp_path: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"silent": True, "sleep": 30}]})
+    started = time.monotonic()
+    result = CodexWorker(poll_seconds=0.05).run(request(tmp_path, timeout_s=1))
+    assert result.timed_out and result.exit_text == "timed out"
+    assert time.monotonic() - started < 20
+
+
+def test_on_poll_is_called_while_waiting(tmp_path: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"sleep": 1}]})
+    polls = []
+    CodexWorker(poll_seconds=0.05).run(request(tmp_path), on_poll=lambda: polls.append(1))
+    assert len(polls) >= 2
+
+
+def test_missing_codex(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    with pytest.raises(WorkerError, match="codex not found"):
+        CodexWorker().run(request(tmp_path))
+
+
+def test_unknown_role(tmp_path: Path, fake_codex) -> None:
+    req = request(tmp_path)
+    req.role = "planner"
+    with pytest.raises(WorkerError, match="unknown worker role"):
+        CodexWorker().run(req)
+
+
+def test_prompts_carry_the_rules() -> None:
+    for role, prompt in [
+        ("builder", builder_prompt(TASK, "brief.md")),
+        ("reviewer", reviewer_prompt(TASK, "brief.md", "abc", "Tests passed.")),
+        ("fixer", fixer_prompt(TASK, "brief.md", "abc", [{"title": "bug"}], "Fix only the bug.")),
+    ]:
+        assert prompt.startswith(f"Role: {role}\n")
+        assert "Add a parser." in prompt and "uv run pytest" in prompt
+        assert all(f'"{w}"' in prompt for w in QUALITY_WORDS)
+        assert "git push" in prompt
+        assert "status` to\n  `blocked`" in prompt or "`blocked`" in prompt
+    reviewer = reviewer_prompt(TASK, "brief.md", "abc123", "Tests passed.")
+    assert "git diff abc123 HEAD" in reviewer and "P0" in reviewer and "Do not edit" in reviewer
+    fixer = fixer_prompt(TASK, "brief.md", "abc", [{"title": "bug"}], "Fix only the bug.")
+    assert '"title": "bug"' in fixer and "Fix only the bug." in fixer
+
+
+def test_schema_file_is_valid_json() -> None:
+    assert json.loads(WORKER_OUTPUT_SCHEMA.read_text(encoding="utf-8"))["type"] == "object"
+
+
+def process_alive(pid: int) -> bool:
+    import os
+    import subprocess
+
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in out
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_timeout_applies_even_when_the_worker_never_reads_its_prompt(tmp_path: Path, fake_codex, monkeypatch) -> None:
+    monkeypatch.setenv("FAKE_CODEX_NO_STDIN", "30")
+    req = request(tmp_path, timeout_s=1)
+    req.prompt = "x" * 2_000_000
+    started = time.monotonic()
+    result = CodexWorker(poll_seconds=0.05).run(req)
+    assert result.timed_out
+    assert time.monotonic() - started < 20
+
+
+def test_interrupted_wait_stops_the_worker(tmp_path: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"sleep": 30}]})
+
+    def interrupt() -> None:
+        if fake_codex.calls("builder"):
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        CodexWorker(poll_seconds=0.05).run(request(tmp_path), on_poll=interrupt)
+    pid = fake_codex.calls("builder")[0]["pid"]
+    deadline = time.monotonic() + 10
+    while process_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not process_alive(pid)
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="process groups are POSIX")
+def test_background_tool_left_by_a_worker_is_stopped(tmp_path: Path, fake_codex) -> None:
+    import sys
+
+    late = tmp_path / "wt" / "late.txt"
+    writer = tmp_path / "late_writer.py"
+    writer.write_text(f"import time\ntime.sleep(2)\nopen({str(late)!r}, 'w').write('x')\n")
+    script = tmp_path / "spawn_late_writer.py"
+    script.write_text(f"import subprocess, sys\nsubprocess.Popen([sys.executable, {str(writer)!r}])\n")
+    fake_codex.set({"builder": [{"spawn": [sys.executable, str(script)]}]})
+    CodexWorker(poll_seconds=0.05).run(request(tmp_path))
+    time.sleep(3)
+    assert not late.exists()
+
+
+def test_offline_by_default(tmp_path: Path, fake_codex, monkeypatch) -> None:
+    monkeypatch.delenv("UV_OFFLINE", raising=False)
+    CodexWorker(poll_seconds=0.05).run(request(tmp_path))
+    (call,) = fake_codex.calls()
+    assert call["env"]["UV_OFFLINE"] == "1"
+
+
+def test_relative_paths_are_resolved(tmp_path: Path, fake_codex, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "wt").mkdir()
+    req = WorkerRequest(
+        role="builder", task_id="t1", prompt=builder_prompt(TASK, "b.md"),
+        workdir=Path("wt"), out_dir=Path("run"), name="t1-builder-1",
+    )
+    result = CodexWorker(poll_seconds=0.05).run(req)
+    assert result.exit_code == 0
+    assert (tmp_path / "run" / "t1-builder-1.last-message.json").exists()
+    assert parse_worker_output(result.last_message)[1] == []

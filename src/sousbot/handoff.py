@@ -98,6 +98,13 @@ def parse_worker_output(text: str | None) -> tuple[dict | None, list[str]]:
     except json.JSONDecodeError as exc:
         return None, [f"$: not valid JSON ({exc.msg} at line {exc.lineno})"]
     errors = validate(data, load_schema(WORKER_OUTPUT_SCHEMA))
+    if not errors:
+        # Codex's schema cannot say "minimum", so the runner checks it here.
+        errors = [
+            f"$.findings[{i}].line: must be at least 0"
+            for i, finding in enumerate(data["findings"])
+            if finding["line"] < 0
+        ]
     return (data if not errors else None), errors
 
 
