@@ -5,6 +5,8 @@
 - Add `docs/briefs/0001-tasks.json`: brief 0001 broken into 15 tasks, 9 built by hand
   (bootstrap) and 6 by the runner, with a worker-run budget of 24 (4 for each runner
   task).
+- t15-planner is a `stop` task: the planner skill decides when the owner is asked, so
+  it is a stop rule in practice.
 - Brief 0001: the worker-run brake is now a budget of 4 runs per task, kept in the tasks
   file; the owner raises it to resume a stopped run (R8, R17, owner decisions, tests).
 - AGENTS.md: add the `## sousbot` section with sousbot's own stop list and map issue.

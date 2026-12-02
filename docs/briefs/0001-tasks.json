@@ -314,7 +314,7 @@
       "depends_on": [
         "t14-plugin-skills"
       ],
-      "level": "go",
+      "level": "stop",
       "test_command": "uv run pytest"
     }
   ]
