@@ -188,3 +188,23 @@ def test_background_tool_left_by_a_worker_is_stopped(tmp_path: Path, fake_codex)
     CodexWorker(poll_seconds=0.05).run(request(tmp_path))
     time.sleep(3)
     assert not late.exists()
+
+
+def test_offline_by_default(tmp_path: Path, fake_codex, monkeypatch) -> None:
+    monkeypatch.delenv("UV_OFFLINE", raising=False)
+    CodexWorker(poll_seconds=0.05).run(request(tmp_path))
+    (call,) = fake_codex.calls()
+    assert call["env"]["UV_OFFLINE"] == "1"
+
+
+def test_relative_paths_are_resolved(tmp_path: Path, fake_codex, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "wt").mkdir()
+    req = WorkerRequest(
+        role="builder", task_id="t1", prompt=builder_prompt(TASK, "b.md"),
+        workdir=Path("wt"), out_dir=Path("run"), name="t1-builder-1",
+    )
+    result = CodexWorker(poll_seconds=0.05).run(req)
+    assert result.exit_code == 0
+    assert (tmp_path / "run" / "t1-builder-1.last-message.json").exists()
+    assert parse_worker_output(result.last_message)[1] == []

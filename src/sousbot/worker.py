@@ -26,6 +26,7 @@ from sousbot.state import now
 ROLES = ("builder", "reviewer", "fixer")
 REASONING_EFFORT = {"builder": "medium", "fixer": "medium", "reviewer": "high"}
 SANDBOX = "workspace-write"
+OFFLINE_ENV = {"UV_OFFLINE": "1"}
 
 
 class WorkerError(Exception):
@@ -166,11 +167,16 @@ class CodexWorker:
     def run(
         self, request: WorkerRequest, on_poll: Callable[[], None] | None = None
     ) -> WorkerResult:
+        # The child runs in the worktree, so every path it is given must be absolute.
+        request.workdir = request.workdir.resolve()
+        request.out_dir = request.out_dir.resolve()
+        request.schema = request.schema.resolve()
         command = self.command(request)
         request.out_dir.mkdir(parents=True, exist_ok=True)
         if request.last_message_path.exists():
             request.last_message_path.unlink()
-        env = {**os.environ, **request.env}
+        # Workers have no network: uv must use what setup installed (R11).
+        env = {**os.environ, **OFFLINE_ENV, **request.env}
         start = now()
         started = time.monotonic()
         timed_out = False
