@@ -1,6 +1,6 @@
 {
   "brief": "docs/briefs/0001-core-loop.md",
-  "worker_run_budget": 24,
+  "worker_run_budget": 28,
   "tasks": [
     {
       "id": "t01-tasklist",
@@ -188,7 +188,7 @@
       "id": "t10-merge",
       "bootstrap": false,
       "goal": "Wait for CI and Codex's review, triage Codex's findings (counting toward the 3 fix rounds), and merge go tasks by the rules of R16; stop tasks end as stopped with `ready for your review`.",
-      "done_when": "With the fake gh: the codex-review-state:v1 marker counts only for the latest commit and status completed; no eyes reaction within 10 minutes of the latest push merges with `no Codex review`; eyes without a review after 30 minutes stops the task; an unresolved P0 or P1 blocks the merge; after a merge the remote branch and worktree are removed; a stop task never merges.",
+      "done_when": "With the fake gh: the codex-review-state:v1 marker counts only for the latest commit and status completed; no eyes reaction within 10 minutes of the latest push merges with `no Codex review`; eyes without a review after 30 minutes stops the task; an unresolved P0 or P1 blocks the merge; after a merge the remote branch and worktree are removed; a stop task never merges. A review with status failed stops the task with Codex's reason and never merges.",
       "files": [
         "src/sousbot/merge.py",
         "src/sousbot/codex_review.py",
@@ -233,12 +233,13 @@
     {
       "id": "t12-init-setup",
       "bootstrap": false,
-      "goal": "`sousbot init` (R3) and `sousbot setup` (R2), and the README's install steps and honesty ledger.",
-      "done_when": "init adds the `## sousbot` section, `.sousbot/` to .gitignore and the deny and allow rules once, keeps existing rules, never overwrites different content (it prints the difference), changes nothing on a second run, and exits 1 with `not a git repository` outside a repo; setup reports each missing tool with its fix command and exits 1, asks before installing the plugin, and prints `sousbot setup: OK` when all is present; the README states the recheck_sandboxed risk.",
+      "goal": "`sousbot init` (R3) and `sousbot setup` (R2), the pre-push hook check in `task start` (R8), and the README's install steps and honesty ledger.",
+      "done_when": "init adds the `## sousbot` section, `.sousbot/` to .gitignore and the deny and allow rules once, keeps existing rules, never overwrites different content (it prints the difference), changes nothing on a second run, and exits 1 with `not a git repository` outside a repo; setup reports each missing tool with its fix command and exits 1, asks before installing the plugin, and prints `sousbot setup: OK` when all is present; the README states the recheck_sandboxed risk. init enables `.githooks/pre-push` through core.hooksPath in a repo without hooks and asks first in a repo that has them; setup reports whether GitHub enforces a rule protecting main; task start refuses when the pre-push hook is not active.",
       "files": [
         "src/sousbot/init.py",
         "src/sousbot/setup.py",
         "src/sousbot/cli.py",
+        "src/sousbot/taskcmd.py",
         "tests/test_init.py",
         "tests/test_setup.py",
         "README.md",
@@ -315,6 +316,27 @@
         "t14-plugin-skills"
       ],
       "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t16-wide-tasks",
+      "bootstrap": false,
+      "goal": "`tasks check` treats more than 10 files as a warning when the task has a `wide_reason` (R6), and the run log records each task's planned and actual files (R19).",
+      "done_when": "More than 10 files with a wide_reason passes with a warning naming the task; without one it fails as before; the run log's task record lists planned files and the files actually changed.",
+      "files": [
+        "src/sousbot/tasks.py",
+        "src/sousbot/engine.py",
+        "src/sousbot/state.py",
+        "tests/test_tasks_check.py",
+        "tests/test_state.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t15-planner"
+      ],
+      "level": "go",
       "test_command": "uv run pytest"
     }
   ]
