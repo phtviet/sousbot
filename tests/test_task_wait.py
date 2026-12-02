@@ -5,6 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from sousbot.state import RunStore, iso, now
 from sousbot.taskcmd import format_report, wait_task
 
@@ -87,3 +89,25 @@ def test_cli_wait_json(tmp_path: Path) -> None:
     assert result.returncode == 0
     assert len(result.stdout.strip().splitlines()) == 1
     assert json.loads(result.stdout)["reason"] == "review passed"
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
+def test_zombie_runner_is_not_alive() -> None:
+    from sousbot.background import _is_zombie, pid_alive
+
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    deadline = time.monotonic() + 10
+    while not _is_zombie(process.pid) and time.monotonic() < deadline:
+        time.sleep(0.05)  # finished but not reaped: a zombie
+    assert _is_zombie(process.pid)
+    stat = Path(f"/proc/{process.pid}/stat").read_text()
+    assert stat.split(")")[-1].split()[0] == "Z"
+    import sousbot.background as bg
+
+    real_waitpid = bg.os.waitpid
+    try:
+        bg.os.waitpid = lambda *a: (_ for _ in ()).throw(ChildProcessError())  # as from another process
+        assert not pid_alive(process.pid)
+    finally:
+        bg.os.waitpid = real_waitpid
+        process.wait()
