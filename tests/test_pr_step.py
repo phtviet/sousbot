@@ -208,3 +208,23 @@ def test_task_left_running_at_the_pr_end_step_still_ends_stopped(project: Path, 
     final = store.task_state("a")
     assert final["status"] == "stopped" and final["step"] == "pr_open"
     assert final["reason"] == state["reason"]
+
+
+def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    data = fake_gh.state()
+    data["fail"] = [{"method": "POST", "path": "comments", "times": 1, "message": "HTTP 502"}]
+    fake_gh.set(data)
+    run_task(project, project / TASKS, "a")
+    store = RunStore.for_brief(project, "0001")
+    assert store.task_state("a")["status"] == "failed"
+    data = fake_gh.state()
+    data["pulls"][0]["state"] = "closed"  # the owner closed it
+    fake_gh.set(data)
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    run_task(project, project / TASKS, "a")
+    state = store.task_state("a")
+    assert state["status"] == "stopped" and state["step"] == "pr_closed"
+    assert "is closed" in state["reason"]
+    assert fake_gh.state()["comments"].get("1", []) == []

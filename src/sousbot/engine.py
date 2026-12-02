@@ -439,6 +439,16 @@ class Engine:
             )
             pr = {"number": created.number, "url": created.url}
             self.update(pr=pr)
+        else:
+            current = github.get_pr(slug, int(pr["number"]))
+            if current.state != "open":
+                # Closed by the owner since the last try: post nothing more to it.
+                self.stop(
+                    f"PR {pr['url']} is {'merged' if current.merged else 'closed'}; "
+                    "the remaining handoffs were not posted",
+                    step="pr_closed",
+                )
+                return
         posted = list(state.get("posted_handoffs", []))
         unposted = [stem for stem in state.get("handoffs", []) if stem not in posted]
         on_pr: set[str] = set()
