@@ -138,9 +138,16 @@ def test_background_run_end_to_end(project: Path, fake_codex, fake_bin: Path, tm
     uv_log = tmp_path / "uv-calls.jsonl"
     fake_uv = tmp_path / "fake_uv.py"
     fake_uv.write_text(
-        "import json, os, sys\n"
+        "import json, os, pathlib, sys\n"
         f"open({str(uv_log)!r}, 'a').write(json.dumps({{'argv': sys.argv[1:], 'cwd': os.getcwd(), "
-        "'cache': os.environ.get('UV_CACHE_DIR'), 'offline': os.environ.get('UV_OFFLINE')}) + '\\n')\n"
+        "'cache': os.environ.get('UV_CACHE_DIR'), 'offline': os.environ.get('UV_OFFLINE'), "
+        "'pythons': os.environ.get('UV_PYTHON_INSTALL_DIR'), "
+        "'preference': os.environ.get('UV_PYTHON_PREFERENCE')}) + '\\n')\n"
+        "if sys.argv[1:2] == ['sync']:\n"
+        "    home = pathlib.Path(os.environ.get('UV_PYTHON_INSTALL_DIR') or sys.base_prefix) / 'cpython-3.12'\n"
+        "    pathlib.Path('.venv').mkdir(exist_ok=True)\n"
+        "    pathlib.Path('.venv', '.gitignore').write_text('*\\n')\n"  # as uv does
+        "    pathlib.Path('.venv', 'pyvenv.cfg').write_text(f'home = {home}\\n')\n"
     )
     make_shim(fake_bin, "uv", fake_uv)
 
@@ -160,16 +167,60 @@ def test_background_run_end_to_end(project: Path, fake_codex, fake_bin: Path, tm
     worktree = project / ".sousbot" / "worktrees" / "a"
     assert git(worktree, "rev-parse", "--abbrev-ref", "HEAD") == "task/0001-a"
     assert git(worktree, "status", "--porcelain") == ""
-    sync, lock = [json.loads(line) for line in uv_log.read_text().splitlines()]
+    calls = [json.loads(line) for line in uv_log.read_text().splitlines()]
+    if os.name == "nt":
+        install, *calls = calls
+        assert install["argv"] == ["python", "install", "--no-bin", "--no-registry"]
+    sync, lock = calls
     assert sync["argv"] == ["sync", "--frozen"]
     assert lock["argv"] == ["lock", "--refresh", "--check"]
     call = sync
     assert Path(call["cwd"]).resolve() == worktree.resolve()
     assert Path(call["cache"]).resolve() == (worktree / ".uv-cache").resolve()
     assert call["offline"] is None
-    assert fake_codex.calls("builder")[0]["env"]["UV_OFFLINE"] == "1"
-    log = (project / ".git" / "info" / "exclude").read_text()
-    assert ".uv-cache/" in log.splitlines()
+    worker_env = fake_codex.calls("builder")[0]["env"]
+    assert worker_env["UV_OFFLINE"] == "1"
+    excluded = (project / ".git" / "info" / "exclude").read_text().splitlines()
+    assert ".uv-cache/" in excluded
+    if os.name == "nt":
+        # The worktree's own toolchain, set up on the host and handed to the worker.
+        pythons = (worktree / ".uv-python").resolve()
+        assert all(Path(c["pythons"]).resolve() == pythons for c in [install, sync, lock])
+        assert all(c["preference"] == "only-managed" for c in [install, sync, lock])
+        assert (worktree / ".tools" / "uv.cmd").exists()
+        assert worker_env["PATH"].split(os.pathsep)[0] == str(worktree.resolve() / ".tools")
+        assert Path(worker_env["UV_PYTHON_INSTALL_DIR"]).resolve() == pythons
+        assert worker_env["UV_PYTHON_PREFERENCE"] == "only-managed"
+        assert Path(worker_env["TEMP"]).resolve() == Path(worker_env["TMP"]).resolve()
+        assert Path(worker_env["TEMP"]).resolve() == (worktree / ".tmp").resolve()
+        for folder in (".tools/", ".tmp/", ".uv-python/"):
+            assert folder in excluded
+    else:
+        assert "UV_PYTHON_INSTALL_DIR" not in worker_env and "TEMP" not in worker_env
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the worktree toolchain is Windows only")
+def test_setup_fails_when_the_venv_uses_a_python_outside_the_worktree(
+    project: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    (project / "uv.lock").write_text("version = 1\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "lock")
+    git(project, "push", "-q", "origin", "main")
+    outside_uv = tmp_path / "outside_uv.py"
+    outside_uv.write_text(
+        "import pathlib, sys\n"
+        "if sys.argv[1:2] == ['sync']:\n"
+        "    pathlib.Path('.venv').mkdir(exist_ok=True)\n"
+        "    pathlib.Path('.venv', 'pyvenv.cfg').write_text(f'home = {sys.base_prefix}\\n')\n"
+    )
+    make_shim(fake_bin, "uv", outside_uv)
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    wait_for_runner_exit(project, "a")
+    state = store(project).task_state("a")
+    assert state["status"] == "failed" and "Python outside the worktree" in state["error"]
 
 
 def test_failed_dependency_install(project: Path, fake_bin: Path, tmp_path: Path) -> None:
@@ -178,7 +229,12 @@ def test_failed_dependency_install(project: Path, fake_bin: Path, tmp_path: Path
     git(project, "commit", "-q", "-m", "lock")
     git(project, "push", "-q", "origin", "main")
     bad_uv = tmp_path / "bad_uv.py"
-    bad_uv.write_text("import sys\nsys.stderr.write('error: no network\\n')\nsys.exit(2)\n")
+    bad_uv.write_text(
+        "import sys\n"
+        "if sys.argv[1:2] == ['sync']:\n"
+        "    sys.stderr.write('error: no network\\n')\n"
+        "    sys.exit(2)\n"
+    )
     make_shim(fake_bin, "uv", bad_uv)
     from sousbot.taskcmd import spawn_runner
 
@@ -200,6 +256,22 @@ def test_fresh_removes_the_old_attempt(project: Path, fake_codex) -> None:
     assert outcome.code == 0 and "started" in outcome.message
     assert not (project / ".sousbot" / "worktrees" / "a").exists()
     assert git(project, "branch", "--list", "task/0001-a") == ""
+
+
+def test_fresh_reports_what_it_could_not_remove(project: Path, fake_codex, monkeypatch) -> None:
+    fake_codex.set({"builder": [{"raw_output": "junk"}, {"raw_output": "junk"}]})
+    from sousbot.taskcmd import spawn_runner
+
+    assert start(project, spawn=spawn_runner).code == 0
+    wait_for_runner_exit(project, "a")
+    before = store(project).task_state("a")
+    stuck = str(project / ".sousbot" / "worktrees" / "a" / ".tmp" / "pytest-of-x") + ": Access is denied"
+    monkeypatch.setattr("sousbot.taskcmd.remove_worktree", lambda repo_root, worktree: [stuck])
+    outcome = start(project, fresh=True)
+    assert outcome.code == 1 and stuck in outcome.message
+    assert "were kept" in outcome.message
+    assert git(project, "branch", "--list", "task/0001-a") != ""
+    assert store(project).task_state("a")["status"] == before["status"]
 
 
 def test_worktree_on_another_branch_is_not_reused(project: Path, fake_codex) -> None:

@@ -136,17 +136,10 @@ def test_schema_file_is_valid_json() -> None:
 
 
 def process_alive(pid: int) -> bool:
-    import os
-    import subprocess
+    # Not tasklist: inside Codex's Windows sandbox it is denied, which would read as "gone".
+    from sousbot.background import pid_alive
 
-    if os.name == "nt":
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
-        return str(pid) in out
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
+    return pid_alive(pid)
 
 
 def test_timeout_applies_even_when_the_worker_never_reads_its_prompt(tmp_path: Path, fake_codex, monkeypatch) -> None:
@@ -175,7 +168,6 @@ def test_interrupted_wait_stops_the_worker(tmp_path: Path, fake_codex) -> None:
     assert not process_alive(pid)
 
 
-@pytest.mark.skipif(__import__("os").name == "nt", reason="process groups are POSIX")
 def test_background_tool_left_by_a_worker_is_stopped(tmp_path: Path, fake_codex) -> None:
     import sys
 

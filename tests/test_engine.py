@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -240,7 +242,10 @@ def test_reviewer_changes_are_discarded(repo: Path, fake_codex) -> None:
 
 def test_missing_codex_fails_the_task(repo: Path, monkeypatch, tmp_path: Path) -> None:
     engine = make_engine(repo)
-    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    # Only git stays on the PATH: the runner always needs it (on Windows the worker's
+    # environment keeps the worktree's tool folders excluded from git).
+    git_dir = str(Path(shutil.which("git")).parent)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty") + os.pathsep + git_dir)
     state = engine.run()
     assert state["status"] == "failed" and "codex not found" in state["error"]
 

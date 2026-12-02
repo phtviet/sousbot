@@ -4,7 +4,8 @@
 running and starts the runner in the background, returning at once. The
 runner's first step (setup) creates the worktree from origin/main and installs
 dependencies with `uv sync --frozen`, so that every later step can run
-offline in the sandbox.
+offline in the sandbox. On Windows, setup first gives the worktree its own uv
+and Python (see `sousbot.worktree`).
 """
 
 from __future__ import annotations
@@ -38,7 +39,18 @@ from sousbot.events import parse_events_file
 from sousbot.state import RunStore, iso, now, parse_iso
 from sousbot.stoplist import SousbotConfig, read_config
 from sousbot.tasks import Task, TaskList, load_task_list
-from sousbot.worker import CodexWorker, kill_tree, popen_group_kwargs, stop_process_tree
+from sousbot.proctree import kill_tree, start_process, stop_process_tree
+from sousbot.worker import CodexWorker
+from sousbot.worktree import (
+    excluded_folders,
+    exclude_in_worktree,
+    install_uv,
+    own_toolchain,
+    remove_worktree,
+    setup_commands,
+    setup_env,
+    venv_problem,
+)
 
 WAIT_DEFAULT_S = 540
 WAIT_POLL_S = 1.0
@@ -200,7 +212,15 @@ def _start_claimed(
             )
         if local.get("worker_pid"):
             stop_process_tree(int(local["worker_pid"]))  # a dead runner's worker
-        _remove_local_work(ctx)
+        left = _remove_local_work(ctx)
+        if left:
+            return Outcome(
+                1,
+                f"failed: could not remove all of {ctx.worktree}; left in place: "
+                + "; ".join(left)
+                + f". The branch {ctx.branch} and the task's progress were kept. Remove what is "
+                "left by hand, run git worktree prune, then run sousbot task start --fresh again.",
+            )
         local = None
         # The owner abandons this attempt: remember its remote commit, the only one
         # the next push may replace.
@@ -266,13 +286,16 @@ def _foreign_worktree_branch(ctx: TaskContext) -> str | None:
     return None if current == ctx.branch else current
 
 
-def _remove_local_work(ctx: TaskContext) -> None:
-    if ctx.worktree.exists():
-        gitops.git(ctx.repo_root, "worktree", "remove", "--force", str(ctx.worktree))
-    gitops.git(ctx.repo_root, "worktree", "prune")
+def _remove_local_work(ctx: TaskContext) -> list[str]:
+    """Remove the task's worktree, branch and progress. Returns what could not be
+    removed; then the branch and progress are kept."""
+    left = remove_worktree(ctx.repo_root, ctx.worktree)
+    if left:
+        return left
     if gitops.git(ctx.repo_root, "rev-parse", "--verify", "--quiet", f"refs/heads/{ctx.branch}", check=False).returncode == 0:
         gitops.git(ctx.repo_root, "branch", "-D", ctx.branch)
     ctx.store.replace_task(ctx.task.id, {"status": "removed"})
+    return []
 
 
 # the background runner
@@ -298,28 +321,15 @@ def run_task(repo_root: Path, tasks_path: Path, task_id: str) -> int:
     return 0 if state.get("status") in (DONE, STOPPED, NEEDS_PLANNER) else 1
 
 
-def _exclude_in_worktree(worktree: Path, pattern: str) -> None:
-    common = gitops.git(worktree, "rev-parse", "--git-common-dir").stdout.strip()
-    common_dir = Path(common) if Path(common).is_absolute() else (worktree / common).resolve()
-    exclude = common_dir / "info" / "exclude"
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    existing = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
-    if pattern not in existing.splitlines():
-        with open(exclude, "a", encoding="utf-8") as handle:
-            if existing and not existing.endswith("\n"):
-                handle.write("\n")
-            handle.write(pattern + "\n")
-
-
 def _run_tracked(
     engine: Engine, argv: list[str], cwd: Path, env: dict[str, str], timeout_s: float
 ) -> tuple[int | None, str]:
     """Run a setup command in its own process group, recorded so that `task start`
     can stop it if this runner dies. Returns (exit code or None on timeout, output tail)."""
     with tempfile.TemporaryFile() as output:
-        process = subprocess.Popen(
+        process = start_process(
             argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=output,
-            stderr=subprocess.STDOUT, **popen_group_kwargs(),
+            stderr=subprocess.STDOUT,
         )
         engine.update(worker_pid=process.pid)
         code: int | None = None
@@ -360,18 +370,22 @@ def step_setup(engine: Engine, ctx: TaskContext) -> None:
         else:
             raise gitops.GitError(f"git fetch origin main failed: {last}")
         gitops.git(ctx.repo_root, "worktree", "add", "-q", "-b", ctx.branch, str(worktree), "origin/main")
-    _exclude_in_worktree(worktree, ".uv-cache/")
+    for pattern in excluded_folders():
+        exclude_in_worktree(worktree, pattern)
     if (worktree / "uv.lock").exists():
         uv = shutil.which("uv")
         if not uv:
             engine.update(status=FAILED, error="setup: uv not found on PATH")
             return
-        env = {**os.environ, "UV_CACHE_DIR": str(worktree / ".uv-cache")}
-        env.pop("UV_OFFLINE", None)
-        # `uv sync --frozen` installs the locked packages. `uv lock --refresh --check`
-        # changes nothing but caches the index data, so that a later offline
-        # `uv lock` or `uv run` still works after a worker bumps the version.
-        for args in (["sync", "--frozen"], ["lock", "--refresh", "--check"]):
+        if own_toolchain():
+            # The sandbox cannot read the owner's uv or Python: use copies in the worktree.
+            try:
+                uv = str(install_uv(worktree, Path(uv)))
+            except OSError as exc:
+                engine.update(status=FAILED, error=f"setup: could not copy uv into {worktree}: {exc}")
+                return
+        env = setup_env(worktree)
+        for args in setup_commands():
             label = "uv " + " ".join(args)
             code, tail = _run_tracked(engine, [uv, *args], worktree, env, SYNC_TIMEOUT_S)
             if code is None:
@@ -380,6 +394,10 @@ def step_setup(engine: Engine, ctx: TaskContext) -> None:
             if code != 0:
                 engine.update(status=FAILED, error=f"setup: {label} failed: {tail}")
                 return
+        problem = venv_problem(worktree) if own_toolchain() else None
+        if problem:
+            engine.update(status=FAILED, error=f"setup: {problem}")
+            return
     engine.update(step="build", attempt=0, base_sha=gitops.head_sha(worktree))
 
 

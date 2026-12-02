@@ -91,7 +91,8 @@ def run_exec(args: list) -> int:
     role = first.split(":", 1)[1].strip() if first.startswith("Role:") else "unknown"
     workdir = Path(option(args, "--cd", "-C") or ".")
     log({"argv": args, "cwd": os.getcwd(), "role": role, "prompt": prompt, "pid": os.getpid(),
-         "env": {k: v for k, v in os.environ.items() if k.startswith(("UV_", "SOUSBOT_"))}})
+         "env": {k: v for k, v in os.environ.items()
+                 if k.startswith(("UV_", "SOUSBOT_")) or k in ("PATH", "TEMP", "TMP")}})
     response = take_response(role)
     if response.get("silent"):
         time.sleep(response.get("sleep", 0))
