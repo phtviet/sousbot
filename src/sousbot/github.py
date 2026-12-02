@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from urllib.parse import quote
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -183,3 +184,43 @@ def comment_bodies(slug: str, number: int) -> list[str]:
         if len(data) < 100:
             break
     return bodies
+
+
+def api_list(path: str, *, key: str | None = None) -> list[dict]:
+    """Read every page; fail closed rather than discard an overflowing result."""
+    items = []
+    for page in range(1, 101):
+        data = gh_api(path, fields={"per_page": "100", "page": str(page)})
+        batch = data.get(key, []) if key else data
+        if not isinstance(batch, list):
+            raise GitHubError(f"expected a list from {path}")
+        items.extend(batch)
+        if len(batch) < 100:
+            return items
+    raise GitHubError(f"pagination limit reached for {path}")
+
+
+def ci_passed(slug: str, sha: str) -> bool:
+    combined = gh_api(f"repos/{slug}/commits/{sha}/status")
+    statuses = api_list(f"repos/{slug}/commits/{sha}/statuses")
+    # Status contexts can have multiple entries; GitHub returns newest first.
+    latest = {}
+    for item in statuses:
+        latest.setdefault(item.get("context", ""), item)
+    checks = api_list(f"repos/{slug}/commits/{sha}/check-runs", key="check_runs")
+    if not latest and not checks:
+        return False
+    if latest and (combined.get("state") != "success"
+                   or any(item.get("state") != "success" for item in latest.values())):
+        return False
+    return all(item.get("status") == "completed"
+               and item.get("conclusion") in ("success", "neutral", "skipped") for item in checks)
+
+
+def delete_branch(slug: str, branch: str) -> None:
+    try:
+        gh_api(f"repos/{slug}/git/refs/heads/{quote(branch, safe='/')}", method="DELETE")
+    except GitHubError as exc:
+        # Cleanup can resume after GitHub deleted the ref but the runner crashed.
+        if "HTTP 404" not in str(exc):
+            raise

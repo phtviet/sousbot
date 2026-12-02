@@ -71,6 +71,42 @@ def main() -> int:
     rest = parts[3:]
     pulls = state.setdefault("pulls", [])
 
+    def page(items):
+        start = (int(fields.get("page", "1")) - 1) * int(fields.get("per_page", "100"))
+        return items[start:start + int(fields.get("per_page", "100"))]
+
+    if len(rest) == 3 and rest[0] == "commits":
+        if rest[2] == "status":
+            print(json.dumps(state.get("ci", {"state": "pending", "statuses": []})))
+            return 0
+        if rest[2] == "statuses":
+            print(json.dumps(page(state.get("ci", {}).get("statuses", []))))
+            return 0
+        if rest[2] == "check-runs":
+            print(json.dumps({"check_runs": page(state.get("checks", {}).get("check_runs", []))}))
+            return 0
+    if len(rest) == 3 and rest[0] == "issues" and rest[2] == "reactions":
+        print(json.dumps(page(state.get("reactions", []))))
+        return 0
+    if len(rest) == 3 and rest[0] == "pulls" and rest[2] == "comments":
+        print(json.dumps(page(state.get("review_comments", []))))
+        return 0
+    if len(rest) == 3 and rest[0] == "pulls" and rest[2] == "merge" and method == "PUT":
+        pr = next(p for p in pulls if str(p["number"]) == rest[1])
+        state["merge_payload"] = payload
+        result = state.get("merge_result", {"merged": True})
+        if payload.get("sha") != pr["head"].get("sha"):
+            result = {"merged": False, "message": "Head branch was modified"}
+        if result.get("merged"):
+            pr.update(merged=True, state="closed", merged_at="2026-12-03T00:00:00Z")
+        save(state)
+        print(json.dumps(result))
+        return 0
+    if rest[:3] == ["git", "refs", "heads"] and method == "DELETE":
+        state.setdefault("deleted_branches", []).append("/".join(rest[3:]))
+        save(state)
+        return 0
+
     if rest == ["pulls"] and method == "GET":
         head = fields.get("head", "")
         branch = head.split(":", 1)[1] if ":" in head else head
@@ -108,7 +144,7 @@ def main() -> int:
             save(state)
             print(json.dumps(comment))
             return 0
-        print(json.dumps(comments))
+        print(json.dumps(page(comments)))
         return 0
     return fail("Not Found (HTTP 404)")
 

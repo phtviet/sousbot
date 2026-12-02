@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.16 - 2026-12-03
+
+- Wait for CI and Codex after opening a task PR. Read commit-specific review
+  markers, stop on failed or timed-out reviews, and send unresolved P0 or P1
+  findings to the planner using the existing three-fix-round limit.
+- Squash-merge eligible go tasks, noting "no Codex review" when none starts
+  within ten minutes of the latest push. Delete the remote task branch and remove
+  the worktree after merging. Stop tasks stay open with "ready for your review".
+
 ## 0.0.15 - 2026-12-02
 
 - Brief 0001: a failed Codex review stops the task (R16); more than 10 files is a

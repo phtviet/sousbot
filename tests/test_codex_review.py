@@ -41,3 +41,37 @@ def test_marker_wins_over_thumbs_up_and_other_authors():
     forged = marker()
     forged["user"]["login"] = "someone"
     assert review_state([forged], [], [], "head", 600).status == "absent"
+
+
+def test_stale_marker_does_not_allow_emoji_approval():
+    thumbs = [{"content": "+1", "user": {"login": BOT}}]
+    assert review_state([marker("old")], thumbs, [], "head", 601).status == "waiting"
+
+
+def test_current_marker_beats_stale_marker_and_old_findings():
+    comments = [marker(), marker("old", unresolved=True)]
+    findings = [{"commit_id": "old", "body": "[P1] Old issue", "user": {"login": BOT}}]
+    assert review_state(comments, [], findings, "head", 601).status == "clean"
+
+
+def test_malformed_marker_is_not_approval():
+    broken = {"user": {"login": BOT}, "body": "<!-- codex-review-state:v1 {broken} -->"}
+    assert review_state([broken], [], [], "head", 601).status == "waiting"
+
+
+def test_review_comments_block_emoji_approval():
+    comments = [{"id": 1, "commit_id": "head", "body": "[P1] Fix this", "user": {"login": BOT}}]
+    thumbs = [{"content": "+1", "user": {"login": BOT}}]
+    result = review_state([], thumbs, comments, "head", 601)
+    assert result.status == "findings"
+    assert result.findings[0]["priority"] == "P1"
+
+
+def test_old_reaction_is_not_a_review_of_latest_push():
+    reaction = {"content": "+1", "user": {"login": BOT}, "created_at": "2026-12-01T00:00:00Z"}
+    assert review_state([], [reaction], [], "head", 601,
+                        pushed_at="2026-12-02T00:00:00Z").status == "absent"
+
+
+def test_old_failed_review_cannot_fail_current_completed_review():
+    assert review_state([marker(status="failed", sha="old"), marker()], [], [], "head", 601).status == "clean"
