@@ -332,3 +332,12 @@ def test_worker_waiting_for_its_recheck_counts_toward_the_budget(repo: Path, fak
 
     assert worker_runs_counted(engine.store) == 1
     (repo / "STOP").unlink()
+
+
+def test_failed_worker_run_is_not_trusted_even_with_a_valid_handoff(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{"exit_code": 3}, {"exit_code": 3}]})
+    engine = make_engine(repo)
+    state = engine.run()
+    assert state["status"] == "stopped" and state["brake"] == "invalid_handoff"
+    assert "exit code 3" in state["reason"]
+    assert len(fake_codex.calls("reviewer")) == 2

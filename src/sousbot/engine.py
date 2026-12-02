@@ -178,6 +178,10 @@ class Engine:
         )
         result = self.worker.run(request)
         output, errors, retry = check_handoff(result.last_message, attempt)
+        if output is not None and (result.timed_out or result.exit_code != 0):
+            # A handoff from a run that failed is not trusted, however valid it looks.
+            output, errors = None, [f"$: the worker run ended with {result.exit_text}"]
+            retry = attempt < 2
         record = worker_run_record(
             role=role,
             task=self.task_id,
