@@ -137,3 +137,8 @@ def test_quality_words_without_quotes_are_flagged() -> None:
     assert unbacked_quality_words(["The change was successful.", "A robust fix"]) == ["successful", "robust"]
     assert unbacked_quality_words(['pytest printed "1 successful run"', "`--comprehensive` flag"]) == []
     assert unbacked_quality_words(["unsuccessful attempt"]) == []
+
+
+def test_negative_line_is_refused_locally() -> None:
+    data, errors = parse_worker_output(json.dumps(dict(OUTPUT, findings=[dict(FINDING, line=-1)])))
+    assert data is None and errors == ["$.findings[0].line: must be at least 0"]
