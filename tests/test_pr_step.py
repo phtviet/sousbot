@@ -264,3 +264,21 @@ def test_remote_branch_with_an_open_pr_is_never_replaced(project: Path, fake_cod
     state = RunStore.for_brief(project, "0001").task_state("a")
     assert state["status"] == "failed" and "not replacing it" in state["error"]
     assert git(origin(project), "rev-parse", "task/0001-a") == first["pushed_sha"]
+
+
+def test_divergent_remote_work_is_never_replaced_without_fresh(project: Path, fake_codex, fake_gh, tmp_path: Path) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    other = tmp_path / "other-machine"
+    git(tmp_path, "clone", "-q", str(origin(project)), str(other))
+    git(other, "config", "user.email", "o@example.com")
+    git(other, "config", "user.name", "Other")
+    git(other, "checkout", "-q", "-b", "task/0001-a")
+    (other / "theirs.txt").write_text("work from another machine\n")
+    git(other, "add", "-A")
+    git(other, "commit", "-q", "-m", "their work")
+    git(other, "push", "-q", "origin", "task/0001-a")
+    theirs = git(other, "rev-parse", "HEAD")
+
+    state = run(project)  # an ordinary first start, no --fresh
+    assert state["status"] == "failed" and "not replacing them" in state["error"]
+    assert git(origin(project), "rev-parse", "task/0001-a") == theirs

@@ -429,9 +429,10 @@ class Engine:
     def _abandoned_remote_lease(self, branch: str, state: dict) -> list[str] | None:
         """Extra push arguments, or None when the push must not happen.
 
-        A remote task branch that this attempt did not build (left by a closed PR,
-        before `--fresh`) is replaced, with a lease on the exact commit seen, but
-        only when no open PR uses that branch.
+        A remote task branch with commits this attempt did not build is replaced
+        only when it is exactly the attempt the owner abandoned with `--fresh`
+        (its commit was recorded then), and never while an open PR uses it.
+        Any other divergence, such as work pushed from another machine, stops here.
         """
         remote = gitops.git(self.worktree, "ls-remote", "origin", f"refs/heads/{branch}").stdout.split()
         if not remote:
@@ -442,6 +443,16 @@ class Engine:
             self.worktree, "merge-base", "--is-ancestor", remote_sha, "HEAD", check=False
         ).returncode == 0:
             return []  # our own earlier push; a normal push moves it forward
+        if remote_sha != state.get("abandoned_remote_sha"):
+            self.update(
+                status=FAILED,
+                error=(
+                    f"remote {branch} has commits this attempt did not make ({remote_sha[:12]}); "
+                    "not replacing them. If that attempt is abandoned, run sousbot task start "
+                    "--fresh to replace it"
+                ),
+            )
+            return None
         pr_state, pr = github.task_pr_state(github.repo_slug(self.repo_root), branch)
         if pr_state == "open":
             self.update(

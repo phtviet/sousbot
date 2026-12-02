@@ -202,6 +202,14 @@ def _start_claimed(
             stop_process_tree(int(local["worker_pid"]))  # a dead runner's worker
         _remove_local_work(ctx)
         local = None
+        # The owner abandons this attempt: remember its remote commit, the only one
+        # the next push may replace.
+        remote = gitops.git(
+            ctx.repo_root, "ls-remote", "origin", f"refs/heads/{ctx.branch}", check=False
+        ).stdout.split()
+        abandoned_remote_sha = remote[0] if remote else None
+    else:
+        abandoned_remote_sha = None
 
     if local is not None:
         status = local.get("status")
@@ -243,6 +251,7 @@ def _start_claimed(
         "worktree": str(ctx.worktree.relative_to(repo_root).as_posix()),
         "tasks_file": str(ctx.tasks_path),
         "started_at": iso(now()),
+        "abandoned_remote_sha": abandoned_remote_sha,
     })
     pid = spawn(ctx)
     return Outcome(0, f"{task_id}: started on {ctx.branch} in {ctx.worktree} (pid {pid})")
