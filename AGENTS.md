@@ -18,3 +18,21 @@ The map issue holds the current plan and open questions.
 - Agents may propose changes to files under `hooks/` and to any stop rules,
   but only a person merges those changes.
 - Write plainly and do not use em dashes.
+
+## sousbot
+
+map-issue: 1
+
+stop-files:
+- `hooks/**`
+- `AGENTS.md`
+- `VISION.md`
+- `docs/briefs/**`
+- `.claude/settings.json`
+- `.github/workflows/**`
+- `src/sousbot/stoplist.py`
+- `src/sousbot/secrets.py`
+- `src/sousbot/brakes.py`
+- `src/sousbot/merge.py`
+
+stop-commands:

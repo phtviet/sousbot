@@ -1,0 +1,321 @@
+{
+  "brief": "docs/briefs/0001-core-loop.md",
+  "worker_run_budget": 24,
+  "tasks": [
+    {
+      "id": "t01-tasklist",
+      "bootstrap": true,
+      "goal": "Load task lists (R5) and their worker_run_budget (R17), read the stop list and map issue from the `## sousbot` section of AGENTS.md, match stop-files globs, and add `sousbot tasks check <file>` (R6).",
+      "done_when": "`sousbot tasks check` names the task and field and exits 1 for each R6 error (missing or empty field, unknown dependency, cycle, go task touching a stop file, more than 10 files) and for a missing or non-positive worker_run_budget; a valid list prints `N tasks OK` and exits 0; stop-files globs match and miss as expected; docs/briefs/0001-tasks.json passes.",
+      "files": [
+        "src/sousbot/cli.py",
+        "src/sousbot/tasks.py",
+        "src/sousbot/stoplist.py",
+        "tests/test_tasks_check.py",
+        "tests/test_stoplist.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t02-state",
+      "bootstrap": true,
+      "goal": "Create the run folder `.sousbot/runs/<run-id>/` with `state.json` written atomically, a `handoffs/` folder, and `run-log.jsonl` with one record per worker run (R18, R19 worker records).",
+      "done_when": "state.json is written through a temporary file and a rename; a simulated crash mid-write leaves the previous state.json readable; a worker-run record has role, task, start, end, duration, turns, input and output tokens, exit result and verified.",
+      "files": [
+        "src/sousbot/state.py",
+        "tests/test_state.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t01-tasklist"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-handoff",
+      "bootstrap": true,
+      "goal": "Define the versioned handoff schema and the worker output schema, validate against them, read commands with exit codes, turns and tokens from Codex `--json` events, and render a handoff as markdown (R13).",
+      "done_when": "A valid worker output passes and each kind of invalid output fails with the field named; commands and exit codes come from the events, not the worker; the handoff carries schema_version, claims labelled as claims, verified_by_runner and recheck_sandboxed; the markdown shows `Verified by runner: yes/no`.",
+      "files": [
+        "src/sousbot/handoff.py",
+        "src/sousbot/events.py",
+        "src/sousbot/schemas/worker-output.v1.json",
+        "src/sousbot/schemas/handoff.v1.json",
+        "tests/test_handoff.py",
+        "tests/test_events.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t02-state"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-worker",
+      "bootstrap": true,
+      "goal": "Add the worker interface (role, prompt, schema, sandbox) with `codex exec` as its first implementation, and the builder, reviewer and fixer prompts (R11, R13 prompt rules), tested with a fake codex on the PATH.",
+      "done_when": "Each worker is a fresh `codex exec` (never resume) in the worktree with `--sandbox workspace-write`, no network and UV_OFFLINE set, `--json` saved to the run folder and `--output-schema`; builders and fixers at medium reasoning, reviewers at high; prompts forbid quality words without quoted evidence; the reviewer returns findings ranked P0 to P3; works with the fake codex on Windows and Ubuntu.",
+      "files": [
+        "src/sousbot/worker.py",
+        "src/sousbot/prompts.py",
+        "tests/fakes/fake_codex.py",
+        "tests/conftest.py",
+        "tests/test_worker.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t03-handoff"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t05-recheck",
+      "bootstrap": true,
+      "goal": "The runner's own recheck after every build and fix (R12): run test_command offline in the Codex sandbox (or unsandboxed, recorded as recheck_sandboxed no), compare changed files with stop-files, scan the diff for secrets, validate the handoff.",
+      "done_when": "A failing test sets verified_by_runner to no even when the handoff claims tests passed; the handoff records whether the test run was sandboxed; a changed stop file sets the level to stop and nothing sets it back; a secret in the diff stops the task; an invalid handoff is reported for one retry.",
+      "files": [
+        "src/sousbot/recheck.py",
+        "src/sousbot/secrets.py",
+        "tests/test_recheck.py",
+        "tests/test_secrets.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t04-worker"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t06-engine",
+      "bootstrap": true,
+      "goal": "The step engine for one task: build, recheck, review, triage through `sousbot task decide <id> <file>`, fix, recheck and review again (R10), with the brakes (R17): 3 fix rounds, the worker-run budget from the tasks file, a STOP file at each step boundary, and one retry for an invalid handoff.",
+      "done_when": "With the fake codex: a passing build and clean review reaches review passed; findings go to needs_planner for triage, then a fix round; a 4th fix round is refused; a worker run past the budget is refused and the task stops at that step; a STOP file halts at the next step; an invalid handoff is retried once with a fresh worker, then the task stops; every worker run is in run-log.jsonl.",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/brakes.py",
+        "src/sousbot/cli.py",
+        "tests/test_engine.py",
+        "tests/test_brakes.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t05-recheck"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t07-github",
+      "bootstrap": true,
+      "goal": "A thin `gh` wrapper (find a task's PR by branch, its state, open a PR, post a comment) and a fake gh on the PATH for tests.",
+      "done_when": "The wrapper finds open and merged PRs for `task/NNNN-<id>`, opens a PR and posts a comment, all against the fake gh; retries a failed gh call before giving up; works on Windows and Ubuntu.",
+      "files": [
+        "src/sousbot/github.py",
+        "tests/fakes/fake_gh.py",
+        "tests/conftest.py",
+        "tests/test_github.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t06-engine"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t08-start-wait",
+      "bootstrap": true,
+      "goal": "`sousbot task start` (R8) and `sousbot task wait` (R9): refusals, already merged, a worktree on `task/NNNN-<id>` from origin/main with dependencies installed by `uv sync --frozen` before any sandboxed step, the task as a background process that outlives the command (Windows and POSIX), resuming a task stopped by the budget once it is raised (R17), and bounded waiting with one status.",
+      "done_when": "start refuses with the reason for an unmerged dependency, a STOP file, a used-up worker-run budget and an open PR from another run; reports already merged and exits 0; runs `uv sync --frozen` in the new worktree with the uv cache inside it and excluded from git; after the budget is raised it resumes a budget-stopped task from the step where it stopped; otherwise returns within 5 seconds with the task running in the background; wait returns within timeout plus 5 seconds with running, needs_planner, done, stopped or failed, in at most 20 lines, and the same as JSON with --json.",
+      "files": [
+        "src/sousbot/cli.py",
+        "src/sousbot/taskcmd.py",
+        "src/sousbot/background.py",
+        "tests/test_task_start.py",
+        "tests/test_task_wait.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t07-github"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t09-push-pr",
+      "bootstrap": true,
+      "goal": "After review passes: push the task branch, open its PR (summary, Door, Blast radius, Suggested follow-ups) and post each handoff as a PR comment (R10 push and open PR, R13). Until t10 lands, the task then ends as stopped with `PR open, ready for your review`.",
+      "done_when": "With the fake gh: the branch is pushed, the PR body has the Door and Blast radius lines and a Suggested follow-ups section, every handoff is posted as a comment, the task ends stopped with the PR link, and nothing pushes to main.",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/github.py",
+        "src/sousbot/prbody.py",
+        "tests/test_pr_step.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t08-start-wait"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t10-merge",
+      "bootstrap": false,
+      "goal": "Wait for CI and Codex's review, triage Codex's findings (counting toward the 3 fix rounds), and merge go tasks by the rules of R16; stop tasks end as stopped with `ready for your review`.",
+      "done_when": "With the fake gh: the codex-review-state:v1 marker counts only for the latest commit and status completed; no eyes reaction within 10 minutes of the latest push merges with `no Codex review`; eyes without a review after 30 minutes stops the task; an unresolved P0 or P1 blocks the merge; after a merge the remote branch and worktree are removed; a stop task never merges.",
+      "files": [
+        "src/sousbot/merge.py",
+        "src/sousbot/codex_review.py",
+        "src/sousbot/engine.py",
+        "src/sousbot/github.py",
+        "tests/fakes/fake_gh.py",
+        "tests/test_codex_review.py",
+        "tests/test_merge.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t09-push-pr"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t11-watch",
+      "bootstrap": false,
+      "goal": "Stall detection (R14), owner questions and `waiting for the planner` on the map issue (R15), brake reasons posted on the map issue (R17), resume rules (R18) and the per-run summary record (R19).",
+      "done_when": "A worker with no events for 10 minutes and no running command, or one command running over 30 minutes, gives needs_planner with `likely stall`, the elapsed time and the last event; 30 minutes in needs_planner posts `waiting for the planner`; every brake posts its reason; merged tasks are skipped and a task mid-flight elsewhere restarts from its beginning; the summary record has total time, fix rounds, stops and paused time.",
+      "files": [
+        "src/sousbot/stall.py",
+        "src/sousbot/notify.py",
+        "src/sousbot/engine.py",
+        "src/sousbot/taskcmd.py",
+        "src/sousbot/state.py",
+        "tests/test_stall.py",
+        "tests/test_notify_resume.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t10-merge"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t12-init-setup",
+      "bootstrap": false,
+      "goal": "`sousbot init` (R3) and `sousbot setup` (R2), and the README's install steps and honesty ledger.",
+      "done_when": "init adds the `## sousbot` section, `.sousbot/` to .gitignore and the deny and allow rules once, keeps existing rules, never overwrites different content (it prints the difference), changes nothing on a second run, and exits 1 with `not a git repository` outside a repo; setup reports each missing tool with its fix command and exits 1, asks before installing the plugin, and prints `sousbot setup: OK` when all is present; the README states the recheck_sandboxed risk.",
+      "files": [
+        "src/sousbot/init.py",
+        "src/sousbot/setup.py",
+        "src/sousbot/cli.py",
+        "tests/test_init.py",
+        "tests/test_setup.py",
+        "README.md",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t11-watch"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t13-hooks",
+      "bootstrap": false,
+      "goal": "The three plugin hooks (R20): block a push to main or master, a commit whose staged diff matches a secret pattern, and any stop command, only in repos with a `## sousbot` section.",
+      "done_when": "Each hook blocks with exit code 2 and names the rule in a sousbot repo, and allows the same action in a repo without the section.",
+      "files": [
+        "hooks/hooks.json",
+        "src/sousbot/hooks.py",
+        "src/sousbot/cli.py",
+        "tests/test_hooks.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t12-init-setup"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t14-plugin-skills",
+      "bootstrap": false,
+      "goal": "Make the repo a Claude Code plugin marketplace with the sousbot plugin and `/sousbot:setup` (R1), and the planning skills interview, to-brief and to-tasks (R21).",
+      "done_when": "marketplace.json and plugin.json are valid and point at the commands, skills and hooks; each skill is under 150 lines and does what R21 says; to-tasks runs `sousbot tasks check`.",
+      "files": [
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        "commands/setup.md",
+        "skills/interview/SKILL.md",
+        "skills/to-brief/SKILL.md",
+        "skills/to-tasks/SKILL.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t13-hooks"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t15-planner",
+      "bootstrap": false,
+      "goal": "The planner skill and `/sousbot:run <brief>` (R22), and the close-out PR after the last task (R23).",
+      "done_when": "The planner runs to-tasks, waits for approval, commits the list by PR, then loops task start and task wait per task without ending its turn while a task runs; the close-out gathers every later finding from the brief's PRs with duplicates merged and drafts Status Done, CHANGELOG, VISION and retro proposals and the real-use checkbox.",
+      "files": [
+        "skills/planner/SKILL.md",
+        "commands/run.md",
+        "src/sousbot/closeout.py",
+        "src/sousbot/cli.py",
+        "tests/test_closeout.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [
+        "t14-plugin-skills"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    }
+  ]
+}
