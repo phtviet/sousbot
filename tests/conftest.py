@@ -92,3 +92,44 @@ def init_repo(path: Path) -> Path:
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     return init_repo(tmp_path / "repo")
+
+
+class FakeGitHub:
+    def __init__(self, folder: Path) -> None:
+        self.state_path = folder / "gh-state.json"
+        self.log_path = folder / "gh-calls.jsonl"
+
+    def set(self, state: dict) -> None:
+        self.state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    def state(self) -> dict:
+        return json.loads(self.state_path.read_text(encoding="utf-8"))
+
+    def add_pr(self, branch: str, state: str = "open", merged: bool = False, base: str = "main") -> int:
+        data = self.state()
+        number = data.get("next_number", 1)
+        data["next_number"] = number + 1
+        data.setdefault("pulls", []).append({
+            "number": number, "state": state, "merged_at": "2026-12-01T00:00:00Z" if merged else None,
+            "title": branch, "body": "", "head": {"ref": branch}, "base": {"ref": base},
+            "html_url": f"https://github.com/acme/app/pull/{number}",
+        })
+        self.set(data)
+        return number
+
+    def calls(self) -> list[dict]:
+        if not self.log_path.exists():
+            return []
+        return [json.loads(line) for line in self.log_path.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.fixture
+def fake_gh(tmp_path: Path, fake_bin: Path, monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    make_shim(fake_bin, "gh", FAKES / "fake_gh.py")
+    fake = FakeGitHub(tmp_path)
+    fake.set({"pulls": [], "comments": {}, "next_number": 1})
+    monkeypatch.setenv("FAKE_GH_STATE", str(fake.state_path))
+    monkeypatch.setenv("FAKE_GH_LOG", str(fake.log_path))
+    monkeypatch.setenv("SOUSBOT_REPO", "acme/app")
+    monkeypatch.setattr("sousbot.github.RETRY_SLEEP_S", 0.0)
+    return fake

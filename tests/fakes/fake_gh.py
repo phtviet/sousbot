@@ -1,0 +1,117 @@
+"""A fake `gh` for offline tests: `gh api` against a JSON state file.
+
+The state file (FAKE_GH_STATE) holds pulls and comments. Each call is
+appended to FAKE_GH_LOG. A "fail" list in the state makes matching calls fail
+a number of times, for retry tests:
+
+    {"fail": [{"method": "GET", "path": "pulls", "times": 2, "message": "HTTP 502"}]}
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def load() -> dict:
+    return json.loads(Path(os.environ["FAKE_GH_STATE"]).read_text(encoding="utf-8"))
+
+
+def save(state: dict) -> None:
+    Path(os.environ["FAKE_GH_STATE"]).write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def log(entry: dict) -> None:
+    path = os.environ.get("FAKE_GH_LOG")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+
+
+def fail(message: str) -> int:
+    sys.stderr.write(f"gh: {message}\n")
+    return 1
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args[:1] != ["api"]:
+        return fail(f"fake gh supports only api, not {args}")
+    method, path, fields, payload = "GET", None, {}, None
+    i = 1
+    while i < len(args):
+        arg = args[i]
+        if arg == "-X":
+            method = args[i + 1]
+            i += 2
+        elif arg in ("-f", "-F", "--raw-field", "--field"):
+            key, _, value = args[i + 1].partition("=")
+            fields[key] = value
+            i += 2
+        elif arg == "--input":
+            payload = json.loads(Path(args[i + 1]).read_text(encoding="utf-8"))
+            i += 2
+        elif path is None:
+            path = arg
+            i += 1
+        else:
+            return fail(f"unexpected argument {arg}")
+    log({"method": method, "path": path, "fields": fields, "payload": payload})
+
+    state = load()
+    for rule in state.get("fail", []):
+        if rule.get("times", 0) > 0 and rule.get("method", method) == method and rule.get("path", "") in path:
+            rule["times"] -= 1
+            save(state)
+            return fail(rule.get("message", "HTTP 502: Bad Gateway"))
+
+    parts = path.strip("/").split("/")
+    if len(parts) < 4 or parts[0] != "repos":
+        return fail("Not Found (HTTP 404)")
+    rest = parts[3:]
+    pulls = state.setdefault("pulls", [])
+
+    if rest == ["pulls"] and method == "GET":
+        head = fields.get("head", "")
+        branch = head.split(":", 1)[1] if ":" in head else head
+        wanted = fields.get("state", "open")
+        found = [p for p in pulls if (not branch or p["head"]["ref"] == branch)
+                 and (wanted == "all" or p["state"] == wanted)]
+        print(json.dumps(found))
+        return 0
+    if rest == ["pulls"] and method == "POST":
+        for p in pulls:
+            if p["head"]["ref"] == payload["head"] and p["state"] == "open":
+                return fail("Validation Failed (HTTP 422): a pull request already exists")
+        number = state.get("next_number", 1)
+        state["next_number"] = number + 1
+        pr = {
+            "number": number, "state": "open", "merged_at": None, "title": payload["title"],
+            "body": payload["body"], "head": {"ref": payload["head"]}, "base": {"ref": payload["base"]},
+            "html_url": f"https://github.com/{parts[1]}/{parts[2]}/pull/{number}",
+        }
+        pulls.append(pr)
+        save(state)
+        print(json.dumps(pr))
+        return 0
+    if len(rest) == 2 and rest[0] == "pulls" and method == "GET":
+        for p in pulls:
+            if str(p["number"]) == rest[1]:
+                print(json.dumps(p))
+                return 0
+        return fail("Not Found (HTTP 404)")
+    if len(rest) == 3 and rest[0] == "issues" and rest[2] == "comments":
+        comments = state.setdefault("comments", {}).setdefault(rest[1], [])
+        if method == "POST":
+            comment = {"id": 1000 + sum(len(c) for c in state["comments"].values()), "body": payload["body"]}
+            comments.append(comment)
+            save(state)
+            print(json.dumps(comment))
+            return 0
+        print(json.dumps(comments))
+        return 0
+    return fail("Not Found (HTTP 404)")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

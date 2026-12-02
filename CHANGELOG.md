@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.12 - 2026-12-02
+
+- Add a thin `gh api` wrapper: find a task's PR by its branch (merged, open or none),
+  read a PR, open a PR and post a comment. Free text goes in a JSON file through
+  `--input`, never on the command line; failed calls other than 4xx answers are
+  retried.
+- Add a fake `gh` for offline tests, with a JSON state file and injected failures.
+
 ## 0.0.11 - 2026-12-02
 
 - Add the step engine for one task (R10): build, recheck, review, triage by the
