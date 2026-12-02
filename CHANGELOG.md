@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.6 - 2026-12-02
+
+- Add `sousbot tasks check <file>` (R6): names the task and field for each error and
+  exits 1; a valid list prints "N tasks OK".
+- Read the `## sousbot` section of AGENTS.md (stop-files, stop-commands, map issue) and
+  match stop-files globs, where `**` crosses folders and `*` does not.
+- Load task lists (R5) with their `worker_run_budget` (R17).
+
 ## 0.0.5 - 2026-12-02
 
 - Add `docs/briefs/0001-tasks.json`: brief 0001 broken into 15 tasks, 9 built by hand
