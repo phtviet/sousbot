@@ -14,3 +14,10 @@ uv sync
 uv run pytest
 uv run sousbot --version
 ```
+
+After cloning, turn on the repo's git hooks once per clone. They block pushes to
+`main` from this clone, including the runner's own pushes:
+
+```powershell
+git config core.hooksPath .githooks
+```

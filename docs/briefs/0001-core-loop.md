@@ -53,6 +53,14 @@ Reviewers triage findings against these three.
   before auto mode; hooks cover what deny rules cannot, such as secrets in a diff. (R3, R20)
 - The planner session runs in auto mode, with allow rules for `sousbot`, `git` and `gh`,
   so approvals never stall a run. (R2, R3, R22)
+- Pushes to `main` are blocked by a git pre-push hook committed in `.githooks/` and
+  enabled with `core.hooksPath`; it covers every push from a clone, including the
+  runner's, which Claude Code's deny rules and hooks never see. The runner refuses to
+  start a task without it, and pushes only `task/` branches itself. (R2, R3, R8, R10)
+- A Codex review that fails (for example at the usage limit) stops the task for the
+  owner; it is neither "never started" nor "running". (R16)
+- More than 10 files in a task is a warning with a stated reason, not an error; the run
+  log compares planned and actual files. (R6, R19)
 - The runner's own test run executes code nobody reviewed (dependencies, test
   scripts), so it runs inside the same sandbox as the workers where the system allows
   it, and says so when it cannot. (R12)
@@ -99,12 +107,20 @@ For agents: build and review against this. It may be as long as it needs to be.
    it prints the item and the exact command that fixes it, and exits with code 1.
    When the plugin is missing, it asks before running `claude plugin marketplace add`
    and `claude plugin install`. It also checks that Claude Code's auto mode is
-   available and says how to turn it on if not. With everything present it prints
+   available and says how to turn it on if not, and reports whether GitHub enforces a
+   rule protecting `main` (a ruleset or branch protection); if not, it suggests adding
+   a ruleset, or GitHub Pro for a private repo. With everything present it prints
    "sousbot setup: OK" and exits 0. It never installs anything without asking.
 3. `sousbot init`, run inside a git repo:
    - adds a `## sousbot` section to AGENTS.md (creating AGENTS.md if absent) with empty
      `stop-files` and `stop-commands` lists;
    - adds `.sousbot/` to `.gitignore`;
+   - enables the pre-push hook that blocks pushes to `main` and `master`: when the repo
+     has no git hooks of its own and no `core.hooksPath` setting, it copies sousbot's
+     `.githooks/pre-push` into the repo's `.githooks/` and runs
+     `git config core.hooksPath .githooks`; when the repo already has hooks or a
+     `core.hooksPath` setting, it prints what it would change and asks before changing
+     anything, because pointing git at another folder would switch existing hooks off;
    - adds to the committed `.claude/settings.json` (creating it if absent): deny rules
      for reading `.env` files and SSH keys, pushing to `main` or `master`, and force
      pushes; and allow rules for `sousbot`, `git` and `gh` commands, so the planner's
@@ -123,7 +139,10 @@ For agents: build and review against this. It may be as long as it needs to be.
 6. `sousbot tasks check <file>` exits 1 and names the task and field for each error:
    a missing or empty field; an unknown id in `depends_on`; a dependency cycle; a task
    whose `files` match a stop-files glob but whose level is `go`; a task with more than
-   10 files. When valid it prints "N tasks OK" and exits 0.
+   10 files and no `wide_reason`. A task with more than 10 files and a `wide_reason`
+   (one line on why it cannot be split) passes with a warning naming the task, so the
+   owner sees it when approving the list. When valid it prints "N tasks OK" (and any
+   warnings) and exits 0.
 
 **Running a task**
 
@@ -132,7 +151,8 @@ For agents: build and review against this. It may be as long as it needs to be.
 8. `sousbot task start <tasks-file> <id>`:
    - refuses (exit 1, with the reason) when: a task it depends on has no merged PR;
      a `STOP` file exists at the repo root; the worker-run budget in the tasks file is
-     used up; an open PR for this task already exists from another run;
+     used up; an open PR for this task already exists from another run; the pre-push
+     hook that blocks pushes to `main` is not active in this clone;
    - when the task's PR is already merged, reports "already merged" and exits 0;
    - otherwise creates a worktree at `.sousbot/worktrees/<id>` on a new branch
      `task/NNNN-<id>` from `origin/main`, starts the task as a background process that
@@ -146,7 +166,8 @@ For agents: build and review against this. It may be as long as it needs to be.
     through `sousbot task decide <id> <file>`), fix, then recheck and review again;
     after review passes: push, open PR, wait for CI and Codex's review, triage Codex's
     findings, then merge or stop (R16). Fixes after Codex's review count toward the
-    same limit of 3 fix rounds.
+    same limit of 3 fix rounds. The runner pushes only `task/` branches, with an exact
+    refspec, and never `main` or `master`.
 11. Workers are started with `codex exec`, a fresh session each time (never `resume`),
     in the task's worktree, with the sandbox allowing writes only inside the worktree
     and no network access, `--json` events saved to the run folder, and
@@ -191,7 +212,9 @@ For agents: build and review against this. It may be as long as it needs to be.
     `completed`; `has_unresolved_findings` false means "reviewed, nothing found". The
     emoji are only a fallback when there is no marker: 👀 means started (and is removed
     when done), 👍 means nothing found. Findings arrive as review comments; on GitHub
-    Codex flags only P0 and P1. After
+    Codex flags only P0 and P1. A review whose `status` is `failed` (for example when
+    the Codex review quota is used up) stops the task for the owner with Codex's
+    reason, and the PR stays open; it never counts as "no Codex review". After
     merging, it deletes the remote branch and removes the worktree. A `stop` task ends as `stopped` with
     "ready for your review", and its PR stays open for the owner.
 17. Brakes, enforced by the runner: a 4th fix round is refused (the task stops); a
@@ -213,7 +236,8 @@ For agents: build and review against this. It may be as long as it needs to be.
 19. `run-log.jsonl` has one record per worker run (role, task, start, end, duration,
     turns, input and output tokens from Codex's events, exit result, verified) and one
     summary record per run (total time, fix rounds, stops, time paused waiting for the
-    owner).
+    owner). Each task's record lists its planned files and the files it actually
+    changed, so the retro can see tasks that grew past their plan.
 
 **Hooks**
 
@@ -283,7 +307,14 @@ that return canned events, handoffs and GitHub responses).
   refused; a crash mid-write leaves a readable `state.json`.
 - Init: running twice changes nothing; an existing different file is never
   overwritten; outside a git repo it exits 1.
-- Setup: each missing tool is reported with its fix command and exit code 1.
+- Setup: each missing tool is reported with its fix command and exit code 1; it says
+  whether GitHub enforces a rule protecting `main`.
+- Init: the pre-push hook is enabled in a repo without hooks; in a repo that already
+  has hooks or a `core.hooksPath` setting, nothing changes without a yes.
+- Start: `task start` refuses when the pre-push hook is not active.
+- Merge: a Codex review with status `failed` stops the task and never merges it.
+- `tasks check`: more than 10 files with a `wide_reason` passes with a warning; without
+  one it fails. The run log records planned and actual files.
 - Init: the deny and allow rules are added to `.claude/settings.json` once, existing
   rules are kept, and a second run adds nothing.
 - Recheck: the handoff records whether the test run was sandboxed.

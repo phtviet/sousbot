@@ -17,7 +17,7 @@ The map issue holds the current plan and open questions.
 - Agents never push to `main`.
 - Agents may propose changes to files under `hooks/` and to any stop rules,
   but only a person merges those changes.
-- Write plainly and do not use em dashes.
+- Write plainly.
 
 ## sousbot
 
@@ -25,6 +25,7 @@ map-issue: 1
 
 stop-files:
 - `hooks/**`
+- `.githooks/**`
 - `AGENTS.md`
 - `VISION.md`
 - `docs/briefs/**`

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.15 - 2026-12-02
+
+- Brief 0001: a failed Codex review stops the task (R16); more than 10 files is a
+  warning with a `wide_reason` (R6) and the run log compares planned and actual files
+  (R19); `init` enables a committed pre-push hook and asks first in repos with hooks
+  (R3); `setup` reports whether GitHub protects `main` (R2); `task start` refuses
+  without the hook (R8); pushes are `task/` branches only (R10).
+- Task list: t10 and t12 take the new rules; new task t16-wide-tasks; worker-run
+  budget 28.
+- `.githooks/pre-push` blocks pushes to `main` and `master`; the README says how to
+  enable it. AGENTS.md protects `.githooks/**` and now says "Write plainly."
+
 ## 0.0.14 - 2026-12-02
 
 - After review passes, the runner pushes the task branch (only `task/` branches, never
