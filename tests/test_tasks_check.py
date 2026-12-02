@@ -204,3 +204,13 @@ def test_stop_file_spelled_another_way_is_still_caught() -> None:
     assert errors == [
         "task a, field level: is go but its files match stop-files: AGENTS.md (AGENTS.md)"
     ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/workspace/sousbot/AGENTS.md", "C:\\work\\sousbot\\AGENTS.md", "c:/x/AGENTS.md",
+     "\\\\server\\share\\AGENTS.md", "../other/AGENTS.md", "src/../../AGENTS.md"],
+)
+def test_paths_outside_the_repo_or_absolute_are_refused(path: str) -> None:
+    errors = check_task_list(task_list(task("a", files=["src/x.py", path])), STOP_FILES)
+    assert errors == [f"task a, field files: paths must be relative to the repo root: {path}"]

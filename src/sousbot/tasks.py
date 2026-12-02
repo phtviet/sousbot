@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sousbot.stoplist import stop_file_matches
+from sousbot.stoplist import normalize_path, stop_file_matches
 
 REQUIRED_TEXT_FIELDS = ("id", "goal", "done_when", "test_command")
 LEVELS = ("go", "stop")
@@ -158,6 +158,12 @@ def _check_task(name: str, task: dict, ids: set[str], stop_files: list[str]) -> 
     elif not all(isinstance(f, str) and f.strip() for f in files):
         errors.append(f"task {name}, field files: every entry must be a non-empty path")
         files = [f for f in files if isinstance(f, str)]
+    elif bad := [f for f in files if not _is_repo_relative(f)]:
+        errors.append(
+            f"task {name}, field files: paths must be relative to the repo root: "
+            + ", ".join(bad)
+        )
+        files = []
     elif len(files) > MAX_FILES:
         errors.append(
             f"task {name}, field files: has {len(files)} paths, the limit is {MAX_FILES}"
@@ -179,6 +185,15 @@ def _check_task(name: str, task: dict, ids: set[str], stop_files: list[str]) -> 
                 f"task {name}, field level: is go but its files match stop-files: {listed}"
             )
     return errors
+
+
+def _is_repo_relative(path: str) -> bool:
+    """False for absolute paths (POSIX, Windows drive or UNC) and paths that leave the repo."""
+    clean = path.strip().replace("\\", "/")
+    if clean.startswith("/") or re.match(r"^[A-Za-z]:", clean):
+        return False
+    normalized = normalize_path(clean)
+    return normalized != ".." and not normalized.startswith("../")
 
 
 def _check_cycles(tasks: list) -> list[str]:
