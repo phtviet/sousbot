@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.14 - 2026-12-02
+
+- After review passes, the runner pushes the task branch (only `task/` branches, never
+  `main` or `master`), opens the PR and posts each handoff on it as a comment (R10,
+  R13). Until merging is built (t10), the task then ends as `stopped` with "PR open,
+  ready for your review".
+- The PR description is built from the handoffs: the workers' summaries labelled as
+  claims, the runner's own test result, a Door line, a Blast radius line, and Suggested
+  follow-ups gathered from the handoffs and the planner's "later" findings.
+
 ## 0.0.13 - 2026-12-02
 
 - Add `sousbot task start <tasks-file> <id>` (R8). It refuses, with the reason, for an

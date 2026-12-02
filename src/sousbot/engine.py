@@ -2,7 +2,7 @@
 
 Steps: build, recheck, review, then the planner's triage through
 `sousbot task decide`, fix, recheck and review again. After review passes the
-task moves on to push and PR (t09).
+runner pushes the task branch, opens the PR and posts each handoff on it.
 
 The engine runs until the task needs the planner, stops, fails or reaches a
 step it does not handle, and then returns. Its progress lives in the run's
@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from sousbot import gitops
+from sousbot import github, gitops
 from sousbot.brakes import (
     BRAKE_BUDGET,
     BRAKE_FIX_ROUNDS,
@@ -28,7 +30,9 @@ from sousbot.brakes import (
     stop_file_reason,
 )
 from sousbot.events import parse_events_file
+from sousbot.github import GitHubError
 from sousbot.handoff import build_handoff, render_markdown
+from sousbot.prbody import pr_body, pr_title
 from sousbot.prompts import builder_prompt, fixer_prompt, reviewer_prompt
 from sousbot.recheck import apply_level, check_handoff, recheck
 from sousbot.state import RunStore, iso, now, parse_iso, worker_run_record
@@ -45,6 +49,10 @@ STATUSES = (RUNNING, NEEDS_PLANNER, DONE, STOPPED, FAILED)
 
 DECISIONS = ("fix", "accept", "retry", "stop")
 WORKER_TIMEOUT_S = 3 * 60 * 60
+
+
+HANDOFF_MARKER = "<!-- sousbot-handoff:{run}/{stem} -->"
+HANDOFF_MARKER_RE = re.compile(r"<!-- sousbot-handoff:[^/ ]+/([^ ]+) -->")
 
 
 class DecisionError(Exception):
@@ -74,7 +82,6 @@ class Engine:
     use_sandbox: bool = True
     worker_timeout_s: float | None = WORKER_TIMEOUT_S
     test_timeout_s: float = 30 * 60
-    after_review: Callable[["Engine", dict], None] | None = None
     handlers: dict[str, Callable[[dict], None]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -83,7 +90,11 @@ class Engine:
             "recheck": self.step_recheck,
             "review": self.step_review,
             "fix": self.step_fix,
-            "push": self.step_after_review,
+            "push": self.step_push,
+            "pr": self.step_pr,
+            "pr_open": lambda state: self.stop(
+                f"PR open, ready for your review: {(state.get('pr') or {}).get('url')}"
+            ),
             **self.handlers,
         }
 
@@ -102,11 +113,14 @@ class Engine:
     def update(self, **changes: object) -> dict:
         return self.store.update_task(self.task_id, **changes)
 
-    def stop(self, reason: str, brake: str | None = None, resume_step: str | None = None) -> None:
+    def stop(
+        self, reason: str, brake: str | None = None, resume_step: str | None = None, **changes: object
+    ) -> None:
         if brake:
             self.store.append_log({"type": "brake", "task": self.task_id, "brake": brake,
                                    "reason": reason, "at": iso(now())})
-        self.update(status=STOPPED, reason=reason, brake=brake, resume_step=resume_step, worker=None)
+        self.update(status=STOPPED, reason=reason, brake=brake, resume_step=resume_step, worker=None,
+                    **changes)
 
     def needs_planner(self, kind: str, detail: str, findings: list[dict] | None = None) -> None:
         state = self.state()
@@ -146,7 +160,7 @@ class Engine:
                 continue
             try:
                 handler(state)
-            except (WorkerError, gitops.GitError, OSError) as exc:
+            except (WorkerError, gitops.GitError, GitHubError, OSError) as exc:
                 self.update(status=FAILED, error=f"{step}: {exc}", worker=None)
             except Exception as exc:  # noqa: BLE001 - recorded for the planner, never silent
                 self.update(status=FAILED, error=f"{step}: {type(exc).__name__}: {exc}", worker=None)
@@ -384,11 +398,120 @@ class Engine:
             return
         self.update(step="push", review_passed_at=iso(now()))
 
-    def step_after_review(self, state: dict) -> None:
-        if self.after_review is not None:
-            self.after_review(self, state)
+    def step_push(self, state: dict) -> None:
+        """Push the task branch. Only `task/` branches are ever pushed."""
+        branch = state.get("branch") or self.tasks.branch(self.task_id)
+        if not branch.startswith("task/") or branch.split("/")[-1] in ("main", "master"):
+            self.update(status=FAILED, error=f"refusing to push branch {branch!r}")
             return
-        self.stop("review passed; pushing and opening the PR are not built yet", brake=None)
+        current = gitops.git(self.worktree, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        if current != branch:
+            self.update(status=FAILED, error=f"worktree is on {current!r}, not {branch!r}")
+            return
+        lease = self._abandoned_remote_lease(branch, state)
+        if lease is None:
+            return  # _abandoned_remote_lease recorded why
+        last = ""
+        for attempt in range(3):
+            result = gitops.git(
+                self.worktree, "push", "-u", *lease, "origin",
+                f"refs/heads/{branch}:refs/heads/{branch}", check=False,
+            )
+            if result.returncode == 0:
+                self.update(step="pr", pushed_sha=gitops.head_sha(self.worktree))
+                return
+            last = (result.stderr or result.stdout).strip()
+            if "rejected" in last:
+                break
+            time.sleep(2 * (attempt + 1))
+        self.update(status=FAILED, error=f"git push failed: {last}")
+
+    def _abandoned_remote_lease(self, branch: str, state: dict) -> list[str] | None:
+        """Extra push arguments, or None when the push must not happen.
+
+        A remote task branch with commits this attempt did not build is replaced
+        only when it is exactly the attempt the owner abandoned with `--fresh`
+        (its commit was recorded then), and never while an open PR uses it.
+        Any other divergence, such as work pushed from another machine, stops here.
+        """
+        remote = gitops.git(self.worktree, "ls-remote", "origin", f"refs/heads/{branch}").stdout.split()
+        if not remote:
+            return []
+        remote_sha = remote[0]
+        known = gitops.git(self.worktree, "cat-file", "-e", f"{remote_sha}^{{commit}}", check=False)
+        if known.returncode == 0 and gitops.git(
+            self.worktree, "merge-base", "--is-ancestor", remote_sha, "HEAD", check=False
+        ).returncode == 0:
+            return []  # our own earlier push; a normal push moves it forward
+        if remote_sha != state.get("abandoned_remote_sha"):
+            self.update(
+                status=FAILED,
+                error=(
+                    f"remote {branch} has commits this attempt did not make ({remote_sha[:12]}); "
+                    "not replacing them. If that attempt is abandoned, run sousbot task start "
+                    "--fresh to replace it"
+                ),
+            )
+            return None
+        pr_state, pr = github.task_pr_state(github.repo_slug(self.repo_root), branch)
+        if pr_state == "open":
+            self.update(
+                status=FAILED,
+                error=f"remote {branch} has other commits and an open PR ({pr.url}); not replacing it",
+            )
+            return None
+        self.update(replaced_remote_sha=remote_sha)
+        return [f"--force-with-lease=refs/heads/{branch}:{remote_sha}"]
+
+    def step_pr(self, state: dict) -> None:
+        """Open the PR and post every handoff as a comment (R13)."""
+        slug = github.repo_slug(self.repo_root)
+        branch = state.get("branch") or self.tasks.branch(self.task_id)
+        handoffs = [self.load_handoff(stem) for stem in state.get("handoffs", [])]
+        pr = state.get("pr")
+        if not pr:
+            created = github.create_pr(
+                slug,
+                head=branch,
+                base="main",
+                title=pr_title(self.task),
+                body=pr_body(self.task, self.tasks, handoffs, state),
+            )
+            pr = {"number": created.number, "url": created.url}
+            self.update(pr=pr)
+        else:
+            current = github.get_pr(slug, int(pr["number"]))
+            if current.state != "open":
+                # Closed by the owner since the last try: post nothing more to it.
+                self.stop(
+                    f"PR {pr['url']} is {'merged' if current.merged else 'closed'}; "
+                    "the remaining handoffs were not posted",
+                    step="pr_closed",
+                )
+                return
+        posted = list(state.get("posted_handoffs", []))
+        unposted = [stem for stem in state.get("handoffs", []) if stem not in posted]
+        on_pr: set[str] = set()
+        if unposted and state.get("pr"):
+            # Resuming: a comment may have been posted with its answer lost, so look
+            # at the PR before resending. (A PR opened just now has no comments.)
+            on_pr = {
+                match.group(1)
+                for body in github.comment_bodies(slug, pr["number"])
+                for match in [HANDOFF_MARKER_RE.search(body)]
+                if match
+            }
+        for stem in unposted:
+            if stem not in on_pr:
+                text = (self.store.handoffs_dir / f"{stem}.md").read_text(encoding="utf-8")
+                github.comment(slug, pr["number"], f"{text}\n{HANDOFF_MARKER.format(run=self.store.run_id, stem=stem)}\n")
+            posted.append(stem)
+            self.update(posted_handoffs=posted)
+        # One update: a crash can never leave the task running at the end step.
+        self.stop(f"PR open, ready for your review: {pr['url']}", step="pr_open")
+
+    def load_handoff(self, stem: str) -> dict:
+        return json.loads((self.store.handoffs_dir / f"{stem}.json").read_text(encoding="utf-8"))
 
 
 # decisions from the planner (`sousbot task decide <id> <file>`)

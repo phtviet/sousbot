@@ -48,11 +48,14 @@ def make_engine(repo: Path, budget: int = 20, level: str = "go") -> Engine:
     store = RunStore.for_brief(repo, "0001")
     store.replace_task("t1", {"status": "running", "step": "build", "fix_round": 0,
                               "level": level, "base_sha": gitops.head_sha(worktree)})
-    return Engine(
+    engine = Engine(
         repo_root=repo, tasks=tasks, task=task, store=store,
         config=SousbotConfig(present=True, stop_files=["hooks/**"]),
         worktree=worktree, worker=CodexWorker(poll_seconds=0.02), use_sandbox=False,
     )
+    # These tests end where the review passes; test_pr_step.py covers push and PR.
+    engine.handlers["push"] = lambda state: engine.stop("review passed")
+    return engine
 
 
 def worker_records(engine: Engine) -> list[dict]:

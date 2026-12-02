@@ -1,0 +1,284 @@
+import json
+from pathlib import Path
+
+from conftest import git
+from sousbot.engine import apply_decision
+from sousbot.prbody import pr_title
+from sousbot.state import RunStore
+from sousbot.tasks import Task
+from sousbot.taskcmd import run_task, start_task
+
+TASKS = Path("docs/briefs/0001-tasks.json")
+PASS = {"write": {"result.txt": "pass\n"}, "commands": [["python check.py", 0]],
+        "output": {"follow_ups": ["Add logging."], "blast_radius": "result.txt only."}}
+FINDING = {"priority": "P3", "title": "Name", "body": "Rename it.", "file": "result.txt", "line": 1}
+
+
+def run(project: Path, task_id: str = "a") -> dict:
+    outcome = start_task(project, project / TASKS, task_id, spawn=lambda ctx: 1)
+    assert outcome.code == 0, outcome.message
+    run_task(project, project / TASKS, task_id)
+    return RunStore.for_brief(project, "0001").task_state(task_id)
+
+
+def origin(project: Path) -> Path:
+    return Path(git(project, "remote", "get-url", "origin"))
+
+
+def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    main_before = git(origin(project), "rev-parse", "main")
+    state = run(project)
+
+    assert state["status"] == "stopped" and state["step"] == "pr_open"
+    assert state["reason"] == "PR open, ready for your review: https://github.com/acme/app/pull/1"
+    assert state["pr"] == {"number": 1, "url": "https://github.com/acme/app/pull/1"}
+
+    pushed = git(origin(project), "rev-parse", "task/0001-a")
+    assert pushed == state["pushed_sha"]
+    assert git(origin(project), "rev-parse", "main") == main_before
+
+    (pr,) = fake_gh.state()["pulls"]
+    assert pr["head"]["ref"] == "task/0001-a" and pr["base"]["ref"] == "main"
+    assert pr["title"] == "a: Make the check pass"
+    body = pr["body"]
+    assert "\nDoor: two-way\n" in body
+    assert "\nBlast radius: result.txt only.\n" in body
+    assert "## Suggested follow-ups\n\n- Add logging.\n" in body
+    assert "Verified by runner: yes." in body
+
+    comments = fake_gh.state()["comments"]["1"]
+    assert [c["body"].splitlines()[0] for c in comments] == [
+        "### Handoff: builder for a (attempt 1)",
+        "### Handoff: reviewer for a (attempt 1)",
+    ]
+    assert state["posted_handoffs"] == state["handoffs"]
+
+
+def test_accepted_findings_become_follow_ups(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"findings": [FINDING],
+                                                                 "door": "one-way"}}]})
+    state = run(project)
+    assert state["status"] == "needs_planner"
+    store = RunStore.for_brief(project, "0001")
+    apply_decision(store, "a", {"decision": "accept", "later": ["Rename result.txt (P3)."]})
+    run_task(project, project / TASKS, "a")
+    body = fake_gh.state()["pulls"][0]["body"]
+    assert "- Later finding: Rename result.txt (P3)." in body
+    assert "the planner accepted the work" in body
+
+
+def test_one_way_door_wins(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [dict(PASS, output=dict(PASS["output"], door="one-way"))], "reviewer": [{}]})
+    run(project)
+    assert "\nDoor: one-way\n" in fake_gh.state()["pulls"][0]["body"]
+
+
+def test_never_pushes_a_non_task_branch(project: Path, fake_codex, fake_gh) -> None:
+    from sousbot.taskcmd import load_context, make_engine
+
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    ctx = load_context(project, project / TASKS, "a")
+    original = ctx.store.update_task
+
+    def tamper(task_id: str, **changes):
+        if changes.get("step") == "push":
+            changes["branch"] = "main"
+        return original(task_id, **changes)
+
+    ctx.store.update_task = tamper
+    state = make_engine(ctx).run()
+    assert state["status"] == "failed" and "refusing to push branch 'main'" in state["error"]
+    assert fake_gh.state()["pulls"] == []
+
+
+def test_comment_failure_is_resumed_without_duplicates(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    data = fake_gh.state()
+    data["fail"] = [{"method": "POST", "path": "comments", "times": 1, "message": "HTTP 502"}]
+    fake_gh.set(data)
+    state = run(project)
+    assert state["status"] == "failed" and "HTTP 502" in state["error"]
+    store = RunStore.for_brief(project, "0001")
+    outcome = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    assert outcome.code == 0 and "continuing at step pr" in outcome.message
+    run_task(project, project / TASKS, "a")
+    state = store.task_state("a")
+    assert state["step"] == "pr_open"
+    assert len(fake_gh.state()["pulls"]) == 1
+    assert len(fake_gh.state()["comments"]["1"]) == 2
+
+
+def test_rerun_after_the_pr_is_open_is_refused(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    run(project)
+    again = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    assert again.code == 1
+    fresh = start_task(project, project / TASKS, "a", fresh=True, spawn=lambda ctx: 1)
+    assert fresh.code == 1 and "abandon the open PR" in fresh.message
+    assert fake_gh.state()["pulls"][0]["state"] == "open"
+
+
+def test_pr_title() -> None:
+    task = Task(id="t9", goal="Push the branch. Then open the PR.", done_when="x", files=["a"],
+                depends_on=[], level="go", test_command="x")
+    assert pr_title(task) == "t9: Push the branch"
+    long = Task(id="t9", goal="word " * 40, done_when="x", files=["a"], depends_on=[],
+                level="go", test_command="x")
+    assert len(pr_title(long)) <= 72 and pr_title(long).endswith("...")
+
+
+def test_handoff_json_is_kept(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    state = run(project)
+    store = RunStore.for_brief(project, "0001")
+    first = json.loads((store.handoffs_dir / f"{state['handoffs'][0]}.json").read_text())
+    assert first["schema_version"] == 1 and first["verified_by_runner"] == "yes"
+
+
+def run_with_lost_pr_answer(project: Path, fake_codex, fake_gh) -> dict:
+    """The PR POST fails, and so does the check for a PR that GitHub might have made."""
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    data = fake_gh.state()
+    data["fail"] = [{"method": "POST", "path": "pulls", "times": 1, "message": "connection reset"},
+                    {"method": "GET", "path": "pulls", "times": 3, "message": "HTTP 502"}]
+    fake_gh.set(data)
+    run_task(project, project / TASKS, "a")
+    return RunStore.for_brief(project, "0001").task_state("a")
+
+
+def test_pr_created_but_not_recorded_is_adopted(project: Path, fake_codex, fake_gh) -> None:
+    state = run_with_lost_pr_answer(project, fake_codex, fake_gh)
+    assert state["status"] == "failed" and state["step"] == "pr" and not state.get("pr")
+    fake_gh.add_pr("task/0001-a", sha=state["pushed_sha"])  # what GitHub really did
+
+    outcome = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    assert outcome.code == 0, outcome.message
+    run_task(project, project / TASKS, "a")
+    final = RunStore.for_brief(project, "0001").task_state("a")
+    assert final["step"] == "pr_open"
+    assert len(fake_gh.state()["pulls"]) == 1
+    assert len(fake_gh.state()["comments"]["1"]) == 2
+
+
+def test_open_pr_with_another_head_is_still_refused(project: Path, fake_codex, fake_gh) -> None:
+    run_with_lost_pr_answer(project, fake_codex, fake_gh)
+    fake_gh.add_pr("task/0001-a", sha="0" * 40)
+    outcome = start_task(project, project / TASKS, "a", spawn=lambda ctx: 1)
+    assert outcome.code == 1 and "from another run" in outcome.message
+
+
+def test_comment_posted_but_answer_lost_is_not_posted_again(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    from sousbot import github
+
+    real_comment = github.comment
+    calls = []
+
+    def lost_answer(slug, number, body):
+        calls.append(body)
+        real_comment(slug, number, body)  # GitHub stores it...
+        if len(calls) == 1:
+            raise github.GitHubError("connection reset")  # ...but the answer is lost
+
+    github.comment = lost_answer
+    try:
+        run_task(project, project / TASKS, "a")
+    finally:
+        github.comment = real_comment
+    store = RunStore.for_brief(project, "0001")
+    assert store.task_state("a")["status"] == "failed"
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    run_task(project, project / TASKS, "a")
+    bodies = [c["body"] for c in fake_gh.state()["comments"]["1"]]
+    assert len(bodies) == 2
+    assert "<!-- sousbot-handoff:brief-0001/a-01-builder -->" in bodies[0]
+    assert "<!-- sousbot-handoff:brief-0001/a-02-reviewer -->" in bodies[1]
+
+
+def test_task_left_running_at_the_pr_end_step_still_ends_stopped(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    state = run(project)
+    store = RunStore.for_brief(project, "0001")
+    store.update_task("a", status="running", reason=None)  # as an older crash could leave it
+    run_task(project, project / TASKS, "a")
+    final = store.task_state("a")
+    assert final["status"] == "stopped" and final["step"] == "pr_open"
+    assert final["reason"] == state["reason"]
+
+
+def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    data = fake_gh.state()
+    data["fail"] = [{"method": "POST", "path": "comments", "times": 1, "message": "HTTP 502"}]
+    fake_gh.set(data)
+    run_task(project, project / TASKS, "a")
+    store = RunStore.for_brief(project, "0001")
+    assert store.task_state("a")["status"] == "failed"
+    data = fake_gh.state()
+    data["pulls"][0]["state"] = "closed"  # the owner closed it
+    fake_gh.set(data)
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    run_task(project, project / TASKS, "a")
+    state = store.task_state("a")
+    assert state["status"] == "stopped" and state["step"] == "pr_closed"
+    assert "is closed" in state["reason"]
+    assert fake_gh.state()["comments"].get("1", []) == []
+
+
+def test_reviewer_one_way_door_counts(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"door": "one-way"}}]})
+    run(project)
+    assert "\nDoor: one-way\n" in fake_gh.state()["pulls"][0]["body"]
+
+
+def test_fresh_start_replaces_an_abandoned_remote_branch(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS, PASS], "reviewer_default": {}})
+    first = run(project)
+    old_sha = first["pushed_sha"]
+    data = fake_gh.state()
+    data["pulls"][0]["state"] = "closed"  # the owner closed the first PR
+    fake_gh.set(data)
+    outcome = start_task(project, project / TASKS, "a", fresh=True, spawn=lambda ctx: 1)
+    assert outcome.code == 0, outcome.message
+    run_task(project, project / TASKS, "a")
+    state = RunStore.for_brief(project, "0001").task_state("a")
+    assert state["step"] == "pr_open", state.get("error")
+    assert state["replaced_remote_sha"] == old_sha
+    assert git(origin(project), "rev-parse", "task/0001-a") == state["pushed_sha"] != old_sha
+
+
+def test_remote_branch_with_an_open_pr_is_never_replaced(project: Path, fake_codex, fake_gh) -> None:
+    fake_codex.set({"builder": [PASS, PASS], "reviewer_default": {}})
+    first = run(project)
+    data = fake_gh.state()
+    data["pulls"][0]["state"] = "closed"
+    fake_gh.set(data)
+    assert start_task(project, project / TASKS, "a", fresh=True, spawn=lambda ctx: 1).code == 0
+    fake_gh.add_pr("task/0001-a")  # someone opened a PR on the old branch meanwhile
+    run_task(project, project / TASKS, "a")
+    state = RunStore.for_brief(project, "0001").task_state("a")
+    assert state["status"] == "failed" and "not replacing it" in state["error"]
+    assert git(origin(project), "rev-parse", "task/0001-a") == first["pushed_sha"]
+
+
+def test_divergent_remote_work_is_never_replaced_without_fresh(project: Path, fake_codex, fake_gh, tmp_path: Path) -> None:
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    other = tmp_path / "other-machine"
+    git(tmp_path, "clone", "-q", str(origin(project)), str(other))
+    git(other, "config", "user.email", "o@example.com")
+    git(other, "config", "user.name", "Other")
+    git(other, "checkout", "-q", "-b", "task/0001-a")
+    (other / "theirs.txt").write_text("work from another machine\n")
+    git(other, "add", "-A")
+    git(other, "commit", "-q", "-m", "their work")
+    git(other, "push", "-q", "origin", "task/0001-a")
+    theirs = git(other, "rev-parse", "HEAD")
+
+    state = run(project)  # an ordinary first start, no --fresh
+    assert state["status"] == "failed" and "not replacing them" in state["error"]
+    assert git(origin(project), "rev-parse", "task/0001-a") == theirs

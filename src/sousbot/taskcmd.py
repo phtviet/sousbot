@@ -44,6 +44,8 @@ WAIT_DEFAULT_S = 540
 WAIT_POLL_S = 1.0
 SYNC_TIMEOUT_S = 20 * 60
 MAX_LINES = 20
+# Steps that talk to the network; a failure there can be retried with task start.
+RETRYABLE_STEPS = ("setup", "push", "pr")
 
 
 @dataclass
@@ -164,6 +166,16 @@ def _start_claimed(
     local = ctx.store.task_state(task_id)
     if pr_state == "open":
         ours = local is not None and (local.get("pr") or {}).get("number") == pr.number
+        if (
+            not ours
+            and local is not None
+            and local.get("step") == "pr"
+            and pr.head_sha
+            and pr.head_sha == local.get("pushed_sha")
+        ):
+            # This run opened it, but the answer was lost before it was recorded.
+            ctx.store.update_task(task_id, pr={"number": pr.number, "url": pr.url})
+            ours = True
         if not ours:
             return Outcome(
                 1, f"refused: an open PR for this task already exists from another run: {pr.url}"
@@ -190,6 +202,14 @@ def _start_claimed(
             stop_process_tree(int(local["worker_pid"]))  # a dead runner's worker
         _remove_local_work(ctx)
         local = None
+        # The owner abandons this attempt: remember its remote commit, the only one
+        # the next push may replace.
+        remote = gitops.git(
+            ctx.repo_root, "ls-remote", "origin", f"refs/heads/{ctx.branch}", check=False
+        ).stdout.split()
+        abandoned_remote_sha = remote[0] if remote else None
+    else:
+        abandoned_remote_sha = None
 
     if local is not None:
         status = local.get("status")
@@ -204,6 +224,13 @@ def _start_claimed(
             return Outcome(0, f"{task_id}: the runner had ended; continuing at step {local.get('step')} (pid {pid})")
         if status == NEEDS_PLANNER:
             return Outcome(1, f"refused: {task_id} is waiting for the planner: use sousbot task decide")
+        if status == FAILED and local.get("step") in RETRYABLE_STEPS:
+            # GitHub or the network failed; the work itself is done, so carry on.
+            ctx.store.update_task(task_id, status=RUNNING, error=None, runner=None)
+            pid = spawn(ctx)
+            return Outcome(
+                0, f"{task_id}: continuing at step {local.get('step')} after: {local.get('error')} (pid {pid})"
+            )
         if status == STOPPED and local.get("brake") in RESUMABLE_BRAKES:
             state = resume_after_brake(ctx.store, task_id)
             pid = spawn(ctx)
@@ -224,6 +251,7 @@ def _start_claimed(
         "worktree": str(ctx.worktree.relative_to(repo_root).as_posix()),
         "tasks_file": str(ctx.tasks_path),
         "started_at": iso(now()),
+        "abandoned_remote_sha": abandoned_remote_sha,
     })
     pid = spawn(ctx)
     return Outcome(0, f"{task_id}: started on {ctx.branch} in {ctx.worktree} (pid {pid})")
