@@ -94,7 +94,7 @@ def test_findings_require_fix_and_share_round_limit(merge_engine, fake_gh, prior
     state = merge_engine.run()
     assert state["status"] == "needs_planner"
     assert state["needs"]["findings"][0]["priority"] == priority
-    with pytest.raises(DecisionError, match="unresolved P0 or P1"):
+    with pytest.raises(DecisionError, match="give a reason"):
         apply_decision(merge_engine.store, "a", {"decision": "accept"})
     state = apply_decision(merge_engine.store, "a", {"decision": "fix"})
     assert state["fix_round"] == 3 and state["step"] == "fix"
@@ -297,14 +297,105 @@ def test_review_failure_stops_even_when_ci_is_pending(merge_engine, fake_gh):
     assert not fake_gh.state()["pulls"][0].get("merged")
 
 
-def test_findings_on_later_page_block_merge(merge_engine, fake_gh):
+def test_marker_on_later_page_is_read(merge_engine, fake_gh):
     data = fake_gh.state()
-    data["comments"]["1"] = [{"body": "owner comment"}] * 100 + [marker(unresolved=True)]
+    data["comments"]["1"] = [{"body": "owner comment"}] * 100 + [marker(status="failed", reason="quota used up")]
     fake_gh.set(data)
     state = merge_engine.run()
-    assert state["status"] == "needs_planner"
-    assert state["needs"]["findings"][0]["priority"] == "P1"
+    assert state["status"] == "stopped" and state["reason"] == "quota used up"
     assert not fake_gh.state()["pulls"][0].get("merged")
+
+
+def codex_findings(fake_gh, ids, resolved=(), replies=()):
+    """Codex's review of `head`: the marker flag set, and one P1 thread per comment id."""
+    data = fake_gh.state()
+    data["comments"]["1"] = [marker(unresolved=True)]
+    data["review_comments"] = [{"id": i, "commit_id": "head", "user": {"login": BOT},
+                                "body": f"[P1] Issue {i}", "path": "x.py", "line": 2} for i in ids]
+    data["threads"] = [{"id": f"T{i}", "isResolved": i in resolved, "comments": {"nodes": [
+        {"databaseId": i, "body": f"[P1] Issue {i}"},
+        *({"databaseId": 900 + i, "body": body} for body in replies)]}} for i in ids]
+    fake_gh.set(data)
+
+
+def test_accepted_finding_is_answered_resolved_and_does_not_block(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    monkeypatch.setattr(merge, "remove_worktree", lambda engine: None)
+    codex_findings(fake_gh, [42])
+    state = merge_engine.run()
+    assert state["status"] == "needs_planner"
+    assert [f["comment_id"] for f in state["needs"]["findings"]] == [42]
+
+    state = apply_decision(merge_engine.store, "a", {"decision": "accept", "reason": "Out of scope; see #20."})
+    assert state["status"] == "running" and state["step"] == "pr_open"
+    assert [(i["comment_id"], i["decision"]) for i in state["codex_accepted"]] == [(42, "accept")]
+
+    assert merge_engine.run()["status"] == "done"
+    data = fake_gh.state()
+    assert data["pulls"][0]["merged"]
+    assert data["resolved"] == ["T42"]
+    [reply] = data["replies"]
+    assert reply["to"] == 42
+    assert reply["body"].startswith("Accepted by the sousbot planner: Out of scope; see #20.")
+    assert merge.DECISION_TAG.format(id=42) in reply["body"]
+
+
+def test_unaccepted_unresolved_finding_still_blocks(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("open findings must not wait"))
+    codex_findings(fake_gh, [42, 43])
+    merge_engine.update(codex_accepted=[{"comment_id": 42, "decision": "accept", "reason": "fine"}])
+    state = merge_engine.run()
+    assert state["status"] == "needs_planner"
+    assert [f["comment_id"] for f in state["needs"]["findings"]] == [43]
+    data = fake_gh.state()
+    assert not data["pulls"][0].get("merged")
+    assert data["resolved"] == ["T42"]  # only the accepted one
+    assert [r["to"] for r in data["replies"]] == [42]
+
+
+def test_thread_resolved_on_github_does_not_block(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    monkeypatch.setattr(merge, "remove_worktree", lambda engine: None)
+    codex_findings(fake_gh, [42], resolved={42})
+    assert merge_engine.run()["status"] == "done"
+    data = fake_gh.state()
+    assert data["pulls"][0]["merged"]
+    assert not data.get("replies") and not data.get("resolved")
+
+
+def test_resumed_merge_does_not_repeat_the_reply(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    monkeypatch.setattr(merge, "remove_worktree", lambda engine: None)
+    tag = merge.DECISION_TAG.format(id=42)
+    codex_findings(fake_gh, [42], replies=[f"Accepted by the sousbot planner: fine\n\n{tag}\n"])
+    merge_engine.update(codex_accepted=[{"comment_id": 42, "decision": "accept", "reason": "fine"}])
+    assert merge_engine.run()["status"] == "done"
+    data = fake_gh.state()
+    assert not data.get("replies")
+    assert data["resolved"] == ["T42"]
+
+
+def test_fix_decision_defers_the_codex_findings_it_leaves_out(merge_engine, fake_gh):
+    codex_findings(fake_gh, [42, 43])
+    assert merge_engine.run()["status"] == "needs_planner"
+    with pytest.raises(DecisionError, match="give a reason"):
+        apply_decision(merge_engine.store, "a", {"decision": "fix", "findings": [1]})
+    with pytest.raises(DecisionError, match="indexes"):
+        apply_decision(merge_engine.store, "a", {"decision": "fix", "findings": [-1], "reason": "r"})
+    state = apply_decision(merge_engine.store, "a", {"decision": "fix", "findings": [1],
+                                                     "reason": "A P2 at most; later."})
+    assert state["step"] == "fix"
+    assert [f["comment_id"] for f in state["pending_fix"]["findings"]] == [43]
+    assert [(i["comment_id"], i["decision"], i["reason"]) for i in state["codex_accepted"]] == [
+        (42, "defer", "A P2 at most; later.")]
+
+
+def test_codex_finding_without_a_comment_cannot_be_accepted(merge_engine):
+    merge_engine.update(status="needs_planner", needs={"kind": "triage", "step": "pr_open", "findings": [
+        {"priority": "P1", "title": "No thread", "body": "", "file": "", "line": 0}]})
+    with pytest.raises(DecisionError, match="no Codex review comment"):
+        apply_decision(merge_engine.store, "a", {"decision": "accept", "reason": "r"})
 
 
 def test_checks_alone_can_supply_ci(merge_engine, fake_gh, monkeypatch):

@@ -19,9 +19,45 @@ def test_marker_requires_current_completed_review(sha, status, expected):
     assert result.status == expected
 
 
-def test_failed_reason_and_unresolved_findings():
+def finding(comment_id=42, sha="head", priority="P1"):
+    return {"id": comment_id, "commit_id": sha, "body": f"[{priority}] Fix this", "user": {"login": BOT},
+            "path": "x.py", "line": 2}
+
+
+def test_failed_reason():
     assert review_state([marker(status="failed", reason="quota used up")], [], [], "head", 999).reason == "quota used up"
-    assert review_state([marker(unresolved=True)], [], [], "head", 1).status == "findings"
+
+
+def test_marker_flag_alone_never_blocks():
+    # Codex keeps has_unresolved_findings true after the threads are resolved (PR #17).
+    assert review_state([marker(unresolved=True)], [], [finding()], "head", 1,
+                        closed_ids={42}).status == "clean"
+
+
+@pytest.mark.parametrize("age,expected", [(1, "waiting"), (1799, "waiting"), (1800, "timeout")])
+def test_flagged_findings_not_yet_visible_are_never_clean(age, expected):
+    # The marker can arrive before Codex's inline comments; that must not merge.
+    result = review_state([marker(unresolved=True)], [], [], "head", age)
+    assert result.status == expected
+
+
+def test_flagged_findings_on_an_older_commit_do_not_count_as_visible():
+    result = review_state([marker(unresolved=True)], [], [finding(sha="old")], "head", 1)
+    assert result.status == "waiting"
+
+
+@pytest.mark.parametrize("unresolved", [True, False])
+def test_open_finding_blocks_whatever_the_marker_flag(unresolved):
+    result = review_state([marker(unresolved=unresolved)], [], [finding(7), finding(42)], "head", 1,
+                          closed_ids={42})
+    assert result.status == "findings"
+    assert [f["comment_id"] for f in result.findings] == [7]
+
+
+def test_closed_findings_do_not_block_without_a_marker():
+    thumbs = [{"content": "+1", "user": {"login": BOT}}]
+    assert review_state([], thumbs, [finding()], "head", 601, closed_ids={42}).status == "clean"
+    assert review_state([], thumbs, [finding()], "head", 601).status == "findings"
 
 
 @pytest.mark.parametrize("age,reactions,expected", [
@@ -93,3 +129,11 @@ def test_old_reaction_is_not_a_review_of_latest_push():
 
 def test_old_failed_review_cannot_fail_current_completed_review():
     assert review_state([marker(status="failed", sha="old"), marker()], [], [], "head", 601).status == "clean"
+
+
+def test_settled_legacy_findings_complete_the_review():
+    # No marker and no thumbs up: Codex delivered its findings and all are settled.
+    result = review_state([], [], [finding()], "head", 1, eyes_seen=True, closed_ids={42})
+    assert result.status == "clean"
+    # An unsettled one still blocks.
+    assert review_state([], [], [finding()], "head", 1, eyes_seen=True).status == "findings"

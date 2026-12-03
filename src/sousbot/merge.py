@@ -10,6 +10,40 @@ from sousbot.state import now, parse_iso
 
 POLL_SECONDS = 15
 CI_TIMEOUT_SECONDS = 30 * 60
+DECISION_TAG = "<!-- sousbot-codex-decision:{id} -->"
+DECISION_WORDS = {"accept": "Accepted", "defer": "Deferred"}
+
+
+def settle_codex_findings(slug: str, number: int, settled: list[dict],
+                          threads: list[github.ReviewThread]) -> set[int]:
+    """Reply on each accepted or deferred finding's thread and resolve it.
+
+    `settled` is the task's `codex_accepted` list from the planner's decisions.
+    A reply already on the thread (found by its hidden tag) is not posted again,
+    so a resumed run does not repeat it. Returns the ids of review comments
+    that no longer count as open: those in resolved threads, and those accepted
+    or deferred.
+    """
+    by_comment = {cid: thread for thread in threads for cid in thread.comment_ids}
+    closed = {int(item["comment_id"]) for item in settled}
+    for item in settled:
+        thread = by_comment.get(int(item["comment_id"]))
+        if thread is None:
+            continue  # the comment is gone; it stays settled
+        tag = DECISION_TAG.format(id=item["comment_id"])
+        if not any(tag in body for body in thread.bodies):
+            word = DECISION_WORDS.get(item.get("decision"), "Settled")
+            github.reply_to_review_comment(
+                slug, number, thread.comment_ids[0],
+                f"{word} by the sousbot planner: {item.get('reason', '')}\n\n{tag}\n")
+            thread.bodies.append(tag)
+        if not thread.resolved:
+            github.resolve_review_thread(thread.id)
+            thread.resolved = True
+    for thread in threads:
+        if thread.resolved:
+            closed.update(thread.comment_ids)
+    return closed
 
 
 def remove_worktree(engine) -> list[str]:
@@ -59,10 +93,13 @@ def step_merge(engine, state: dict) -> None:
     comments = github.api_list(f"repos/{slug}/issues/{number}/comments")
     reactions = github.api_list(f"repos/{slug}/issues/{number}/reactions")
     inline = github.api_list(f"repos/{slug}/pulls/{number}/comments")
+    closed = settle_codex_findings(slug, number, state.get("codex_accepted") or [],
+                                   github.review_threads(slug, number))
     review = review_state(comments, reactions, inline, pr.head_sha,
                           age,
                           pushed_at=state["pushed_at"],
-                          eyes_seen=state.get("codex_started_sha") == pr.head_sha)
+                          eyes_seen=state.get("codex_started_sha") == pr.head_sha,
+                          closed_ids=closed)
     if review.started:
         engine.update(codex_started_sha=pr.head_sha)
     if review.status in ("failed", "timeout"):
@@ -76,7 +113,8 @@ def step_merge(engine, state: dict) -> None:
         engine.stop("CI still pending 30 minutes after the latest push; ready for your review")
         return
     if review.status == "findings":
-        engine.needs_planner("triage", "Codex has unresolved P0 or P1 findings", review.findings)
+        engine.needs_planner("triage", "Codex has open P0 or P1 findings (unresolved, not accepted)",
+                             review.findings)
         return
     if review.status not in ("clean", "absent") or ci == "pending":
         sleep(POLL_SECONDS)

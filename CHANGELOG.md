@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.0.18 - 2026-12-03
+
+- The runner's own test run (the recheck) now runs inside Codex's sandbox on Windows.
+  The sandbox probe uses the worktree's own `.venv` Python instead of the runner's,
+  which the sandbox user cannot read. The test program is passed to `codex sandbox`
+  by its full path, found on the test's own `PATH`, so `uv` is the worktree's copy in
+  `.tools`. When the recheck runs unsandboxed, its summary and `last_recheck` say
+  why (`sandbox_note`).
+- Codex findings the planner accepts or defers no longer block a merge. At the
+  `pr_open` triage, `accept` covers every Codex finding, and in `fix` every Codex
+  finding not chosen is deferred. Both need a `reason`. The task records each such
+  finding's comment id in `codex_accepted`. The merge step replies on the finding's
+  thread with the decision and reason, then resolves the thread through GraphQL. A
+  finding counts as open only while its thread is unresolved and it is not
+  accepted or deferred. Codex's `has_unresolved_findings` flag alone no longer
+  blocks, because it stays true after the threads are resolved. A failed or
+  timed-out review still stops the task.
+- `worktree._clear_in_sandbox` runs with the worktree as its working folder on the
+  host, not only through `codex sandbox -C`.
+
+- A Codex marker that reports findings while none of its comments on the head commit
+  is visible yet is never read as clean: the runner waits, and stops for the owner
+  after 30 minutes.
+
+- Off Windows, a worktree without a `.venv` keeps its sandboxed recheck: the probe falls
+  back to the runner's own Python, which the sandbox can run there.
+- A review without a marker or thumbs up whose findings on the head commit are all
+  settled (resolved or accepted) counts as done, instead of waiting until it times out.
+
 ## 0.0.17 - 2026-12-03
 
 - On Windows, Codex workers can run the tests inside Codex's sandbox. The sandbox user

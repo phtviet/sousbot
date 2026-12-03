@@ -5,6 +5,11 @@ appended to FAKE_GH_LOG. A "fail" list in the state makes matching calls fail
 a number of times, for retry tests:
 
     {"fail": [{"method": "GET", "path": "pulls", "times": 2, "message": "HTTP 502"}]}
+
+`gh api graphql` answers the review-threads query from "threads" in the state
+(GraphQL nodes: id, isResolved, comments.nodes with databaseId and body) and
+marks a thread resolved for the resolveReviewThread mutation. A reply posted to
+`pulls/<n>/comments/<id>/replies` is added to the thread that `<id>` starts.
 """
 
 import json
@@ -66,6 +71,9 @@ def main() -> int:
             save(state)
             return fail(rule.get("message", "HTTP 502: Bad Gateway"))
 
+    if path == "graphql":
+        return graphql(state, payload or {})
+
     parts = path.strip("/").split("/")
     if len(parts) < 4 or parts[0] != "repos":
         return fail("Not Found (HTTP 404)")
@@ -91,6 +99,18 @@ def main() -> int:
         return 0
     if len(rest) == 3 and rest[0] == "pulls" and rest[2] == "comments":
         print(json.dumps(page(state.get("review_comments", []))))
+        return 0
+    if len(rest) == 5 and rest[0] == "pulls" and rest[2] == "comments" and rest[4] == "replies":
+        root = int(rest[3])
+        thread = next((t for t in state.get("threads", [])
+                       if t["comments"]["nodes"] and t["comments"]["nodes"][0]["databaseId"] == root), None)
+        if method != "POST" or thread is None:
+            return fail("Not Found (HTTP 404)")
+        reply = {"databaseId": 5000 + len(state.get("replies", [])), "body": payload["body"]}
+        thread["comments"]["nodes"].append(reply)
+        state.setdefault("replies", []).append({"to": root, "body": payload["body"]})
+        save(state)
+        print(json.dumps({"id": reply["databaseId"], "body": reply["body"]}))
         return 0
     if len(rest) == 3 and rest[0] == "pulls" and rest[2] == "merge" and method == "PUT":
         pr = next(p for p in pulls if str(p["number"]) == rest[1])
@@ -152,6 +172,26 @@ def main() -> int:
         print(json.dumps(page(comments)))
         return 0
     return fail("Not Found (HTTP 404)")
+
+
+def graphql(state: dict, payload: dict) -> int:
+    query, variables = payload.get("query", ""), payload.get("variables", {})
+    threads = state.setdefault("threads", [])
+    if "resolveReviewThread" in query:
+        thread = next((t for t in threads if t["id"] == variables.get("thread")), None)
+        if thread is None:
+            print(json.dumps({"data": None, "errors": [{"message": "Could not resolve to a node"}]}))
+            return 1
+        thread["isResolved"] = True
+        state.setdefault("resolved", []).append(thread["id"])
+        save(state)
+        print(json.dumps({"data": {"resolveReviewThread": {"thread": {"id": thread["id"], "isResolved": True}}}}))
+        return 0
+    if "reviewThreads" in query:
+        page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": threads}
+        print(json.dumps({"data": {"repository": {"pullRequest": {"reviewThreads": page}}}}))
+        return 0
+    return fail("fake gh: unsupported graphql query")
 
 
 if __name__ == "__main__":

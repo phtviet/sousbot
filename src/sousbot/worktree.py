@@ -196,10 +196,12 @@ def _clear_in_sandbox(target: Path, codex: str) -> str | None:
     if not found:
         return f"(not retried in Codex's sandbox: {codex} not found on PATH)"
     # `rmdir /s /q .` empties the folder it runs in (and cannot remove the folder
-    # itself, which the host does next). The sandbox writes only inside `target`.
+    # itself, which the host does next), so it must run in `target`: `-C` sets
+    # that inside the sandbox, and cwd sets it on the host too, so the command
+    # never depends on the sandbox's default. The sandbox writes only inside `target`.
     command = [*sandbox_prefix(found, target), "cmd", "/d", "/c", "rmdir", "/s", "/q", "."]
     try:
-        subprocess.run(command, cwd=target.parent, capture_output=True,
+        subprocess.run(command, cwd=target, capture_output=True,
                        timeout=SANDBOX_CLEAR_TIMEOUT_S, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return f"(retry in Codex's sandbox failed: {exc})"

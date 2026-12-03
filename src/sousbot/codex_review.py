@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from sousbot.state import parse_iso
@@ -26,15 +27,25 @@ def _bot(item: dict) -> bool:
 
 def review_state(comments: list[dict], reactions: list[dict], review_comments: list[dict],
                  sha: str, age: float, *, pushed_at: str | None = None,
-                 eyes_seen: bool = False) -> ReviewState:
+                 eyes_seen: bool = False, closed_ids: Collection[int] = ()) -> ReviewState:
     """Current or malformed markers take precedence over emoji.
 
     A marker for another commit cannot approve this commit. Remembering eyes
     prevents a removed reaction from being mistaken for a review that never ran.
+
+    A finding is open only while its review thread is unresolved and the planner
+    has not accepted or deferred it: `closed_ids` holds the ids of those review
+    comments. Only open findings block. The marker's `has_unresolved_findings`
+    alone never does, because Codex keeps it true after the threads are resolved.
     """
+    # Codex's own comments on this commit, open or closed. If the marker reports
+    # findings but none of them is visible yet, they may still be on their way.
+    commented_on_head = any(_bot(item) and item.get("commit_id") == sha for item in review_comments)
     findings = []
     for item in review_comments:
         if not _bot(item) or item.get("commit_id") != sha:
+            continue
+        if item.get("id") in closed_ids:
             continue
         match = re.search(r"\b(P[01])\b", item.get("body", ""))
         if match:
@@ -63,14 +74,17 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
         status = current.get("status")
         if status == "failed":
             return ReviewState("failed", str(current.get("reason") or current.get("error") or "Codex review failed"))
-        if status == "completed":
-            if current.get("has_unresolved_findings") is False:
-                return ReviewState("clean")
-            if current.get("has_unresolved_findings") is True:
-                # The marker still blocks merging when inline comments are delayed.
-                return ReviewState("findings", findings=findings or [{
-                    "priority": "P1", "title": "Codex reports unresolved findings",
-                    "body": "Read Codex's review on the PR before fixing.", "file": "", "line": 0}])
+        if status == "completed" and isinstance(current.get("has_unresolved_findings"), bool):
+            if findings:
+                return ReviewState("findings", findings=findings, started=True)
+            if current["has_unresolved_findings"] and not commented_on_head:
+                # The marker says there are findings but no Codex comment on this
+                # commit is visible yet: never read that as clean.
+                if age >= 1800:
+                    return ReviewState("timeout", "Codex reported findings that never appeared on the PR",
+                                       started=True)
+                return ReviewState("waiting", started=True)
+            return ReviewState("clean")
 
     usable = []
     for reaction in reactions:
@@ -84,6 +98,10 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     if not saw_marker:
         if findings:
             return ReviewState("findings", findings=findings, started=True)
+        if commented_on_head:
+            # Codex delivered its comments on this commit and every finding among
+            # them is settled (resolved or accepted): the review is done.
+            return ReviewState("clean")
         if "+1" in usable:
             return ReviewState("clean")
         if not started and age >= 600:

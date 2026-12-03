@@ -32,17 +32,73 @@ def add_change(repo: Path, files: dict[str, str]) -> str:
     return base
 
 
+def make_venv(workdir: Path) -> Path:
+    """The worktree's own `.venv` (untracked), as setup makes it; returns its Python."""
+    import venv
+
+    from sousbot.recheck import worktree_python
+
+    venv.create(workdir / ".venv", with_pip=False)
+    python = worktree_python(workdir)
+    assert python.exists()
+    return python
+
+
 def test_passing_tests_in_the_sandbox(repo: Path, fake_codex) -> None:
     base = add_change(repo, {"src/app.py": "x = 1\n"})
+    make_venv(repo)
     result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=["hooks/**"])
     assert result.test.exit_code == 0 and result.verified == "yes"
-    assert result.sandboxed == "yes"
+    assert result.sandboxed == "yes" and result.test.sandbox_note == ""
     assert (repo / "sandbox-flag.txt").read_text() == "1"
     assert result.changed_files == ["check.py", "src/app.py"]
     assert result.stop_files == {} and result.secrets == []
     assert "tests ran" in result.test.output_tail
     sandbox_calls = fake_codex.calls("sandbox")
     assert sandbox_calls[-1]["argv"][:5] == ["sandbox", "-P", ":workspace", "-C", str(repo)]
+
+
+def test_sandbox_probe_uses_the_worktrees_python(repo: Path, fake_codex) -> None:
+    python = make_venv(repo)
+    run = run_test_command(repo, TEST_COMMAND.replace("check.py", "-c pass"))
+    assert run.sandboxed
+    probe = fake_codex.calls("sandbox")[0]["argv"]
+    program = probe[probe.index("--") + 1]
+    assert Path(program) == python
+    assert program != sys.executable
+
+
+def test_sandboxed_program_is_passed_by_full_path(repo: Path, tmp_path: Path, fake_codex) -> None:
+    from conftest import make_shim
+
+    make_venv(repo)
+    seven = tmp_path / "exit7.py"
+    seven.write_text("import sys\nsys.exit(7)\n")
+    shim = make_shim(repo / ".tools", "mytool", seven)  # like the worktree's own uv
+    path = str(repo / ".tools") + os.pathsep + os.environ["PATH"]
+    run = run_test_command(repo, "mytool --flag", env={"PATH": path})
+    assert run.sandboxed and run.exit_code == 7
+    argv = fake_codex.calls("sandbox")[-1]["argv"]
+    program, *rest = argv[argv.index("--") + 1:]
+    assert Path(program) == shim and rest == ["--flag"]  # Path: Windows may say .CMD
+
+
+@pytest.mark.skipif(os.name != "nt", reason="on Windows only the worktree's own Python can run in the sandbox")
+def test_without_the_worktrees_python_the_run_is_unsandboxed_and_says_why(repo: Path, fake_codex) -> None:
+    base = add_change(repo, {"a.txt": "a\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
+    assert result.verified == "yes" and result.sandboxed == "no"
+    assert fake_codex.calls("sandbox") == []
+    assert "no Python at" in result.test.sandbox_note and ".venv" in result.test.sandbox_note
+    assert "sandboxed: no (no Python at" in result.summary()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="elsewhere the runner's own Python can probe the sandbox")
+def test_without_a_venv_the_run_stays_sandboxed_off_windows(repo: Path, fake_codex) -> None:
+    base = add_change(repo, {"a.txt": "a\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
+    assert result.verified == "yes" and result.sandboxed == "yes"
+    assert fake_codex.calls("sandbox") != []
 
 
 def test_failing_tests_mean_not_verified_whatever_the_worker_claims(repo: Path, fake_codex, monkeypatch) -> None:
@@ -67,9 +123,11 @@ def test_failing_tests_mean_not_verified_whatever_the_worker_claims(repo: Path, 
 def test_without_a_sandbox_the_run_goes_ahead_and_says_so(repo: Path, fake_codex) -> None:
     fake_codex.set({"sandbox": "unavailable"})
     base = add_change(repo, {"a.txt": "a\n"})
+    make_venv(repo)
     result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
     assert result.verified == "yes" and result.sandboxed == "no"
     assert (repo / "sandbox-flag.txt").read_text() == "0"
+    assert "sandbox is not available" in result.test.sandbox_note
 
 
 def test_without_codex_the_run_goes_ahead_unsandboxed(repo: Path, monkeypatch) -> None:
@@ -79,6 +137,7 @@ def test_without_codex_the_run_goes_ahead_unsandboxed(repo: Path, monkeypatch) -
     base = add_change(repo, {"a.txt": "a\n"})
     result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
     assert result.verified == "yes" and result.sandboxed == "no"
+    assert result.test.sandbox_note == "codex not found on PATH"
 
 
 def test_use_sandbox_false_skips_the_probe(repo: Path, fake_codex) -> None:
@@ -241,3 +300,23 @@ def test_relative_path_entries_mean_the_worktree(repo: Path, tmp_path: Path, mon
     path = "bin" + os.pathsep + str(runner_bin) + os.pathsep + os.environ.get("PATH", "")
     run = run_test_command(repo, "mytool", env={"PATH": path}, use_sandbox=False)
     assert run.exit_code == 7
+
+
+def test_probe_python_prefers_the_worktree_venv(tmp_path):
+    from sousbot.recheck import probe_python, worktree_python
+    python = worktree_python(tmp_path)
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    assert probe_python(tmp_path) == python
+
+
+def test_probe_python_without_a_venv(tmp_path):
+    import os
+    import sys
+    from sousbot.recheck import probe_python
+    if os.name == "nt":
+        # The sandbox user cannot run the owner's Python on Windows.
+        assert probe_python(tmp_path) is None
+    else:
+        # Elsewhere a worktree without a .venv keeps its sandbox via the runner's Python.
+        assert probe_python(tmp_path) == Path(sys.executable)

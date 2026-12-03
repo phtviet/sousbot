@@ -116,3 +116,29 @@ def test_remove_worktree_reports_what_it_cannot_remove(repo: Path, tmp_path: Pat
         tries = [c["argv"] for c in fake_codex.calls("sandbox")]
         assert tries and tries[-1][-7:] == ["cmd", "/d", "/c", "rmdir", "/s", "/q", "."]
         assert tries[-1][tries[-1].index("-C") + 1] == str(worktree.resolve())
+
+
+def test_clear_in_sandbox_runs_in_the_worktree(repo: Path, tmp_path: Path, fake_codex) -> None:
+    from sousbot.worktree import _clear_in_sandbox
+
+    worktree = make_worktree(repo)
+    sibling = worktree.parent / "t2"  # the host's old cwd held the other worktrees
+    sibling.mkdir()
+    (sibling / "keep.txt").write_text("keep")
+    (worktree / "made-by-sandbox.txt").write_text("x")
+    assert _clear_in_sandbox(worktree.resolve(), "codex") is None
+    call = fake_codex.calls("sandbox")[-1]
+    assert Path(call["cwd"]).resolve() == worktree.resolve()
+    assert call["argv"][call["argv"].index("-C") + 1] == str(worktree.resolve())
+    assert call["argv"][-7:] == ["cmd", "/d", "/c", "rmdir", "/s", "/q", "."]
+    assert (sibling / "keep.txt").read_text() == "keep"
+    if WINDOWS:
+        assert not (worktree / "made-by-sandbox.txt").exists()
+        assert worktree.exists()  # the host removes the folder itself
+
+
+def test_clear_in_sandbox_without_codex_says_so(tmp_path: Path, monkeypatch) -> None:
+    from sousbot import worktree as wt
+
+    monkeypatch.setattr(wt.shutil, "which", lambda name: None)
+    assert "not found on PATH" in wt._clear_in_sandbox(tmp_path, "codex")
