@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.21 - 2026-12-04
+
+- Detect likely worker stalls from event silence and individual command time,
+  pause for the planner, and allow a fresh worker retry.
+- Post owner questions with options and a recommendation, delayed planner
+  reminders, and every brake reason on the map issue. Keep delivery records so
+  retries can check for comments already posted.
+- Resume failed PR monitoring and merged PR cleanup through `task start`.
+  PR completion does not consume another worker run. Work without local progress
+  starts from setup, while merged tasks are skipped.
+- Record one updated run summary with total time, fix rounds, stops and paused
+  time. Worker records include planned and actual files.
+
 ## 0.0.20 - 2026-12-04
 
 - Brief 0001's worker-run budget is raised from 28 to 56 (R17). t10 and t11 used 6 and

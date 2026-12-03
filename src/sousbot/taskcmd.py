@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
-from sousbot import gitops, github
+from sousbot import gitops, github, notify
 from sousbot.background import pid_alive, runner_argv, spawn_detached
 from sousbot.brakes import RESUMABLE_BRAKES, budget_reason, stop_file_reason
 from sousbot.engine import (
@@ -57,7 +57,7 @@ WAIT_POLL_S = 1.0
 SYNC_TIMEOUT_S = 20 * 60
 MAX_LINES = 20
 # Steps that talk to the network; a failure there can be retried with task start.
-RETRYABLE_STEPS = ("setup", "push", "pr")
+RETRYABLE_STEPS = ("setup", "push", "pr", "pr_open")
 
 
 @dataclass
@@ -163,11 +163,22 @@ def _start_claimed(
 ) -> Outcome:
     reason = stop_file_reason(repo_root)
     if reason:
+        ctx.store.append_log({"type": "brake", "task": task_id, "brake": "stop_file",
+                              "reason": reason, "at": iso(now())})
+        notify.sync(ctx.store)
         return Outcome(1, f"refused: {reason}")
 
     slug = github.repo_slug(repo_root)
     pr_state, pr = github.task_pr_state(slug, ctx.branch)
+    local = ctx.store.task_state(task_id)
     if pr_state == "merged":
+        if (local and local.get("step") == "pr_open" and local.get("status") != DONE
+                and (local.get("pr") or {}).get("number") == pr.number):
+            if local.get("status") == RUNNING and pid_alive(local.get("pid")):
+                return Outcome(1, f"refused: {task_id} is already running")
+            ctx.store.update_task(task_id, status=RUNNING, error=None, runner=None)
+            pid = spawn(ctx)
+            return Outcome(0, f"{task_id}: resuming merged PR cleanup (pid {pid})")
         return Outcome(0, f"{task_id}: already merged ({pr.url})")
 
     for dep in ctx.task.depends_on:
@@ -195,7 +206,12 @@ def _start_claimed(
 
     used = worker_runs_counted(ctx.store)
     reason = budget_reason(used, ctx.tasks.worker_run_budget)
-    if reason:
+    finishing = (local is not None and not fresh and local.get("step") in ("push", "pr", "pr_open")
+                 and local.get("status") in (RUNNING, FAILED))
+    if reason and not finishing:
+        ctx.store.append_log({"type": "brake", "task": task_id, "brake": "budget",
+                              "reason": reason, "at": iso(now())})
+        notify.sync(ctx.store)
         return Outcome(1, f"refused: {reason}")
 
     if local is not None and fresh:
@@ -315,9 +331,25 @@ def make_engine(ctx: TaskContext) -> Engine:
     return engine
 
 
-def run_task(repo_root: Path, tasks_path: Path, task_id: str) -> int:
+def run_task(repo_root: Path, tasks_path: Path, task_id: str, *, watch_planner: bool = False) -> int:
     ctx = load_context(repo_root, tasks_path, task_id)
     state = make_engine(ctx).run()
+    # Keep the reminder alive after the engine yields. A planner command replaces
+    # needs.since or clears needs; this watcher never advances a task itself.
+    since = (state.get("needs") or {}).get("since")
+    if watch_planner and state.get("status") == NEEDS_PLANNER and ctx.config.map_issue is not None:
+        while since:
+            current = ctx.store.task_state(task_id) or {}
+            if current.get("status") != NEEDS_PLANNER:
+                break
+            since = (current.get("needs") or {}).get("since")
+            if not since:
+                break
+            notify.sync(ctx.store)
+            ctx.store.write_summary()
+            if (now() - parse_iso(since)).total_seconds() >= 1800:
+                break
+            time.sleep(WAIT_POLL_S)
     return 0 if state.get("status") in (DONE, STOPPED, NEEDS_PLANNER) else 1
 
 
@@ -506,6 +538,9 @@ def format_report(result: dict) -> str:
     needs = result.get("needs")
     if needs:
         lines.append(f"needs: {needs.get('kind')}: {needs.get('detail')}")
+        if needs.get("options"):
+            lines.append("options: " + " | ".join(needs["options"]))
+            lines.append(f"recommended: {needs.get('recommended')}")
         for index, finding in enumerate(needs.get("findings", [])):
             place = f" ({finding['file']}:{finding['line']})" if finding.get("file") else ""
             lines.append(f"  {index}. {finding['priority']} {finding['title']}{place}")

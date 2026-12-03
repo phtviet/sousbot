@@ -74,6 +74,10 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
     if state.get("reason"):
         line += f" ({state['reason']})"
     print(line)
+    if (state.get("needs") or {}).get("kind") == "owner":
+        from sousbot.taskcmd import format_report, report
+
+        print(format_report(report(args.id, state)))
     return 0
 
 
@@ -113,7 +117,7 @@ def cmd_task_run(args: argparse.Namespace) -> int:
     if root is None:
         print("not a git repository")
         return 1
-    return run_task(root, args.tasks_file, args.id)
+    return run_task(root, args.tasks_file, args.id, watch_planner=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
