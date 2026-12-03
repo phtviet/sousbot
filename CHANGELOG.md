@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.23 - 2026-12-04
+
+- Schedule pending map-issue delivery in a detached notifier from task start and
+  wait, keeping notification locks and slow delivery off their return paths.
+- Restart notification monitoring after decisions that stop a task, including
+  a fourth-fix brake whose first post fails.
+
 ## 0.0.22 - 2026-12-04
 
 - Keep a delivery-only notifier after task pauses and stops, retry pending map-issue

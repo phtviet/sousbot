@@ -155,7 +155,10 @@ def start_task(
                 return Outcome(1, f"refused: another sousbot task start for {task_id} is in progress")
             return _start_claimed(ctx, repo_root, task_id, fresh, spawn)
     finally:
-        notify.sync(ctx.store)
+        if notify.pending_keys(ctx.store, task_id):
+            if not (ctx.store.task_state(task_id) or {}).get("tasks_file"):
+                ctx.store.update_task(task_id, tasks_file=str(ctx.tasks_path))
+            ensure_notifier(ctx.store, task_id)
 
 
 def _start_claimed(
@@ -550,8 +553,8 @@ def report(task_id: str, state: dict | None) -> dict:
 def wait_task(repo_root: Path, task_id: str, timeout_s: float = WAIT_DEFAULT_S) -> dict:
     deadline = time.monotonic() + max(0.0, timeout_s)
     store = find_store_for_task(repo_root, task_id)
-    if store:
-        notify.sync(store)
+    if store and notify.pending_keys(store, task_id):
+        ensure_notifier(store, task_id)
     while True:
         store = find_store_for_task(repo_root, task_id)
         state = store.task_state(task_id) if store else None

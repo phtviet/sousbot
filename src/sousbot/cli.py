@@ -71,7 +71,9 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
 
             ctx = load_context(root, Path(state["tasks_file"]), args.id)
             line += f" (runner pid {spawn_runner(ctx)})"
-    if state.get("status") == "needs_planner":
+    from sousbot import notify
+
+    if notify.pending_keys(store, args.id):
         from sousbot.taskcmd import ensure_notifier
 
         ensure_notifier(store, args.id)

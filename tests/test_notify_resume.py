@@ -373,12 +373,14 @@ def test_notifier_abandons_undelivered_keys_after_24_hours(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("command", ["start", "wait"])
 def test_planner_commands_retry_pending_delivery(project, fake_gh, monkeypatch, command):
+    import os
     from sousbot import taskcmd
 
     store, posts = notifications(project, monkeypatch)
     write_tasks(project, [simple_task("a")])
     store = RunStore.for_brief(project, "0001")
-    store.replace_task("a", {"status": "needs_planner", "needs": {}})
+    store.replace_task("a", {"status": "needs_planner", "needs": {},
+                             "tasks_file": str(project / "docs/briefs/0001-tasks.json")})
     store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
     attempts = []
 
@@ -391,13 +393,136 @@ def test_planner_commands_retry_pending_delivery(project, fake_gh, monkeypatch, 
     monkeypatch.setattr(github, "comment", post)
     # Keep fake GitHub's PR lookup separate from notification calls.
     monkeypatch.setattr(github, "task_pr_state", lambda *args: ("none", None))
+    spawned = []
+    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
     notify.sync(store)
     for _ in range(2):
         if command == "start":
             taskcmd.start_task(project, project / "docs/briefs/0001-tasks.json", "a")
         else:
             taskcmd.wait_task(project, "a", timeout_s=0)
+    assert len(spawned) == 1 and spawned[0][0][-1] == "--notify-only"
+    assert len(attempts) == 1 and posts == [], "planner commands must only schedule delivery"
+    taskcmd.watch_notifications(store, "a")
     assert len(attempts) == 2 and len(posts) == 1
+
+
+@pytest.mark.parametrize("command", ["start", "wait"])
+@pytest.mark.parametrize("status", ["stopped", "needs_planner", "running", "done", "failed"])
+def test_planner_commands_do_not_wait_for_notification_delivery(
+    project, monkeypatch, command, status,
+):
+    import os
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from sousbot import taskcmd
+
+    _, posts = notifications(project, monkeypatch)
+    write_tasks(project, [simple_task("a")])
+    path = project / "docs/briefs/0001-tasks.json"
+    store = RunStore.for_brief(project, "0001")
+    store.replace_task("a", {"status": status, "step": "review", "tasks_file": str(path),
+                             "pid": os.getppid()})
+    store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
+    monkeypatch.setattr(github, "task_pr_state", lambda *args: ("none", None))
+    calls = []
+
+    def slow_github(*args):
+        calls.append(args)
+        time.sleep(5.1)
+        return []
+
+    monkeypatch.setattr(github, "comment_bodies", slow_github)
+    monkeypatch.setattr(github, "comment", slow_github)
+    spawned = []
+    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
+    held, release = Event(), Event()
+
+    def hold_lock():
+        with store._lock(store.path / "notify.lock"):
+            held.set()
+            assert release.wait(40), "test did not release notification lock"
+
+    def run_command():
+        started = time.monotonic()
+        if command == "start":
+            taskcmd.start_task(project, path, "a", spawn=lambda ctx: pytest.fail("no task runner needed"))
+        else:
+            taskcmd.wait_task(project, "a", timeout_s=0)
+        assert time.monotonic() - started < 5
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        holder = pool.submit(hold_lock)
+        try:
+            assert held.wait(5)
+            run_command()
+        finally:
+            release.set()
+        holder.result()
+    # Also test slow delivery without lock contention masking the GitHub call.
+    run_command()
+    assert len(spawned) == 1 and spawned[0][0][-1] == "--notify-only"
+    assert calls == [] and posts == []
+    assert notify.pending_keys(store, "a") == ["brake-0"]
+
+
+def test_initial_start_brake_schedules_delivery(project, monkeypatch):
+    import os
+    from sousbot import taskcmd
+
+    _, posts = notifications(project, monkeypatch)
+    write_tasks(project, [simple_task("a")])
+    path = project / "docs/briefs/0001-tasks.json"
+    (project / "STOP").touch()
+    spawned = []
+    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
+    outcome = taskcmd.start_task(project, path, "a")
+    assert outcome.code == 1 and "STOP" in outcome.message
+    assert len(spawned) == 1 and str(path) in spawned[0][0]
+    assert posts == []
+    store = RunStore.for_brief(project, "0001")
+    assert store.task_state("a")["tasks_file"] == str(path)
+    taskcmd.watch_notifications(store, "a")
+    assert len(posts) == 1 and "STOP" in posts[0]
+
+
+def test_fourth_fix_failed_brake_post_restarts_notifier(tmp_path, monkeypatch):
+    import argparse
+    import os
+    from sousbot import cli, taskcmd
+
+    store, posts = notifications(tmp_path, monkeypatch)
+    since = iso(now() - timedelta(minutes=30, seconds=1))
+    store.replace_task("a", {"status": "needs_planner", "step": "review", "fix_round": 3,
+        "tasks_file": "tasks", "needs": {"kind": "triage", "since": since, "findings": []}})
+    taskcmd.watch_notifications(store, "a")
+    assert len(posts) == 1 and store.task_state("a")["notifier_pid"] is None
+    monkeypatch.setattr(cli, "find_repo_root", lambda cwd: tmp_path)
+    monkeypatch.setattr(cli, "find_store_for_task", lambda *args: store)
+    monkeypatch.setattr(cli, "read_json", lambda path: {"decision": "fix"})
+    attempts = []
+
+    def post(slug, number, body):
+        attempts.append(body)
+        if len(attempts) <= 2:
+            raise github.GitHubError("temporary outage")
+        posts.append(body)
+
+    monkeypatch.setattr(github, "comment", post)
+    spawned = []
+    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
+    assert cli.cmd_task_decide(argparse.Namespace(id="a", file=tmp_path / "decision", no_continue=False)) == 0
+    assert store.task_state("a")["status"] == "stopped"
+    assert len(spawned) == 1 and spawned[0][0][-1] == "--notify-only"
+    assert notify.pending_keys(store, "a") == ["brake-0"]
+    polls = []
+    monkeypatch.setattr(taskcmd.time, "sleep", lambda seconds: polls.append(seconds))
+    taskcmd.watch_notifications(store, "a")
+    notify.sync(store)
+    assert len(polls) == 1 and len(attempts) == 3
+    assert sum("fix round 4 refused" in body for body in posts) == 1
+    assert notify.pending_keys(store, "a") == []
 
 
 def test_notifier_delivers_owner_question_after_task_leaves_pause(tmp_path, monkeypatch):
