@@ -1,7 +1,9 @@
 from datetime import timedelta
 
+import pytest
+
 from sousbot import github, notify
-from sousbot.engine import apply_decision
+from sousbot.engine import DecisionError, apply_decision
 from sousbot.state import RunStore, iso, now
 from sousbot.taskcmd import start_task
 from conftest import simple_task, write_tasks
@@ -136,3 +138,108 @@ def test_concurrent_notifications_do_not_deliver_the_same_brake_twice(tmp_path, 
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(lambda _: notify.sync(store), range(2)))
     assert len(posts) == 1
+
+
+@pytest.mark.parametrize("step", ["recheck", "review", "pr_open"])
+def test_owner_keeps_triage_findings_and_fix_round(tmp_path, monkeypatch, step):
+    store, _ = notifications(tmp_path, monkeypatch)
+    findings = [{"title": "First", "comment_id": 1}, {"title": "Chosen", "comment_id": 2}]
+    store.replace_task("a", {"status": "needs_planner", "step": step, "fix_round": 1,
+        "needs": {"kind": "triage", "step": step, "findings": findings, "since": iso(now())}})
+    owner = {"decision": "owner", "question": "Keep exports?",
+             "options": ["Keep", "Remove"], "recommended": "Keep"}
+    apply_decision(store, "a", owner)
+    apply_decision(store, "a", owner)  # asking again must retain the original triage
+    state = apply_decision(store, "a", {"decision": "fix", "findings": [1], "ruling": "Keep"})
+    assert state["step"] == "fix" and state["fix_round"] == 2
+    assert state["pending_fix"] == {"findings": [findings[1]], "ruling": "Keep"}
+
+
+def test_owner_triage_cannot_bypass_fix_limit_or_accept_failed_recheck(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    store.replace_task("a", {"status": "needs_planner", "step": "recheck", "fix_round": 3,
+        "last_recheck": {"verified": "no"},
+        "needs": {"kind": "triage", "step": "recheck", "findings": [{"title": "Bug"}],
+                  "since": iso(now())}})
+    apply_decision(store, "a", {"decision": "owner", "question": "Keep exports?",
+                              "options": ["Keep", "Remove"], "recommended": "Keep"})
+    with pytest.raises(DecisionError, match="retry answers a ruling"):
+        apply_decision(store, "a", {"decision": "retry"})
+    with pytest.raises(DecisionError, match="last test run did not pass"):
+        apply_decision(store, "a", {"decision": "accept"})
+    state = apply_decision(store, "a", {"decision": "fix"})
+    assert state["status"] == "stopped" and state["brake"] == "fix_rounds"
+    assert state["fix_round"] == 3
+    assert sum("fix round 4 refused" in body for body in posts) == 1
+
+
+@pytest.mark.parametrize("level", ["go", "stop"])
+def test_task_start_cleans_up_merged_tasks(project, fake_gh, level):
+    from conftest import git
+    from sousbot.taskcmd import run_task
+
+    write_tasks(project, [dict(simple_task("a"), level=level)])
+    path = project / "docs/briefs/0001-tasks.json"
+    store = RunStore.for_brief(project, "0001")
+    worktree = project / ".sousbot/worktrees/a"
+    git(project, "worktree", "add", "-b", "task/0001-a", str(worktree))
+    pr = fake_gh.add_pr("task/0001-a")
+    data = fake_gh.state()
+    data["pulls"][0].update(state="closed", merged_at=iso(now()))
+    fake_gh.set(data)
+    store.replace_task("a", {"status": "stopped", "step": "pr_open", "level": level,
+                             "pr": {"number": pr, "url": "url"}})
+
+    def spawn(ctx):
+        assert run_task(project, path, "a") == 0
+        return 42
+
+    outcome = start_task(project, path, "a", spawn=spawn)
+    assert outcome.code == 0 and "resuming merged PR cleanup" in outcome.message
+    state = store.task_state("a")
+    assert state["status"] == "done" and state["reason"] == "merged"
+    assert not worktree.exists()
+    assert fake_gh.state()["deleted_branches"] == ["task/0001-a"]
+    assert not any("ready for your review" in r.get("reason", "") for r in store.read_log())
+    again = start_task(project, path, "a", spawn=lambda ctx: pytest.fail("must skip merged task"))
+    assert again.code == 0 and "already merged" in again.message
+
+
+@pytest.mark.parametrize("failed_post", ["waiting for the planner", "Keep exports?"])
+def test_watcher_retries_failed_notification_until_delivered(tmp_path, monkeypatch, failed_post):
+    from types import SimpleNamespace
+    from sousbot import taskcmd
+
+    store, posts = notifications(tmp_path, monkeypatch)
+    clock = now().replace(microsecond=0)
+    since = iso(clock - timedelta(minutes=30))
+    state = store.replace_task("a", {"status": "needs_planner", "step": "review",
+        "needs": {"kind": "owner", "detail": "Keep exports?", "options": ["Keep", "Remove"],
+                  "recommended": "Keep", "since": since}})
+    ctx = SimpleNamespace(store=store, config=SimpleNamespace(map_issue=1))
+    monkeypatch.setattr(taskcmd, "load_context", lambda *args: ctx)
+    monkeypatch.setattr(taskcmd, "make_engine", lambda ctx: SimpleNamespace(run=lambda: state))
+    monkeypatch.setattr(notify, "now", lambda: clock)
+    attempts = []
+
+    def post(slug, number, body):
+        attempts.append(body)
+        if failed_post in body and sum(failed_post in b for b in attempts) == 1:
+            raise github.GitHubError("temporary outage")
+        posts.append(body)
+
+    polls = []
+
+    def poll(seconds):
+        polls.append(seconds)
+        assert len(polls) == 1, "watcher must exit after delivery"
+
+    monkeypatch.setattr(github, "comment", post)
+    monkeypatch.setattr(taskcmd.time, "sleep", poll)
+    assert taskcmd.run_task(tmp_path, tmp_path / "tasks", "a", watch_planner=True) == 0
+    assert len(polls) == 1
+    assert sum(failed_post in b for b in attempts) == 2
+    assert sum("Keep exports?" in b for b in posts) == 1
+    assert sum("waiting for the planner" in b for b in posts) == 1
+    assert {r["key"] for r in store.read_log() if r.get("type") == "notification"} == {
+        f"owner-a-{since}", f"waiting-a-{since}"}

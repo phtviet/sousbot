@@ -57,7 +57,7 @@ WAIT_POLL_S = 1.0
 SYNC_TIMEOUT_S = 20 * 60
 MAX_LINES = 20
 # Steps that talk to the network; a failure there can be retried with task start.
-RETRYABLE_STEPS = ("setup", "push", "pr", "pr_open")
+RETRYABLE_STEPS = ("setup", "push", "pr", "pr_open", "merged_cleanup")
 
 
 @dataclass
@@ -172,11 +172,11 @@ def _start_claimed(
     pr_state, pr = github.task_pr_state(slug, ctx.branch)
     local = ctx.store.task_state(task_id)
     if pr_state == "merged":
-        if (local and local.get("step") == "pr_open" and local.get("status") != DONE
+        if (local and local.get("step") in ("pr_open", "merged_cleanup") and local.get("status") != DONE
                 and (local.get("pr") or {}).get("number") == pr.number):
             if local.get("status") == RUNNING and pid_alive(local.get("pid")):
                 return Outcome(1, f"refused: {task_id} is already running")
-            ctx.store.update_task(task_id, status=RUNNING, error=None, runner=None)
+            ctx.store.update_task(task_id, status=RUNNING, step="merged_cleanup", error=None, runner=None)
             pid = spawn(ctx)
             return Outcome(0, f"{task_id}: resuming merged PR cleanup (pid {pid})")
         return Outcome(0, f"{task_id}: already merged ({pr.url})")
@@ -347,7 +347,14 @@ def run_task(repo_root: Path, tasks_path: Path, task_id: str, *, watch_planner: 
                 break
             notify.sync(ctx.store)
             ctx.store.write_summary()
-            if (now() - parse_iso(since)).total_seconds() >= 1800:
+            delivered = {r["key"] for r in ctx.store.read_log() if r.get("type") == "notification"}
+            required = {f"waiting-{task_id}-{since}"}
+            if (current.get("needs") or {}).get("kind") == "owner":
+                required.add(f"owner-{task_id}-{since}")
+            latest = ctx.store.task_state(task_id) or {}
+            if (latest.get("needs") or {}).get("since") != since:
+                continue
+            if required <= delivered:
                 break
             time.sleep(WAIT_POLL_S)
     return 0 if state.get("status") in (DONE, STOPPED, NEEDS_PLANNER) else 1

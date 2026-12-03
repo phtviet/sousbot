@@ -2,6 +2,10 @@
 
 ## 0.0.21 - 2026-12-04
 
+- Keep triage findings and decision checks across owner questions, including the
+  fix-round brake and the required passing recheck before acceptance.
+- Resume confirmed merged PR cleanup for stop-level tasks as well as go tasks.
+- Retry failed owner-question and planner-reminder posts until delivery is recorded.
 - Detect likely worker stalls from event silence and individual command time,
   pause for the planner, and allow a fresh worker retry.
 - Post owner questions with options and a recommendation, delayed planner

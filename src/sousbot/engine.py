@@ -90,6 +90,7 @@ class Engine:
             "push": self.step_push,
             "pr": self.step_pr,
             "pr_open": lambda state: merge.step_merge(self, state),
+            "merged_cleanup": self.step_merged_cleanup,
             **self.handlers,
         }
 
@@ -289,6 +290,13 @@ class Engine:
         )
 
     # steps
+
+    def step_merged_cleanup(self, state: dict) -> None:
+        slug = github.repo_slug(self.repo_root)
+        pr = github.get_pr(slug, int(state["pr"]["number"]))
+        if not pr.merged:
+            raise GitHubError("cannot resume cleanup: PR is not merged")
+        merge._cleanup(self, slug, pr)
 
     def step_build(self, state: dict) -> None:
         prompt = builder_prompt(self.task, self.tasks.brief)
@@ -605,7 +613,11 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
             raise DecisionError("owner needs a question, at least two options and a recommended option")
         return dict(common, status=NEEDS_PLANNER, needs={
             "kind": "owner", "detail": question, "options": options, "recommended": recommended,
-            "since": iso(now()), "step": needs.get("step") or state.get("step")})
+            "since": iso(now()), "step": needs.get("step") or state.get("step"),
+            "pending_needs": needs.get("pending_needs") or needs})
+
+    if needs.get("kind") == "owner":
+        needs = needs.get("pending_needs") or needs
 
     if kind == "stop":
         reason = str(decision.get("reason") or "no reason given")
