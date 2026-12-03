@@ -2,7 +2,13 @@
 
 1. Run the task's test command in the worktree, inside Codex's sandbox (writes
    only inside the worktree, no network) when the system offers it. Otherwise
-   run it anyway and record `recheck_sandboxed: no`.
+   run it anyway, record `recheck_sandboxed: no` and say why.
+
+   The sandbox runs the command as is: `codex sandbox` does not search PATH, so
+   the program is resolved here, on the test's own PATH (on Windows the
+   worktree's `.tools` comes first, so `uv` is the worktree's copy). The probe
+   runs the worktree's own `.venv` Python, because on Windows the sandbox user
+   cannot read the runner's Python in the owner's profile.
 2. Compare the changed files with the stop-files globs. A match makes the task
    `stop`, and nothing makes it `go` again.
 3. Scan the diff for secrets.
@@ -15,7 +21,6 @@ import os
 import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,6 +45,7 @@ class TestRun:
     sandboxed: bool
     timed_out: bool = False
     output_tail: str = ""
+    sandbox_note: str = ""  # why the run was not sandboxed
 
 
 @dataclass
@@ -61,7 +67,9 @@ class RecheckResult:
         lines = [
             f"- Test command `{' '.join(self.test.command)}`: exit code {self.test.exit_code}"
             + (" (timed out)" if self.test.timed_out else "")
-            + f", sandboxed: {self.sandboxed}.",
+            + f", sandboxed: {self.sandboxed}"
+            + (f" ({self.test.sandbox_note})" if self.test.sandbox_note else "")
+            + ".",
             f"- Files changed: {', '.join(self.changed_files) or 'none'}.",
         ]
         if self.stop_files:
@@ -99,17 +107,49 @@ def sandbox_prefix(codex: str, workdir: Path) -> list[str]:
     return [codex, "sandbox", "-P", SANDBOX_PROFILE, "-C", str(workdir), "--"]
 
 
-def sandbox_available(workdir: Path, codex: str = "codex") -> bool:
-    """Probe Codex's sandbox with a command whose output we know."""
+def worktree_python(workdir: Path) -> Path:
+    """The worktree's own Python: the one in the `.venv` that setup made."""
+    venv = Path(os.path.abspath(workdir)) / ".venv"
+    if os.name == "nt":
+        return venv / "Scripts" / "python.exe"
+    return venv / "bin" / "python"
+
+
+def resolve_program(workdir: Path, program: str, env: dict[str, str]) -> str | None:
+    """Find `program` on the PATH the test runs with, not the runner's."""
+    path = env.get("PATH")
+    if path:
+        # Relative entries mean the test's directory, not the runner's.
+        path = os.pathsep.join(
+            entry if not entry or os.path.isabs(entry) else str(workdir / entry)
+            for entry in path.split(os.pathsep)
+        )
+    return shutil.which(program, path=path)
+
+
+def sandbox_problem(workdir: Path, codex: str = "codex", env: dict[str, str] | None = None) -> str | None:
+    """Probe Codex's sandbox with the worktree's own Python and a known output.
+
+    Returns why the sandbox cannot be used, or None when it can.
+    """
     found = shutil.which(codex)
     if not found:
-        return False
-    probe = [*sandbox_prefix(found, workdir), sys.executable, "-c", f"print('{SANDBOX_MARKER}')"]
+        return f"{codex} not found on PATH"
+    python = worktree_python(workdir)
+    if not python.exists():
+        return f"no Python at {python} to probe the sandbox with"
+    probe = [*sandbox_prefix(found, workdir), str(python), "-c", f"print('{SANDBOX_MARKER}')"]
     try:
-        result = subprocess.run(probe, cwd=workdir, capture_output=True, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0 and SANDBOX_MARKER in result.stdout
+        result = subprocess.run(probe, cwd=workdir, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=120, env=env)
+    except subprocess.TimeoutExpired:
+        return "the sandbox probe timed out"
+    except OSError as exc:
+        return f"the sandbox probe could not start: {exc}"
+    if result.returncode == 0 and SANDBOX_MARKER in result.stdout:
+        return None
+    last = (result.stderr or result.stdout or "").strip().splitlines()
+    return f"the sandbox probe exited with {result.returncode}" + (f": {last[-1]}" if last else "")
 
 
 def run_test_command(
@@ -124,22 +164,17 @@ def run_test_command(
     on_start: Callable[[int], None] | None = None,
 ) -> TestRun:
     argv = split_command(test_command)
-    sandboxed = use_sandbox and sandbox_available(workdir, codex)
-    if sandboxed:
-        command = [*sandbox_prefix(shutil.which(codex) or codex, workdir), *argv]
-    else:
-        # Look the program up on the PATH the test will run with, not the runner's.
-        merged_path = {**os.environ, **(env or {})}.get("PATH")
-        if merged_path:
-            # Relative entries mean the test's directory, not the runner's.
-            merged_path = os.pathsep.join(
-                entry if not entry or os.path.isabs(entry) else str(workdir / entry)
-                for entry in merged_path.split(os.pathsep)
-            )
-        resolved = shutil.which(argv[0], path=merged_path) if argv else None
-        command = [resolved or argv[0], *argv[1:]] if argv else argv
-    if not command:
+    if not argv:
         return TestRun(command=argv, exit_code=None, sandboxed=False, output_tail="empty test command")
+    run_env = {**os.environ, **(env or {})}
+    # By full path: `codex sandbox` does not search PATH, and the runner's PATH is the wrong one.
+    program = resolve_program(workdir, argv[0], run_env) or argv[0]
+    note = sandbox_problem(workdir, codex, run_env) if use_sandbox else "sandbox turned off"
+    sandboxed = note is None
+    if sandboxed:
+        command = [*sandbox_prefix(shutil.which(codex) or codex, workdir), program, *argv[1:]]
+    else:
+        command = [program, *argv[1:]]
 
     if log_path is None:
         # Never in the worktree: a worker could leave a symlink there.
@@ -158,10 +193,11 @@ def run_test_command(
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=subprocess.STDOUT,
-                env={**os.environ, **(env or {})},
+                env=run_env,
             )
         except OSError as exc:
-            return TestRun(command=argv, exit_code=None, sandboxed=sandboxed, output_tail=str(exc))
+            return TestRun(command=argv, exit_code=None, sandboxed=sandboxed, output_tail=str(exc),
+                           sandbox_note=note or "")
         if on_start is not None:
             on_start(process.pid)
         try:
@@ -180,6 +216,7 @@ def run_test_command(
         sandboxed=sandboxed,
         timed_out=timed_out,
         output_tail=tail,
+        sandbox_note=note or "",
     )
 
 

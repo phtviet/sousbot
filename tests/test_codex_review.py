@@ -19,9 +19,34 @@ def test_marker_requires_current_completed_review(sha, status, expected):
     assert result.status == expected
 
 
-def test_failed_reason_and_unresolved_findings():
+def finding(comment_id=42, sha="head", priority="P1"):
+    return {"id": comment_id, "commit_id": sha, "body": f"[{priority}] Fix this", "user": {"login": BOT},
+            "path": "x.py", "line": 2}
+
+
+def test_failed_reason():
     assert review_state([marker(status="failed", reason="quota used up")], [], [], "head", 999).reason == "quota used up"
-    assert review_state([marker(unresolved=True)], [], [], "head", 1).status == "findings"
+
+
+def test_marker_flag_alone_never_blocks():
+    # Codex keeps has_unresolved_findings true after the threads are resolved (PR #17).
+    assert review_state([marker(unresolved=True)], [], [], "head", 1).status == "clean"
+    assert review_state([marker(unresolved=True)], [], [finding()], "head", 1,
+                        closed_ids={42}).status == "clean"
+
+
+@pytest.mark.parametrize("unresolved", [True, False])
+def test_open_finding_blocks_whatever_the_marker_flag(unresolved):
+    result = review_state([marker(unresolved=unresolved)], [], [finding(7), finding(42)], "head", 1,
+                          closed_ids={42})
+    assert result.status == "findings"
+    assert [f["comment_id"] for f in result.findings] == [7]
+
+
+def test_closed_findings_do_not_block_without_a_marker():
+    thumbs = [{"content": "+1", "user": {"login": BOT}}]
+    assert review_state([], thumbs, [finding()], "head", 601, closed_ids={42}).status == "clean"
+    assert review_state([], thumbs, [finding()], "head", 601).status == "findings"
 
 
 @pytest.mark.parametrize("age,reactions,expected", [

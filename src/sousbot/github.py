@@ -1,4 +1,4 @@
-"""A thin wrapper over `gh api` (REST only).
+"""A thin wrapper over `gh api` (REST, plus GraphQL for review threads, which REST lacks).
 
 Whether a task is done, and the state of its PR, are always read from GitHub
 (R18). Free text (titles, bodies, comments) is sent as a JSON file with
@@ -73,8 +73,14 @@ def gh_api(
     method: str = "GET",
     fields: dict[str, str] | None = None,
     payload: dict | None = None,
+    idempotent: bool | None = None,
 ) -> object:
-    """Call `gh api` and return the parsed JSON answer."""
+    """Call `gh api` and return the parsed JSON answer.
+
+    Failed calls are retried only when `idempotent` (by default: a GET).
+    """
+    if idempotent is None:
+        idempotent = method == "GET"
     command = [_gh(), "api", "-X", method, path]
     for key, value in (fields or {}).items():
         command += ["-f", f"{key}={value}"]
@@ -97,7 +103,7 @@ def gh_api(
                 text = result.stdout.strip()
                 return json.loads(text) if text else None
             last_error = (result.stderr or result.stdout).strip()
-            if _is_client_error(last_error) or method != "GET":
+            if _is_client_error(last_error) or not idempotent:
                 break
             if attempt < RETRIES - 1:
                 time.sleep(RETRY_SLEEP_S * (attempt + 1))
@@ -231,6 +237,82 @@ def ci_state(slug: str, sha: str) -> tuple[str, str]:
 
 def ci_passed(slug: str, sha: str) -> bool:
     return ci_state(slug, sha)[0] == "passed"
+
+
+THREADS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved comments(first: 100) { nodes { databaseId body } } }
+      }
+    }
+  }
+}
+"""
+
+RESOLVE_MUTATION = """
+mutation($thread: ID!) {
+  resolveReviewThread(input: {threadId: $thread}) { thread { id isResolved } }
+}
+"""
+
+
+@dataclass
+class ReviewThread:
+    id: str
+    resolved: bool
+    comment_ids: list[int]  # the first one started the thread
+    bodies: list[str]
+
+
+def graphql(query: str, variables: dict, *, read_only: bool = False) -> dict:
+    """Run a GraphQL query; GraphQL errors fail like any other `gh` failure."""
+    data = gh_api("graphql", method="POST", payload={"query": query, "variables": variables},
+                  idempotent=read_only)
+    if not isinstance(data, dict) or data.get("errors") or "data" not in data:
+        raise GitHubError(f"gh api graphql failed: {data}")
+    return data["data"]
+
+
+def review_threads(slug: str, number: int) -> list[ReviewThread]:
+    """Every review thread of a PR, with whether it is resolved."""
+    owner, name = slug.split("/", 1)
+    threads: list[ReviewThread] = []
+    cursor = None
+    for _ in range(100):
+        data = graphql(THREADS_QUERY, {"owner": owner, "name": name, "number": number, "cursor": cursor},
+                       read_only=True)
+        page = ((data.get("repository") or {}).get("pullRequest") or {}).get("reviewThreads")
+        if not isinstance(page, dict):
+            raise GitHubError(f"no review threads for {slug}#{number}: {data}")
+        for node in page.get("nodes") or []:
+            comments = (node.get("comments") or {}).get("nodes") or []
+            threads.append(ReviewThread(
+                id=str(node["id"]),
+                resolved=bool(node.get("isResolved")),
+                comment_ids=[int(c["databaseId"]) for c in comments if c.get("databaseId") is not None],
+                bodies=[str(c.get("body") or "") for c in comments],
+            ))
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            return threads
+        cursor = info.get("endCursor")
+    raise GitHubError(f"pagination limit reached for the review threads of {slug}#{number}")
+
+
+def reply_to_review_comment(slug: str, number: int, comment_id: int, body: str) -> int:
+    data = gh_api(f"repos/{slug}/pulls/{number}/comments/{comment_id}/replies",
+                  method="POST", payload={"body": body})
+    return int(data["id"])
+
+
+def resolve_review_thread(thread_id: str) -> None:
+    data = graphql(RESOLVE_MUTATION, {"thread": thread_id})
+    thread = (data.get("resolveReviewThread") or {}).get("thread") or {}
+    if not thread.get("isResolved"):
+        raise GitHubError(f"GitHub did not resolve review thread {thread_id}: {data}")
 
 
 def delete_branch(slug: str, branch: str) -> None:

@@ -324,6 +324,7 @@ class Engine:
             last_recheck={
                 "verified": result.verified,
                 "sandboxed": result.sandboxed,
+                "sandbox_note": result.test.sandbox_note,
                 "test_exit_code": result.test.exit_code,
                 "summary": result.summary(),
                 "handoff": stem,
@@ -577,37 +578,74 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
     if needs.get("kind") != "triage":
         raise DecisionError(f"{kind} needs a triage, but the task needs a {needs.get('kind')}")
 
+    # A triage at pr_open is of Codex's review findings on the PR. Those the planner
+    # accepts or defers are recorded by comment id; the merge step replies on each
+    # thread with the decision and resolves it, and they no longer block a merge.
+    codex = needs.get("step") == "pr_open"
+    all_findings = needs.get("findings", [])
+
     if kind == "accept":
-        if needs.get("step") == "pr_open" and any(
-            finding.get("priority") in ("P0", "P1") for finding in needs.get("findings", [])
-        ):
-            raise DecisionError("cannot accept: Codex has unresolved P0 or P1 findings")
         last = state.get("last_recheck") or {}
         if last.get("verified") != "yes":
             raise DecisionError("cannot accept: the runner's last test run did not pass")
-        return dict(common, status=RUNNING,
-                    step="pr_open" if needs.get("step") == "pr_open" else "push")
+        if codex:
+            settled = _settle_codex_findings(state, all_findings, "accept", decision)
+            return dict(common, status=RUNNING, step="pr_open", codex_accepted=settled)
+        return dict(common, status=RUNNING, step="push")
 
-    findings = needs.get("findings", [])
     chosen = decision.get("findings")
+    indexes = list(range(len(all_findings)))
     if chosen is not None:
         try:
-            findings = [findings[int(i)] for i in chosen]
-        except (IndexError, ValueError, TypeError) as exc:
-            raise DecisionError(
-                f"findings must be indexes into the {len(findings)} finding(s)"
-            ) from exc
+            indexes = [int(i) for i in chosen]
+        except (ValueError, TypeError) as exc:
+            raise DecisionError(f"findings must be indexes into the {len(all_findings)} finding(s)") from exc
+        if any(i < 0 or i >= len(all_findings) for i in indexes):
+            raise DecisionError(f"findings must be indexes into the {len(all_findings)} finding(s)")
+    findings = [all_findings[i] for i in indexes]
+    extra = {}
+    if codex:
+        deferred = [f for i, f in enumerate(all_findings) if i not in indexes]
+        if deferred:
+            extra["codex_accepted"] = _settle_codex_findings(state, deferred, "defer", decision)
     next_round = int(state.get("fix_round", 0)) + 1
     reason = fix_round_reason(next_round)
     if reason:
-        return dict(common, status=STOPPED, reason=reason, brake=BRAKE_FIX_ROUNDS)
+        return dict(common, status=STOPPED, reason=reason, brake=BRAKE_FIX_ROUNDS, **extra)
     return dict(
         common,
         status=RUNNING,
         step="fix",
         fix_round=next_round,
         pending_fix={"findings": findings, "ruling": ruling},
+        **extra,
     )
+
+
+def _settle_codex_findings(state: dict, findings: list[dict], kind: str, decision: dict) -> list[dict]:
+    """The task's accepted or deferred Codex findings, with these added.
+
+    Each needs a Codex review comment (the merge step resolves its thread), and
+    the decision needs a reason, which is posted on each thread.
+    """
+    settled = list(state.get("codex_accepted") or [])
+    if not findings:
+        return settled
+    reason = str(decision.get("reason") or decision.get("ruling") or "").strip()
+    if not reason:
+        raise DecisionError(f"to {kind} Codex findings, give a reason; it is posted on each thread")
+    known = {item["comment_id"] for item in settled}
+    for finding in findings:
+        comment_id = finding.get("comment_id")
+        if not isinstance(comment_id, int) or isinstance(comment_id, bool):
+            raise DecisionError(
+                f"cannot {kind} {finding.get('title', 'a finding')!r}: "
+                "it has no Codex review comment whose thread can be resolved"
+            )
+        if comment_id not in known:
+            known.add(comment_id)
+            settled.append({"comment_id": comment_id, "decision": kind, "reason": reason, "at": iso(now())})
+    return settled
 
 
 def resume_after_brake(store: RunStore, task_id: str) -> dict:
