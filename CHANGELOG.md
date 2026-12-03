@@ -20,6 +20,10 @@
 - `worktree._clear_in_sandbox` runs with the worktree as its working folder on the
   host, not only through `codex sandbox -C`.
 
+- A Codex marker that reports findings while none of its comments on the head commit
+  is visible yet is never read as clean: the runner waits, and stops for the owner
+  after 30 minutes.
+
 ## 0.0.17 - 2026-12-03
 
 - On Windows, Codex workers can run the tests inside Codex's sandbox. The sandbox user

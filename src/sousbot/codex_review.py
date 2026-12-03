@@ -38,6 +38,9 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     comments. Only open findings block. The marker's `has_unresolved_findings`
     alone never does, because Codex keeps it true after the threads are resolved.
     """
+    # Codex's own comments on this commit, open or closed. If the marker reports
+    # findings but none of them is visible yet, they may still be on their way.
+    commented_on_head = any(_bot(item) and item.get("commit_id") == sha for item in review_comments)
     findings = []
     for item in review_comments:
         if not _bot(item) or item.get("commit_id") != sha:
@@ -74,6 +77,13 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
         if status == "completed" and isinstance(current.get("has_unresolved_findings"), bool):
             if findings:
                 return ReviewState("findings", findings=findings, started=True)
+            if current["has_unresolved_findings"] and not commented_on_head:
+                # The marker says there are findings but no Codex comment on this
+                # commit is visible yet: never read that as clean.
+                if age >= 1800:
+                    return ReviewState("timeout", "Codex reported findings that never appeared on the PR",
+                                       started=True)
+                return ReviewState("waiting", started=True)
             return ReviewState("clean")
 
     usable = []

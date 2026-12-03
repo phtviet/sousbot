@@ -30,9 +30,20 @@ def test_failed_reason():
 
 def test_marker_flag_alone_never_blocks():
     # Codex keeps has_unresolved_findings true after the threads are resolved (PR #17).
-    assert review_state([marker(unresolved=True)], [], [], "head", 1).status == "clean"
     assert review_state([marker(unresolved=True)], [], [finding()], "head", 1,
                         closed_ids={42}).status == "clean"
+
+
+@pytest.mark.parametrize("age,expected", [(1, "waiting"), (1799, "waiting"), (1800, "timeout")])
+def test_flagged_findings_not_yet_visible_are_never_clean(age, expected):
+    # The marker can arrive before Codex's inline comments; that must not merge.
+    result = review_state([marker(unresolved=True)], [], [], "head", age)
+    assert result.status == expected
+
+
+def test_flagged_findings_on_an_older_commit_do_not_count_as_visible():
+    result = review_state([marker(unresolved=True)], [], [finding(sha="old")], "head", 1)
+    assert result.status == "waiting"
 
 
 @pytest.mark.parametrize("unresolved", [True, False])
