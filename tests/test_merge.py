@@ -259,13 +259,25 @@ def test_merge_refusal_keeps_branch_and_worktree(merge_engine, fake_gh, monkeypa
     assert not fake_gh.state().get("deleted_branches")
 
 
-def test_remove_worktree_uses_repo_root(merge_engine, monkeypatch):
+def test_remove_worktree_uses_the_sandbox_aware_removal(merge_engine, monkeypatch):
     from sousbot import merge
     calls = []
-    monkeypatch.setattr(merge.gitops, "git", lambda cwd, *args: calls.append((cwd, args)))
+
+    def fake_remove(repo_root, worktree):
+        calls.append((repo_root, worktree))
+        return ["x: denied"]
+
+    monkeypatch.setattr(merge.worktree, "remove_worktree", fake_remove)
     merge_engine.worktree.mkdir()
-    merge.remove_worktree(merge_engine)
-    assert calls == [(merge_engine.repo_root, ("worktree", "remove", str(merge_engine.worktree)))]
+    assert merge.remove_worktree(merge_engine) == ["x: denied"]
+    assert calls == [(merge_engine.repo_root, merge_engine.worktree)]
+
+
+def test_remove_worktree_skips_a_missing_worktree(merge_engine, monkeypatch):
+    from sousbot import merge
+    monkeypatch.setattr(merge.worktree, "remove_worktree",
+                        lambda *a: (_ for _ in ()).throw(AssertionError("called")))
+    assert merge.remove_worktree(merge_engine) == []
 
 
 def test_recent_push_waits_without_review(merge_engine, fake_gh, monkeypatch):

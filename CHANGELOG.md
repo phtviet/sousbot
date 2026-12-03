@@ -20,6 +20,9 @@
   created, retrying from inside Codex's sandbox where the host cannot. Anything that
   still cannot be removed is left in place and listed by path; the branch and the
   task's progress are then kept.
+- After a merge, the runner removes the task worktree the same way, including files the
+  sandbox user created; anything it cannot remove is listed in the task's result
+  instead of failing the task.
 - Brief 0001: R11 describes the worktree toolchain. Task t11's done_when adds resuming
   a failure at the pr_open step and resuming cleanup after a merge.
 
