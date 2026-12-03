@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.19 - 2026-12-04
+
+- CI runs once per push: on pull requests, and on pushes to `main` only, instead of
+  on every push and again for its pull request. A newer push to a pull request
+  cancels the run it replaces. It can also be started by hand. Job names are
+  unchanged, so required status checks keep matching.
+
 ## 0.0.18 - 2026-12-03
 
 - The runner's own test run (the recheck) now runs inside Codex's sandbox on Windows.
