@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+import sys
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
@@ -115,6 +116,21 @@ def worktree_python(workdir: Path) -> Path:
     return venv / "bin" / "python"
 
 
+def probe_python(workdir: Path) -> Path | None:
+    """The interpreter to probe the sandbox with, or None when there is none.
+
+    The worktree's own Python when setup made a `.venv`. Without one, on Windows
+    there is nothing the sandbox user can run; elsewhere the sandbox can run the
+    runner's own Python, so a worktree without a `.venv` keeps its sandbox.
+    """
+    python = worktree_python(workdir)
+    if python.exists():
+        return python
+    if os.name != "nt":
+        return Path(sys.executable)
+    return None
+
+
 def resolve_program(workdir: Path, program: str, env: dict[str, str]) -> str | None:
     """Find `program` on the PATH the test runs with, not the runner's."""
     path = env.get("PATH")
@@ -135,9 +151,9 @@ def sandbox_problem(workdir: Path, codex: str = "codex", env: dict[str, str] | N
     found = shutil.which(codex)
     if not found:
         return f"{codex} not found on PATH"
-    python = worktree_python(workdir)
-    if not python.exists():
-        return f"no Python at {python} to probe the sandbox with"
+    python = probe_python(workdir)
+    if python is None:
+        return f"no Python at {worktree_python(workdir)} to probe the sandbox with"
     probe = [*sandbox_prefix(found, workdir), str(python), "-c", f"print('{SANDBOX_MARKER}')"]
     try:
         result = subprocess.run(probe, cwd=workdir, capture_output=True, text=True, encoding="utf-8",

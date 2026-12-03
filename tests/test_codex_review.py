@@ -129,3 +129,11 @@ def test_old_reaction_is_not_a_review_of_latest_push():
 
 def test_old_failed_review_cannot_fail_current_completed_review():
     assert review_state([marker(status="failed", sha="old"), marker()], [], [], "head", 601).status == "clean"
+
+
+def test_settled_legacy_findings_complete_the_review():
+    # No marker and no thumbs up: Codex delivered its findings and all are settled.
+    result = review_state([], [], [finding()], "head", 1, eyes_seen=True, closed_ids={42})
+    assert result.status == "clean"
+    # An unsettled one still blocks.
+    assert review_state([], [], [finding()], "head", 1, eyes_seen=True).status == "findings"

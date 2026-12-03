@@ -83,6 +83,7 @@ def test_sandboxed_program_is_passed_by_full_path(repo: Path, tmp_path: Path, fa
     assert Path(program) == shim and rest == ["--flag"]  # Path: Windows may say .CMD
 
 
+@pytest.mark.skipif(os.name != "nt", reason="on Windows only the worktree's own Python can run in the sandbox")
 def test_without_the_worktrees_python_the_run_is_unsandboxed_and_says_why(repo: Path, fake_codex) -> None:
     base = add_change(repo, {"a.txt": "a\n"})
     result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
@@ -90,6 +91,14 @@ def test_without_the_worktrees_python_the_run_is_unsandboxed_and_says_why(repo: 
     assert fake_codex.calls("sandbox") == []
     assert "no Python at" in result.test.sandbox_note and ".venv" in result.test.sandbox_note
     assert "sandboxed: no (no Python at" in result.summary()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="elsewhere the runner's own Python can probe the sandbox")
+def test_without_a_venv_the_run_stays_sandboxed_off_windows(repo: Path, fake_codex) -> None:
+    base = add_change(repo, {"a.txt": "a\n"})
+    result = recheck(repo, base=base, test_command=TEST_COMMAND, stop_globs=[])
+    assert result.verified == "yes" and result.sandboxed == "yes"
+    assert fake_codex.calls("sandbox") != []
 
 
 def test_failing_tests_mean_not_verified_whatever_the_worker_claims(repo: Path, fake_codex, monkeypatch) -> None:
@@ -291,3 +300,23 @@ def test_relative_path_entries_mean_the_worktree(repo: Path, tmp_path: Path, mon
     path = "bin" + os.pathsep + str(runner_bin) + os.pathsep + os.environ.get("PATH", "")
     run = run_test_command(repo, "mytool", env={"PATH": path}, use_sandbox=False)
     assert run.exit_code == 7
+
+
+def test_probe_python_prefers_the_worktree_venv(tmp_path):
+    from sousbot.recheck import probe_python, worktree_python
+    python = worktree_python(tmp_path)
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    assert probe_python(tmp_path) == python
+
+
+def test_probe_python_without_a_venv(tmp_path):
+    import os
+    import sys
+    from sousbot.recheck import probe_python
+    if os.name == "nt":
+        # The sandbox user cannot run the owner's Python on Windows.
+        assert probe_python(tmp_path) is None
+    else:
+        # Elsewhere a worktree without a .venv keeps its sandbox via the runner's Python.
+        assert probe_python(tmp_path) == Path(sys.executable)

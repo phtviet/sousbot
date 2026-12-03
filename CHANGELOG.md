@@ -24,6 +24,11 @@
   is visible yet is never read as clean: the runner waits, and stops for the owner
   after 30 minutes.
 
+- Off Windows, a worktree without a `.venv` keeps its sandboxed recheck: the probe falls
+  back to the runner's own Python, which the sandbox can run there.
+- A review without a marker or thumbs up whose findings on the head commit are all
+  settled (resolved or accepted) counts as done, instead of waiting until it times out.
+
 ## 0.0.17 - 2026-12-03
 
 - On Windows, Codex workers can run the tests inside Codex's sandbox. The sandbox user

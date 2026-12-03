@@ -98,6 +98,10 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     if not saw_marker:
         if findings:
             return ReviewState("findings", findings=findings, started=True)
+        if commented_on_head:
+            # Codex delivered its comments on this commit and every finding among
+            # them is settled (resolved or accepted): the review is done.
+            return ReviewState("clean")
         if "+1" in usable:
             return ReviewState("clean")
         if not started and age >= 600:
