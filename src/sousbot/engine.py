@@ -579,6 +579,9 @@ def apply_decision(store: RunStore, task_id: str, decision: dict) -> dict:
         store.append_log({"type": "stop", "task": task_id,
                           "reason": changes["reason"], "at": iso(now())})
     result = store.update_task(task_id, **changes)
+    if (result.get("needs") or {}).get("kind") == "owner":
+        store.append_log({"type": "owner_question", "task": task_id,
+                          "needs": result["needs"], "at": iso(now())})
     notify.sync(store)
     store.write_summary()
     return result

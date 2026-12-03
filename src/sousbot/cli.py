@@ -71,6 +71,10 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
 
             ctx = load_context(root, Path(state["tasks_file"]), args.id)
             line += f" (runner pid {spawn_runner(ctx)})"
+    if state.get("status") == "needs_planner":
+        from sousbot.taskcmd import ensure_notifier
+
+        ensure_notifier(store, args.id)
     if state.get("reason"):
         line += f" ({state['reason']})"
     print(line)
@@ -117,7 +121,8 @@ def cmd_task_run(args: argparse.Namespace) -> int:
     if root is None:
         print("not a git repository")
         return 1
-    return run_task(root, args.tasks_file, args.id, watch_planner=True)
+    return run_task(root, args.tasks_file, args.id, watch_planner=True,
+                    notify_only=args.notify_only)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -163,6 +168,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = task_commands.add_parser("_run")
     run.add_argument("tasks_file", type=Path)
     run.add_argument("id")
+    run.add_argument("--notify-only", action="store_true", help=argparse.SUPPRESS)
     run.set_defaults(func=cmd_task_run)
     return parser
 

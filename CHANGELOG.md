@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.22 - 2026-12-04
+
+- Keep a delivery-only notifier after task pauses and stops, retry pending map-issue
+  posts, and log undelivered keys when its 24-hour limit is reached.
+- Restart notification monitoring for owner decisions and retry delivery from task
+  start and wait. A live notifier does not prevent task resume.
+
 ## 0.0.21 - 2026-12-04
 
 - Keep triage findings and decision checks across owner questions, including the

@@ -56,6 +56,7 @@ WAIT_DEFAULT_S = 540
 WAIT_POLL_S = 1.0
 SYNC_TIMEOUT_S = 20 * 60
 MAX_LINES = 20
+NOTIFIER_MAX_S = 24 * 60 * 60
 # Steps that talk to the network; a failure there can be retried with task start.
 RETRYABLE_STEPS = ("setup", "push", "pr", "pr_open", "merged_cleanup")
 
@@ -148,10 +149,13 @@ def start_task(
     spawn: Callable[[TaskContext], int] = spawn_runner,
 ) -> Outcome:
     ctx = load_context(repo_root, tasks_path, task_id)
-    with claim(ctx) as claimed:
-        if not claimed:
-            return Outcome(1, f"refused: another sousbot task start for {task_id} is in progress")
-        return _start_claimed(ctx, repo_root, task_id, fresh, spawn)
+    try:
+        with claim(ctx) as claimed:
+            if not claimed:
+                return Outcome(1, f"refused: another sousbot task start for {task_id} is in progress")
+            return _start_claimed(ctx, repo_root, task_id, fresh, spawn)
+    finally:
+        notify.sync(ctx.store)
 
 
 def _start_claimed(
@@ -165,7 +169,6 @@ def _start_claimed(
     if reason:
         ctx.store.append_log({"type": "brake", "task": task_id, "brake": "stop_file",
                               "reason": reason, "at": iso(now())})
-        notify.sync(ctx.store)
         return Outcome(1, f"refused: {reason}")
 
     slug = github.repo_slug(repo_root)
@@ -174,7 +177,7 @@ def _start_claimed(
     if pr_state == "merged":
         if (local and local.get("step") in ("pr_open", "merged_cleanup") and local.get("status") != DONE
                 and (local.get("pr") or {}).get("number") == pr.number):
-            if local.get("status") == RUNNING and pid_alive(local.get("pid")):
+            if local.get("status") == RUNNING and runner_alive(local):
                 return Outcome(1, f"refused: {task_id} is already running")
             ctx.store.update_task(task_id, status=RUNNING, step="merged_cleanup", error=None, runner=None)
             pid = spawn(ctx)
@@ -211,13 +214,12 @@ def _start_claimed(
     if reason and not finishing:
         ctx.store.append_log({"type": "brake", "task": task_id, "brake": "budget",
                               "reason": reason, "at": iso(now())})
-        notify.sync(ctx.store)
         return Outcome(1, f"refused: {reason}")
 
     if local is not None and fresh:
         if pr_state == "open":
             return Outcome(1, f"refused: --fresh would abandon the open PR {pr.url}")
-        if local.get("status") == RUNNING and pid_alive(local.get("pid")):
+        if local.get("status") == RUNNING and runner_alive(local):
             return Outcome(1, f"refused: {task_id} is running (pid {local.get('pid')})")
         other = _foreign_worktree_branch(ctx)
         if other is not None:
@@ -250,7 +252,7 @@ def _start_claimed(
     if local is not None:
         status = local.get("status")
         if status == RUNNING:
-            if pid_alive(local.get("pid")):
+            if runner_alive(local):
                 return Outcome(1, f"refused: {task_id} is already running (pid {local.get('pid')})")
             if local.get("worker_pid"):
                 # The dead runner's worker may still be running in the worktree.
@@ -331,32 +333,69 @@ def make_engine(ctx: TaskContext) -> Engine:
     return engine
 
 
-def run_task(repo_root: Path, tasks_path: Path, task_id: str, *, watch_planner: bool = False) -> int:
-    ctx = load_context(repo_root, tasks_path, task_id)
-    state = make_engine(ctx).run()
-    # Keep the reminder alive after the engine yields. A planner command replaces
-    # needs.since or clears needs; this watcher never advances a task itself.
-    since = (state.get("needs") or {}).get("since")
-    if watch_planner and state.get("status") == NEEDS_PLANNER and ctx.config.map_issue is not None:
-        while since:
-            current = ctx.store.task_state(task_id) or {}
-            if current.get("status") != NEEDS_PLANNER:
-                break
-            since = (current.get("needs") or {}).get("since")
-            if not since:
-                break
-            notify.sync(ctx.store)
-            ctx.store.write_summary()
-            delivered = {r["key"] for r in ctx.store.read_log() if r.get("type") == "notification"}
-            required = {f"waiting-{task_id}-{since}"}
-            if (current.get("needs") or {}).get("kind") == "owner":
-                required.add(f"owner-{task_id}-{since}")
-            latest = ctx.store.task_state(task_id) or {}
-            if (latest.get("needs") or {}).get("since") != since:
-                continue
-            if required <= delivered:
-                break
+def runner_alive(state: dict) -> bool:
+    pid = state.get("pid")
+    return pid != state.get("notifier_pid") and pid_alive(pid)
+
+
+def ensure_notifier(store: RunStore, task_id: str) -> int | None:
+    """Start a delivery-only process when this task has no live notifier."""
+    store.ensure()
+    with store._lock(store.path / f"notifier-{task_id}.lock"):
+        state = store.task_state(task_id) or {}
+        if pid_alive(state.get("notifier_pid")):
+            return state["notifier_pid"]
+        if not notify.pending_keys(store, task_id):
+            return None
+        argv = runner_argv("task", "_run", state["tasks_file"], task_id, "--notify-only")
+        pid = spawn_detached(argv, store.repo_root, store.workers_dir / f"{task_id}-notifier.log")
+        store.update_task(task_id, notifier_pid=pid)
+        return pid
+
+
+def watch_notifications(store: RunStore, task_id: str) -> None:
+    """Retry delivery without advancing the task, for at most 24 hours."""
+    store.ensure()
+    lock = store.path / f"notifier-{task_id}.lock"
+    pid = os.getpid()
+    with store._lock(lock):
+        state = store.task_state(task_id) or {}
+        other = state.get("notifier_pid")
+        if other != pid and pid_alive(other):
+            return
+        store.update_task(task_id, notifier_pid=pid)
+    deadline = time.monotonic() + NOTIFIER_MAX_S
+    try:
+        while True:
+            notify.sync(store)
+            store.write_summary()
+            # Coordinate exit with task decide starting a replacement watcher.
+            with store._lock(lock):
+                pending = notify.pending_keys(store, task_id)
+                if not pending or time.monotonic() >= deadline:
+                    if pending:
+                        store.append_log({"type": "notification_abandoned", "task": task_id,
+                                          "keys": pending, "at": iso(now())})
+                    store.update_task(task_id, notifier_pid=None)
+                    return
             time.sleep(WAIT_POLL_S)
+    finally:
+        with store._lock(lock):
+            if (store.task_state(task_id) or {}).get("notifier_pid") == pid:
+                store.update_task(task_id, notifier_pid=None)
+
+
+def run_task(
+    repo_root: Path, tasks_path: Path, task_id: str, *,
+    watch_planner: bool = False, notify_only: bool = False,
+) -> int:
+    ctx = load_context(repo_root, tasks_path, task_id)
+    if notify_only:
+        watch_notifications(ctx.store, task_id)
+        return 0
+    state = make_engine(ctx).run()
+    if watch_planner:
+        watch_notifications(ctx.store, task_id)
     return 0 if state.get("status") in (DONE, STOPPED, NEEDS_PLANNER) else 1
 
 
@@ -488,7 +527,7 @@ def report(task_id: str, state: dict | None) -> dict:
         "elapsed_s": round(_elapsed(state)),
     }
     if status == RUNNING:
-        if state.get("pid") and not pid_alive(state.get("pid")):
+        if state.get("pid") and not runner_alive(state):
             result["status"] = FAILED
             result["error"] = (
                 f"the runner process ended during step {state.get('step')}; "
@@ -510,6 +549,9 @@ def report(task_id: str, state: dict | None) -> dict:
 
 def wait_task(repo_root: Path, task_id: str, timeout_s: float = WAIT_DEFAULT_S) -> dict:
     deadline = time.monotonic() + max(0.0, timeout_s)
+    store = find_store_for_task(repo_root, task_id)
+    if store:
+        notify.sync(store)
     while True:
         store = find_store_for_task(repo_root, task_id)
         state = store.task_state(task_id) if store else None
