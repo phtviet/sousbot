@@ -39,6 +39,7 @@ from sousbot.state import RunStore, iso, now, parse_iso, worker_run_record
 from sousbot.stoplist import SousbotConfig
 from sousbot.tasks import Task, TaskList
 from sousbot.worker import Worker, WorkerError, WorkerRequest
+from sousbot.worktree import task_env  # offline, and on Windows the worktree's own uv and Python
 
 RUNNING = "running"
 NEEDS_PLANNER = "needs_planner"
@@ -63,11 +64,6 @@ def worker_runs_counted(store: RunStore) -> int:
     """Worker runs in the run log, plus finished ones still waiting for their recheck."""
     pending = sum(1 for t in store.read_state()["tasks"].values() if isinstance(t, dict) and t.get("pending_record"))
     return store.worker_runs_used() + pending
-
-
-def task_env(worktree: Path) -> dict[str, str]:
-    """Workers and the recheck run offline against dependencies installed at setup."""
-    return {"UV_OFFLINE": "1", "UV_CACHE_DIR": str(worktree / ".uv-cache")}
 
 
 @dataclass

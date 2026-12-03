@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.0.17 - 2026-12-03
+
+- On Windows, Codex workers can run the tests inside Codex's sandbox. The sandbox user
+  cannot read the owner's profile, so setup now gives each worktree its own toolchain
+  on the host: uv copied into `.tools`, a uv-managed Python installed into `.uv-python`
+  with `--no-bin --no-registry`, then `uv sync`, with the uv cache and Python inside
+  the worktree. Setup fails if `.venv` still points at a Python outside the worktree.
+  Workers and the recheck get `PATH`, `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`,
+  `UV_PYTHON_PREFERENCE=only-managed`, `UV_OFFLINE=1`, `TEMP` and `TMP`, all pointing
+  inside the worktree. `.tools/`, `.tmp/` and `.uv-python/` are excluded from git, so
+  no commit can pick them up. Other systems are unchanged.
+- Process trees are stopped without `taskkill`, which the sandbox denies. On Windows a
+  child starts suspended inside its own Job object, and stopping it ends the whole
+  job, including tools left running after the child exits. A tree known only by its
+  pid (a dead runner's worker) is found with a process snapshot and each process is
+  stopped with `TerminateProcess`.
+- `task start --fresh` removes the old worktree including files the sandbox user
+  created, retrying from inside Codex's sandbox where the host cannot. Anything that
+  still cannot be removed is left in place and listed by path; the branch and the
+  task's progress are then kept.
+- After a merge, the runner removes the task worktree the same way, including files the
+  sandbox user created; anything it cannot remove is listed in the task's result
+  instead of failing the task.
+- Brief 0001: R11 describes the worktree toolchain. Task t11's done_when adds resuming
+  a failure at the pr_open step and resuming cleanup after a merge.
+
 ## 0.0.16 - 2026-12-03
 
 - Wait for CI and Codex after opening a task PR. Read commit-specific review

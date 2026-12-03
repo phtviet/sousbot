@@ -173,6 +173,10 @@ For agents: build and review against this. It may be as long as it needs to be.
     and no network access, `--json` events saved to the run folder, and
     `--output-schema` set to the handoff schema. Builders and fixers run at medium
     reasoning, reviewers at high. The reviewer returns findings ranked P0 to P3.
+    On Windows, where the sandbox cannot read the owner's profile, the runner first gives
+    the worktree its own toolchain (a copy of uv, a uv-managed Python, the uv cache and a
+    temp folder, all inside the worktree and excluded from git) and points the workers'
+    `PATH`, uv settings and `TEMP` at it.
 12. Recheck, done by the runner itself after every build and fix:
     - runs the task's `test_command` in the worktree and records the exit code. The
       test run executes code nobody reviewed (dependencies, scripts), so it runs inside

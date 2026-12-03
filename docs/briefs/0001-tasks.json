@@ -211,7 +211,7 @@
       "id": "t11-watch",
       "bootstrap": false,
       "goal": "Stall detection (R14), owner questions and `waiting for the planner` on the map issue (R15), brake reasons posted on the map issue (R17), resume rules (R18) and the per-run summary record (R19).",
-      "done_when": "A worker with no events for 10 minutes and no running command, or one command running over 30 minutes, gives needs_planner with `likely stall`, the elapsed time and the last event; 30 minutes in needs_planner posts `waiting for the planner`; every brake posts its reason; merged tasks are skipped and a task mid-flight elsewhere restarts from its beginning; the summary record has total time, fix rounds, stops and paused time.",
+      "done_when": "A worker with no events for 10 minutes and no running command, or one command running over 30 minutes, gives needs_planner with `likely stall`, the elapsed time and the last event; 30 minutes in needs_planner posts `waiting for the planner`; every brake posts its reason; merged tasks are skipped and a task mid-flight elsewhere restarts from its beginning; the summary record has total time, fix rounds, stops and paused time; a failure at the pr_open step can be resumed through `task start`, and cleanup after a merge is resumed before the already-merged shortcut.",
       "files": [
         "src/sousbot/stall.py",
         "src/sousbot/notify.py",

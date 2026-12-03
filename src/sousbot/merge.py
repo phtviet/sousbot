@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from time import sleep
 
-from sousbot import github, gitops
+from sousbot import github, gitops, worktree
 from sousbot.codex_review import review_state
 from sousbot.state import now, parse_iso
 
@@ -12,9 +12,14 @@ POLL_SECONDS = 15
 CI_TIMEOUT_SECONDS = 30 * 60
 
 
-def remove_worktree(engine) -> None:
-    if engine.worktree.exists():
-        gitops.git(engine.repo_root, "worktree", "remove", str(engine.worktree))
+def remove_worktree(engine) -> list[str]:
+    """Remove the task worktree, including files Codex's sandbox user created.
+
+    Returns what could not be removed, one "path: reason" each.
+    """
+    if engine.worktree.exists() or engine.worktree.is_symlink():
+        return worktree.remove_worktree(engine.repo_root, engine.worktree)
+    return []
 
 
 def _cleanup(engine, slug, pr) -> None:
@@ -23,8 +28,9 @@ def _cleanup(engine, slug, pr) -> None:
     if pr.head != branch or not branch.startswith("task/"):
         raise github.GitHubError("refusing to delete a branch other than the task branch")
     github.delete_branch(slug, branch)
-    remove_worktree(engine)
-    engine.update(status="done", reason="merged", merged_head_sha=pr.head_sha)
+    left = remove_worktree(engine)
+    reason = "merged" if not left else "merged; worktree not fully removed: " + "; ".join(left)
+    engine.update(status="done", reason=reason, merged_head_sha=pr.head_sha, cleanup_left=left)
 
 
 def step_merge(engine, state: dict) -> None:

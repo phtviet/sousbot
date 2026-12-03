@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import signal
 import subprocess
 import threading
 import time
@@ -21,6 +20,8 @@ from typing import Callable, Protocol
 
 from sousbot.events import EventSummary, parse_events_file
 from sousbot.handoff import WORKER_OUTPUT_SCHEMA
+from sousbot.proctree import kill_tree, start_process
+from sousbot.proctree import popen_group_kwargs, stop_process_tree  # noqa: F401 - still importable from here
 from sousbot.state import now
 
 ROLES = ("builder", "reviewer", "fixer")
@@ -92,52 +93,6 @@ def find_executable(name: str) -> str:
     return found
 
 
-def kill_tree(process: subprocess.Popen) -> None:
-    """Stop a process and its children (Codex starts shells and tools)."""
-    if os.name != "nt":
-        # The group can outlive its leader (a tool left running in the background),
-        # so signal it even when the leader has already exited.
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-    if process.poll() is not None:
-        return
-    if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/T", "/F", "/PID", str(process.pid)],
-            capture_output=True,
-            check=False,
-        )
-    else:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            process.kill()
-    try:
-        process.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        process.kill()
-
-
-def stop_process_tree(pid: int) -> None:
-    """Stop a worker left running by a runner that died (only its pid is known)."""
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, check=False)
-        return
-    try:
-        os.killpg(pid, signal.SIGKILL)  # workers lead their own process group
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-def popen_group_kwargs() -> dict:
-    """Start a child in its own process group so it can be stopped as a whole."""
-    if os.name == "nt":
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    return {"start_new_session": True}
-
-
 def _write_stdin(process: subprocess.Popen, data: bytes) -> None:
     assert process.stdin is not None
     try:
@@ -193,14 +148,13 @@ class CodexWorker:
         started = time.monotonic()
         timed_out = False
         with open(request.events_path, "wb") as events, open(request.stderr_path, "wb") as errors:
-            process = subprocess.Popen(
+            process = start_process(
                 command,
                 cwd=request.workdir,
                 stdin=subprocess.PIPE,
                 stdout=events,
                 stderr=errors,
                 env=env,
-                **popen_group_kwargs(),
             )
             if request.on_start is not None:
                 request.on_start(process.pid)

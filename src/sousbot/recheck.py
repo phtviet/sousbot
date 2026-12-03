@@ -25,7 +25,7 @@ from sousbot import gitops
 from sousbot.handoff import parse_worker_output
 from sousbot.secrets import SecretHit, scan_diff
 from sousbot.stoplist import stop_file_matches
-from sousbot.worker import kill_tree, popen_group_kwargs
+from sousbot.proctree import kill_tree, start_process
 
 SANDBOX_PROFILE = ":workspace"
 SANDBOX_MARKER = "sousbot-sandbox-ok"
@@ -152,14 +152,13 @@ def run_test_command(
     timed_out = False
     with open(output_file, "wb") as out:
         try:
-            process = subprocess.Popen(
+            process = start_process(
                 command,
                 cwd=workdir,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=subprocess.STDOUT,
                 env={**os.environ, **(env or {})},
-                **popen_group_kwargs(),
             )
         except OSError as exc:
             return TestRun(command=argv, exit_code=None, sandboxed=sandboxed, output_tail=str(exc))
