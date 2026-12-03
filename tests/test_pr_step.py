@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from conftest import git
+from conftest import git, simple_task, write_tasks
 from sousbot.engine import apply_decision
 from sousbot.prbody import pr_title
 from sousbot.state import RunStore
@@ -31,7 +31,7 @@ def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_g
     state = run(project)
 
     assert state["status"] == "stopped" and state["step"] == "pr_open"
-    assert state["reason"] == "PR open, ready for your review: https://github.com/acme/app/pull/1"
+    assert state["reason"] == "CI still pending 30 minutes after the latest push; ready for your review"
     assert state["pr"] == {"number": 1, "url": "https://github.com/acme/app/pull/1"}
 
     pushed = git(origin(project), "rev-parse", "task/0001-a")
@@ -40,6 +40,7 @@ def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_g
 
     (pr,) = fake_gh.state()["pulls"]
     assert pr["head"]["ref"] == "task/0001-a" and pr["base"]["ref"] == "main"
+    assert not pr.get("merged")
     assert pr["title"] == "a: Make the check pass"
     body = pr["body"]
     assert "\nDoor: two-way\n" in body
@@ -66,6 +67,20 @@ def test_accepted_findings_become_follow_ups(project: Path, fake_codex, fake_gh)
     body = fake_gh.state()["pulls"][0]["body"]
     assert "- Later finding: Rename result.txt (P3)." in body
     assert "the planner accepted the work" in body
+
+
+def test_stop_task_opens_pr_for_owner_and_never_merges(project: Path, fake_codex, fake_gh) -> None:
+    task = simple_task("a")
+    task["level"] = "stop"
+    write_tasks(project, [task])
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    main_before = git(origin(project), "rev-parse", "main")
+    state = run(project)
+    assert state["status"] == "stopped" and state["step"] == "pr_open"
+    assert state["reason"] == "PR open, ready for your review: https://github.com/acme/app/pull/1"
+    assert not fake_gh.state()["pulls"][0].get("merged")
+    assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
+    assert git(origin(project), "rev-parse", "main") == main_before
 
 
 def test_one_way_door_wins(project: Path, fake_codex, fake_gh) -> None:
@@ -199,7 +214,7 @@ def test_comment_posted_but_answer_lost_is_not_posted_again(project: Path, fake_
     assert "<!-- sousbot-handoff:brief-0001/a-02-reviewer -->" in bodies[1]
 
 
-def test_task_left_running_at_the_pr_end_step_still_ends_stopped(project: Path, fake_codex, fake_gh) -> None:
+def test_task_left_running_at_merge_stops_when_ci_times_out(project: Path, fake_codex, fake_gh) -> None:
     fake_codex.set({"builder": [PASS], "reviewer": [{}]})
     state = run(project)
     store = RunStore.for_brief(project, "0001")

@@ -1,0 +1,95 @@
+import json
+
+import pytest
+
+from sousbot.codex_review import BOT, review_state
+
+
+def marker(sha="head", status="completed", unresolved=False, reason=""):
+    return {"user": {"login": BOT}, "body": '<!-- codex-review-state:v1 ' + json.dumps(
+        {"commit_sha": sha, "status": status, "has_unresolved_findings": unresolved, "reason": reason}) + ' -->'}
+
+
+@pytest.mark.parametrize("sha,status,expected", [
+    ("head", "completed", "clean"), ("old", "completed", "absent"),
+    ("head", "running", "waiting"), ("head", "failed", "failed"),
+])
+def test_marker_requires_current_completed_review(sha, status, expected):
+    result = review_state([marker(sha, status)], [], [], "head", 601)
+    assert result.status == expected
+
+
+def test_failed_reason_and_unresolved_findings():
+    assert review_state([marker(status="failed", reason="quota used up")], [], [], "head", 999).reason == "quota used up"
+    assert review_state([marker(unresolved=True)], [], [], "head", 1).status == "findings"
+
+
+@pytest.mark.parametrize("age,reactions,expected", [
+    (599, [], "waiting"), (600, [], "absent"),
+    (1799, [{"content": "eyes", "user": {"login": BOT}}], "waiting"),
+    (1800, [{"content": "eyes", "user": {"login": BOT}}], "timeout"),
+    (601, [{"content": "eyes", "user": {"login": "someone"}}], "absent"),
+    (1, [{"content": "+1", "user": {"login": BOT}}], "clean"),
+])
+def test_fallback_deadlines(age, reactions, expected):
+    assert review_state([], reactions, [], "head", age).status == expected
+
+
+def test_marker_wins_over_thumbs_up_and_other_authors():
+    thumbs = [{"content": "+1", "user": {"login": BOT}}]
+    assert review_state([marker(status="running")], thumbs, [], "head", 601).status == "waiting"
+    forged = marker()
+    forged["user"]["login"] = "someone"
+    assert review_state([forged], [], [], "head", 600).status == "absent"
+
+
+def test_stale_marker_does_not_disable_current_emoji_fallback():
+    thumbs = [{"content": "+1", "user": {"login": BOT}, "created_at": "2026-12-02T00:00:01Z"}]
+    assert review_state([marker("old")], thumbs, [], "head", 601,
+                        pushed_at="2026-12-02T00:00:00Z").status == "clean"
+
+
+@pytest.mark.parametrize("status", ["completed", "running", "failed"])
+@pytest.mark.parametrize("age,expected", [(599, "waiting"), (600, "absent"), (601, "absent"), (1800, "absent")])
+def test_stale_marker_is_ignored_without_eyes(status, age, expected):
+    result = review_state([marker("old", status)], [], [], "head", age)
+    assert result.status == expected
+    assert not result.started
+
+
+@pytest.mark.parametrize("age,expected", [(601, "waiting"), (1799, "waiting"), (1800, "timeout")])
+def test_stale_marker_with_current_eyes_waits_for_review(age, expected):
+    eyes = [{"content": "eyes", "user": {"login": BOT}, "created_at": "2026-12-02T00:00:01Z"}]
+    result = review_state([marker("old")], eyes, [], "head", age,
+                          pushed_at="2026-12-02T00:00:00Z")
+    assert result.status == expected
+    assert result.started
+
+
+def test_current_marker_beats_stale_marker_and_old_findings():
+    comments = [marker(), marker("old", unresolved=True)]
+    findings = [{"commit_id": "old", "body": "[P1] Old issue", "user": {"login": BOT}}]
+    assert review_state(comments, [], findings, "head", 601).status == "clean"
+
+
+def test_malformed_marker_is_not_approval():
+    broken = {"user": {"login": BOT}, "body": "<!-- codex-review-state:v1 {broken} -->"}
+    assert review_state([broken], [], [], "head", 601).status == "waiting"
+
+
+def test_review_comments_block_emoji_approval():
+    comments = [{"id": 1, "commit_id": "head", "body": "[P1] Fix this", "user": {"login": BOT}}]
+    thumbs = [{"content": "+1", "user": {"login": BOT}}]
+    result = review_state([], thumbs, comments, "head", 601)
+    assert result.status == "findings"
+    assert result.findings[0]["priority"] == "P1"
+
+
+def test_old_reaction_is_not_a_review_of_latest_push():
+    reaction = {"content": "+1", "user": {"login": BOT}, "created_at": "2026-12-01T00:00:00Z"}
+    assert review_state([], [reaction], [], "head", 601,
+                        pushed_at="2026-12-02T00:00:00Z").status == "absent"
+
+
+def test_old_failed_review_cannot_fail_current_completed_review():
+    assert review_state([marker(status="failed", sha="old"), marker()], [], [], "head", 601).status == "clean"

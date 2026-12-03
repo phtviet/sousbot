@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from sousbot import github, gitops
+from sousbot import github, gitops, merge
 from sousbot.brakes import (
     BRAKE_BUDGET,
     BRAKE_FIX_ROUNDS,
@@ -92,9 +92,7 @@ class Engine:
             "fix": self.step_fix,
             "push": self.step_push,
             "pr": self.step_pr,
-            "pr_open": lambda state: self.stop(
-                f"PR open, ready for your review: {(state.get('pr') or {}).get('url')}"
-            ),
+            "pr_open": lambda state: merge.step_merge(self, state),
             **self.handlers,
         }
 
@@ -418,7 +416,8 @@ class Engine:
                 f"refs/heads/{branch}:refs/heads/{branch}", check=False,
             )
             if result.returncode == 0:
-                self.update(step="pr", pushed_sha=gitops.head_sha(self.worktree))
+                self.update(step="pr", pushed_sha=gitops.head_sha(self.worktree),
+                            pushed_at=iso(now()), codex_started_sha=None)
                 return
             last = (result.stderr or result.stdout).strip()
             if "rejected" in last:
@@ -507,8 +506,7 @@ class Engine:
                 github.comment(slug, pr["number"], f"{text}\n{HANDOFF_MARKER.format(run=self.store.run_id, stem=stem)}\n")
             posted.append(stem)
             self.update(posted_handoffs=posted)
-        # One update: a crash can never leave the task running at the end step.
-        self.stop(f"PR open, ready for your review: {pr['url']}", step="pr_open")
+        self.update(step="pr_open")
 
     def load_handoff(self, stem: str) -> dict:
         return json.loads((self.store.handoffs_dir / f"{stem}.json").read_text(encoding="utf-8"))
@@ -584,10 +582,15 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         raise DecisionError(f"{kind} needs a triage, but the task needs a {needs.get('kind')}")
 
     if kind == "accept":
+        if needs.get("step") == "pr_open" and any(
+            finding.get("priority") in ("P0", "P1") for finding in needs.get("findings", [])
+        ):
+            raise DecisionError("cannot accept: Codex has unresolved P0 or P1 findings")
         last = state.get("last_recheck") or {}
         if last.get("verified") != "yes":
             raise DecisionError("cannot accept: the runner's last test run did not pass")
-        return dict(common, status=RUNNING, step="push")
+        return dict(common, status=RUNNING,
+                    step="pr_open" if needs.get("step") == "pr_open" else "push")
 
     findings = needs.get("findings", [])
     chosen = decision.get("findings")
