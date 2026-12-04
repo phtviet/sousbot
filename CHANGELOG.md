@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.20 - 2026-12-04
+
+- Brief 0001's worker-run budget is raised from 28 to 56 (R17). t10 and t11 used 6 and
+  8 worker runs, 14 of 28 in total; at that rate t12 to t16 need about 35 more.
+
 ## 0.0.19 - 2026-12-04
 
 - CI runs once per push: on pull requests, and on pushes to `main` only, instead of

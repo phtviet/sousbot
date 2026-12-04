@@ -1,6 +1,6 @@
 {
   "brief": "docs/briefs/0001-core-loop.md",
-  "worker_run_budget": 28,
+  "worker_run_budget": 56,
   "tasks": [
     {
       "id": "t01-tasklist",
