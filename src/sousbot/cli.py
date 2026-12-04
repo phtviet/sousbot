@@ -128,12 +128,34 @@ def cmd_task_run(args: argparse.Namespace) -> int:
     return run_task(root, args.tasks_file, args.id)
 
 
+def cmd_init(args: argparse.Namespace) -> int:
+    from sousbot.init import initialize
+    from sousbot.gitops import git
+
+    result = git(Path.cwd(), "rev-parse", "--show-toplevel", check=False)
+    if result.returncode:
+        print("not a git repository")
+        return 1
+    return initialize(Path(result.stdout.strip()))
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    from sousbot.setup import check_setup
+
+    return check_setup()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sousbot")
     parser.add_argument(
         "--version", action="version", version=f"sousbot {version('sousbot')}"
     )
     commands = parser.add_subparsers(dest="command")
+
+    init = commands.add_parser("init", help="initialize this repository (R3)")
+    init.set_defaults(func=cmd_init)
+    setup = commands.add_parser("setup", help="check local tools and GitHub protection (R2)")
+    setup.set_defaults(func=cmd_setup)
 
     tasks = commands.add_parser("tasks", help="work with task lists")
     tasks_commands = tasks.add_subparsers(dest="tasks_command", required=True)

@@ -85,6 +85,9 @@ def fake_codex(tmp_path: Path, fake_bin: Path, monkeypatch: pytest.MonkeyPatch) 
 def git(cwd: Path, *args: str) -> str:
     import subprocess
 
+    # Fixture pushes seed test remotes, including main; real runner pushes use gitops.
+    if args and args[0] == "push":
+        args = ("push", "--no-verify", *args[1:])
     result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
     return result.stdout.strip()
 
@@ -189,6 +192,8 @@ def project(tmp_path: Path, fake_codex, fake_gh, monkeypatch) -> Path:
     (repo / ".gitignore").write_text(".sousbot/\n", encoding="utf-8")
     (repo / "check.py").write_text(CHECK_SCRIPT, encoding="utf-8")
     write_tasks(repo, [simple_task("a"), simple_task("b", ["a"])])
+    from sousbot.init import enable_hook
+    assert enable_hook(repo)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "set up")
     git(repo, "remote", "add", "origin", str(origin))

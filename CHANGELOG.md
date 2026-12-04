@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.22 - 2026-12-04
+
+- Add `sousbot init` to preserve repository instructions and Claude permission
+  rules while adding missing defaults, ignore local runs, and enable the
+  protected-branch pre-push guard. Existing hooks require consent; conflicting
+  content is shown and kept.
+- Add `sousbot setup` checks for tools, logins, plugin installation, advertised
+  Claude auto mode, and GitHub's protection of main. Plugin installation asks first.
+- Refuse task starts without the active pre-push guard. Document installation,
+  the limits of setup checks, and the risk of unsandboxed runner rechecks.
+
 ## 0.0.21 - 2026-12-04
 
 - Map-issue notices (owner questions, brakes, "waiting for the planner") are kept in

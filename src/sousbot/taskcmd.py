@@ -36,6 +36,7 @@ from sousbot.engine import (
     worker_runs_counted,
 )
 from sousbot.events import parse_events_file
+from sousbot.init import hook_active
 from sousbot.state import RunStore, iso, now, parse_iso
 from sousbot.stoplist import SousbotConfig, read_config
 from sousbot.tasks import Task, TaskList, load_task_list
@@ -147,6 +148,8 @@ def start_task(
     fresh: bool = False,
     spawn: Callable[[TaskContext], int] = spawn_runner,
 ) -> Outcome:
+    if not hook_active(repo_root):
+        return Outcome(1, "refused: pre-push hook is not active; run sousbot init")
     ctx = load_context(repo_root, tasks_path, task_id)
     deliver_by = time.monotonic() + notify.COMMAND_S
     notify.sync(ctx.store, deadline=deliver_by)

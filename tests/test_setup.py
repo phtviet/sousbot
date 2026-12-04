@@ -1,0 +1,137 @@
+import json
+import os
+import subprocess
+
+import pytest
+
+from sousbot.cli import main
+
+
+@pytest.fixture
+def environment(monkeypatch, tmp_path):
+    from sousbot import setup
+    calls = []
+    replies = {
+        ("gh", "auth", "status"): (0, ""),
+        ("codex", "login", "status"): (0, "Logged in"),
+        ("claude", "plugin", "list", "--json"): (0, json.dumps([{"id": "sousbot@sousbot", "enabled": True}])),
+        ("claude", "--help"): (0, "--permission-mode <mode> (choices: auto, default)"),
+        ("gh", "repo", "view", "--json", "nameWithOwner"): (0, '{"nameWithOwner":"owner/app"}'),
+        ("gh", "api", "repos/owner/app/branches/main"): (0, '{"protected":true}'),
+    }
+    def run(argv, **kwargs):
+        calls.append(argv)
+        code, output = replies.get(tuple(argv), (0, ""))
+        return subprocess.CompletedProcess(argv, code, output, "")
+    monkeypatch.setattr(setup.shutil, "which", lambda tool: tool)
+    monkeypatch.setattr(setup.subprocess, "run", run)
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("unexpected install prompt"))
+    monkeypatch.chdir(tmp_path)
+    return setup, calls, replies
+
+
+def execute():
+    with pytest.raises(SystemExit) as exc:
+        main(["setup"])
+    return exc.value.code
+
+
+def test_all_present(environment, capsys):
+    assert execute() == 0
+    output = capsys.readouterr().out
+    assert "sousbot setup: OK" in output
+    assert "GitHub protects main: yes" in output
+    assert "--permission-mode auto" in output
+
+
+@pytest.mark.parametrize("tool,fix", [("uv", "winget install --id astral-sh.uv -e" if os.name == "nt" else "pip install uv"),
+    ("gh", "winget install --id GitHub.cli -e" if os.name == "nt" else "brew install gh"),
+    ("codex", "npm install -g @openai/codex"),
+    ("claude", "npm install -g @anthropic-ai/claude-code")])
+def test_missing_tool(environment, monkeypatch, capsys, tool, fix):
+    setup, calls, _ = environment
+    monkeypatch.setattr(setup.shutil, "which", lambda name: None if name == tool else name)
+    assert execute() == 1
+    output = capsys.readouterr().out
+    assert tool in output and fix in output
+    assert not any(call[0] == tool for call in calls)
+
+
+def test_reports_all_missing(environment, monkeypatch, capsys):
+    setup, calls, _ = environment
+    monkeypatch.setattr(setup.shutil, "which", lambda _: None)
+    assert execute() == 1
+    output = capsys.readouterr().out
+    assert all(f"{tool}: missing" in output for tool in ("uv", "gh", "codex", "claude"))
+    assert calls == []
+
+
+@pytest.mark.parametrize("tool,fix", [("gh", "gh auth login"), ("codex", "codex login")])
+def test_missing_login(environment, capsys, tool, fix):
+    _, _, replies = environment
+    replies[(tool, "auth", "status") if tool == "gh" else (tool, "login", "status")] = (1, "")
+    assert execute() == 1
+    assert fix in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("answer", ["no", "yes"])
+def test_plugin_installs_only_after_consent(environment, monkeypatch, answer):
+    _, calls, replies = environment
+    key = ("claude", "plugin", "list", "--json")
+    replies[key] = (0, "[]")
+    asked = []
+    def consent(prompt):
+        asked.append(prompt)
+        if answer == "yes":
+            replies[key] = (0, '[{"id":"sousbot@sousbot","enabled":true}]')
+        return answer
+    monkeypatch.setattr("builtins.input", consent)
+    assert execute() == (0 if answer == "yes" else 1)
+    assert asked
+    assert (["claude", "plugin", "marketplace", "add", "phtviet/sousbot"] in calls) == (answer == "yes")
+    assert (["claude", "plugin", "install", "sousbot@sousbot"] in calls) == (answer == "yes")
+
+
+def test_auto_mode_unavailable(environment, capsys):
+    _, _, replies = environment
+    replies[("claude", "--help")] = (0, "--permission-mode choices: default")
+    assert execute() == 1
+    assert "auto mode unavailable" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("body", ["not JSON", '{}', '[{"id":"sousbot@sousbot","enabled":false}]'])
+def test_unusable_plugin_is_not_present(environment, monkeypatch, body):
+    _, calls, replies = environment
+    replies[("claude", "plugin", "list", "--json")] = (0, body)
+    monkeypatch.setattr("builtins.input", lambda _: "no")
+    assert execute() == 1
+    assert not any("install" in call for call in calls)
+
+
+def test_plugin_install_failure(environment, monkeypatch, capsys):
+    _, calls, replies = environment
+    replies[("claude", "plugin", "list", "--json")] = (0, '[]')
+    replies[("claude", "plugin", "marketplace", "add", "phtviet/sousbot")] = (1, "cannot install")
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    assert execute() == 1
+    assert "Plugin install failed:" in capsys.readouterr().out
+    assert ["claude", "plugin", "install", "sousbot@sousbot"] not in calls
+
+
+def test_commands_use_resolved_launcher(environment, monkeypatch):
+    setup, calls, _ = environment
+    monkeypatch.setattr(setup.shutil, "which", lambda _: "tools with spaces/codex.cmd")
+    setup.command("codex", "login", "status")
+    assert calls[-1] == ["tools with spaces/codex.cmd", "login", "status"]
+
+
+@pytest.mark.parametrize("code,body,expected", [(0, '{"protected":false}', "no"),
+    (1, "", "unknown"), (0, '{"protected":true}', "yes")])
+def test_protection_report(environment, capsys, code, body, expected):
+    _, _, replies = environment
+    replies[("gh", "api", "repos/owner/app/branches/main")] = (code, body)
+    assert execute() == (0 if expected == "yes" else 1)
+    output = capsys.readouterr().out
+    assert f"GitHub protects main: {expected}" in output
+    if expected == "no":
+        assert "ruleset" in output and "GitHub Pro" in output
