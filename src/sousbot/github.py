@@ -74,10 +74,13 @@ def gh_api(
     fields: dict[str, str] | None = None,
     payload: dict | None = None,
     idempotent: bool | None = None,
+    deadline: float | None = None,
 ) -> object:
     """Call `gh api` and return the parsed JSON answer.
 
     Failed calls are retried only when `idempotent` (by default: a GET).
+    With a `deadline` (a `time.monotonic()` value), the call and its retries
+    end by then: `gh` is stopped and GitHubError is raised.
     """
     if idempotent is None:
         idempotent = method == "GET"
@@ -96,9 +99,18 @@ def gh_api(
     try:
         last_error = ""
         for attempt in range(RETRIES):
-            result = subprocess.run(
-                command, capture_output=True, text=True, encoding="utf-8", errors="replace"
-            )
+            timeout = None if deadline is None else deadline - time.monotonic()
+            if timeout is not None and timeout <= 0:
+                last_error = last_error or "no time left"
+                break
+            try:
+                result = subprocess.run(
+                    command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=timeout,
+                )
+            except subprocess.TimeoutExpired:
+                last_error = f"timed out after {timeout:.0f}s"
+                break
             if result.returncode == 0:
                 text = result.stdout.strip()
                 return json.loads(text) if text else None
@@ -106,7 +118,10 @@ def gh_api(
             if _is_client_error(last_error) or not idempotent:
                 break
             if attempt < RETRIES - 1:
-                time.sleep(RETRY_SLEEP_S * (attempt + 1))
+                pause = RETRY_SLEEP_S * (attempt + 1)
+                if deadline is not None and time.monotonic() + pause >= deadline:
+                    break
+                time.sleep(pause)
         raise GitHubError(f"gh api {method} {path} failed: {last_error}")
     finally:
         if input_path:
@@ -171,18 +186,20 @@ def create_pr(slug: str, *, head: str, base: str, title: str, body: str) -> Pull
     return PullRequest.from_api(data)
 
 
-def comment(slug: str, number: int, body: str) -> int:
-    data = gh_api(f"repos/{slug}/issues/{number}/comments", method="POST", payload={"body": body})
+def comment(slug: str, number: int, body: str, *, deadline: float | None = None) -> int:
+    data = gh_api(f"repos/{slug}/issues/{number}/comments", method="POST", payload={"body": body},
+                  deadline=deadline)
     return int(data["id"])
 
 
-def comment_bodies(slug: str, number: int) -> list[str]:
+def comment_bodies(slug: str, number: int, *, deadline: float | None = None) -> list[str]:
     """The bodies of a PR's comments (first 100 pages of 100)."""
     bodies: list[str] = []
     for page in range(1, 101):
         data = gh_api(
             f"repos/{slug}/issues/{number}/comments",
             fields={"per_page": "100", "page": str(page)},
+            deadline=deadline,
         )
         if not data:
             break

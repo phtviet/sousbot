@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.0.21 - 2026-12-04
+
+- Map-issue notices (owner questions, brakes, "waiting for the planner") are kept in
+  the run log until posted, and marked delivered only after the post, so a retry never
+  posts twice. No process stays behind to deliver them: before the runner exits it
+  retries for at most 10 minutes with growing gaps, and `task start`, `task wait` and
+  `task decide` post what is due within their own time limits. `task wait` and
+  `task decide` list notices not yet posted.
+- A runner whose task pauses for the planner stays, read-only, for at most 30 minutes
+  from the pause: if the pause ends it exits quietly, otherwise it records "waiting for
+  the planner" in the run log and posts it with the same retries, then exits.
+- A first `task start` refused by a STOP file or the worker-run budget leaves no task
+  record, so the next start works once the brake is cleared.
+- Keep triage findings and decision checks across owner questions, including the
+  fix-round brake and the required passing recheck before acceptance.
+- Resume confirmed merged PR cleanup for stop-level tasks as well as go tasks.
+- Retry failed owner-question and planner-reminder posts until delivery is recorded.
+- Detect likely worker stalls from event silence and individual command time,
+  pause for the planner, and allow a fresh worker retry.
+- Post owner questions with options and a recommendation, delayed planner
+  reminders, and every brake reason on the map issue. Keep delivery records so
+  retries can check for comments already posted.
+- Resume failed PR monitoring and merged PR cleanup through `task start`.
+  PR completion does not consume another worker run. Work without local progress
+  starts from setup, while merged tasks are skipped.
+- Record one updated run summary with total time, fix rounds, stops and paused
+  time. Worker records include planned and actual files.
+
 ## 0.0.20 - 2026-12-04
 
 - Brief 0001's worker-run budget is raised from 28 to 56 (R17). t10 and t11 used 6 and

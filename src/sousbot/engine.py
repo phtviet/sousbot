@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from sousbot import github, gitops, merge
+from sousbot import github, gitops, merge, notify
 from sousbot.brakes import (
     BRAKE_BUDGET,
     BRAKE_FIX_ROUNDS,
@@ -36,6 +36,7 @@ from sousbot.prbody import pr_body, pr_title
 from sousbot.prompts import builder_prompt, fixer_prompt, reviewer_prompt
 from sousbot.recheck import apply_level, check_handoff, recheck
 from sousbot.state import RunStore, iso, now, parse_iso, worker_run_record
+from sousbot.stall import LikelyStall, StallWatch
 from sousbot.stoplist import SousbotConfig
 from sousbot.tasks import Task, TaskList
 from sousbot.worker import Worker, WorkerError, WorkerRequest
@@ -48,7 +49,7 @@ STOPPED = "stopped"
 FAILED = "failed"
 STATUSES = (RUNNING, NEEDS_PLANNER, DONE, STOPPED, FAILED)
 
-DECISIONS = ("fix", "accept", "retry", "stop")
+DECISIONS = ("fix", "accept", "retry", "stop", "owner")
 WORKER_TIMEOUT_S = 3 * 60 * 60
 
 
@@ -89,6 +90,7 @@ class Engine:
             "push": self.step_push,
             "pr": self.step_pr,
             "pr_open": lambda state: merge.step_merge(self, state),
+            "merged_cleanup": self.step_merged_cleanup,
             **self.handlers,
         }
 
@@ -112,6 +114,9 @@ class Engine:
     ) -> None:
         if brake:
             self.store.append_log({"type": "brake", "task": self.task_id, "brake": brake,
+                                   "reason": reason, "at": iso(now())})
+        else:
+            self.store.append_log({"type": "stop", "task": self.task_id,
                                    "reason": reason, "at": iso(now())})
         self.update(status=STOPPED, reason=reason, brake=brake, resume_step=resume_step, worker=None,
                     **changes)
@@ -139,6 +144,8 @@ class Engine:
         while True:
             state = self.state()
             if state.get("status") != RUNNING:
+                notify.sync(self.store)
+                self.store.write_summary()
                 return state
             if state.get("runner") != token:
                 # A planner decision or another runner took the task over.
@@ -190,7 +197,27 @@ class Engine:
                 "started_at": iso(now()),
             },
         )
-        result = self.worker.run(request)
+        started = now()
+        watch = StallWatch(request.events_path, started)
+
+        def poll() -> None:
+            detail = watch.check(now())
+            if detail:
+                raise LikelyStall(detail)
+
+        try:
+            result = self.worker.run(request, on_poll=poll)
+        except LikelyStall as exc:
+            events = parse_events_file(request.events_path)
+            self.store.append_log(worker_run_record(
+                role=role, task=self.task_id, start=started, end=now(), turns=events.turns,
+                input_tokens=events.input_tokens, output_tokens=events.output_tokens,
+                exit="likely stall", verified="n/a" if role == "reviewer" else "no"))
+            self.update(worker_pid=None)
+            self.needs_planner("stall", exc.detail["detail"])
+            needs = self.state()["needs"]
+            self.update(needs={**needs, **exc.detail})
+            return None
         self.update(worker_pid=None)
         output, errors, retry = check_handoff(result.last_message, attempt)
         if output is not None and (result.timed_out or result.exit_code != 0):
@@ -208,6 +235,7 @@ class Engine:
             exit=result.exit_text,
             verified="n/a" if role == "reviewer" else "no",
         )
+        record.update(planned_files=list(self.task.files), actual_files=[])
         if output is None:
             self.store.append_log(record)
             gitops.discard_changes(self.worktree)
@@ -263,6 +291,13 @@ class Engine:
 
     # steps
 
+    def step_merged_cleanup(self, state: dict) -> None:
+        slug = github.repo_slug(self.repo_root)
+        pr = github.get_pr(slug, int(state["pr"]["number"]))
+        if not pr.merged:
+            raise GitHubError("cannot resume cleanup: PR is not merged")
+        merge._cleanup(self, slug, pr)
+
     def step_build(self, state: dict) -> None:
         prompt = builder_prompt(self.task, self.tasks.brief)
         ruling = state.get("ruling")
@@ -316,7 +351,7 @@ class Engine:
         stem = self.save_handoff(handoff)
         record = state.get("pending_record")
         if record:
-            self.store.append_log(dict(record, verified=result.verified))
+            self.store.append_log(dict(record, verified=result.verified, actual_files=result.changed_files))
         self.update(
             level=level,
             pending=None,
@@ -512,8 +547,13 @@ class Engine:
 # decisions from the planner (`sousbot task decide <id> <file>`)
 
 
-def apply_decision(store: RunStore, task_id: str, decision: dict) -> dict:
-    """Check a planner decision against the task's state, record it and apply it."""
+def apply_decision(
+    store: RunStore, task_id: str, decision: dict, *, deliver_by: float | None = None,
+) -> dict:
+    """Check a planner decision against the task's state, record it and apply it.
+
+    Due map-issue notices are posted by `deliver_by` (a time.monotonic() value).
+    """
     state = store.task_state(task_id)
     if state is None:
         raise DecisionError(f"no state for task {task_id}")
@@ -540,7 +580,16 @@ def apply_decision(store: RunStore, task_id: str, decision: dict) -> dict:
     if changes.get("brake") == BRAKE_FIX_ROUNDS:
         store.append_log({"type": "brake", "task": task_id, "brake": BRAKE_FIX_ROUNDS,
                           "reason": changes["reason"], "at": iso(now())})
-    return store.update_task(task_id, **changes)
+    elif changes.get("status") == STOPPED:
+        store.append_log({"type": "stop", "task": task_id,
+                          "reason": changes["reason"], "at": iso(now())})
+    result = store.update_task(task_id, **changes)
+    if (result.get("needs") or {}).get("kind") == "owner":
+        store.append_log({"type": "owner_question", "task": task_id,
+                          "needs": result["needs"], "at": iso(now())})
+    notify.sync(store, deadline=deliver_by)
+    store.write_summary()
+    return result
 
 
 def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
@@ -561,6 +610,22 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         "attempt": 0,
         "ruling": ruling or None,
     }
+
+    if kind == "owner":
+        question = decision.get("question")
+        options = decision.get("options")
+        recommended = decision.get("recommended")
+        if (not isinstance(question, str) or not question.strip() or not isinstance(options, list)
+                or len(options) < 2 or not all(isinstance(o, str) and o.strip() for o in options)
+                or recommended not in options):
+            raise DecisionError("owner needs a question, at least two options and a recommended option")
+        return dict(common, status=NEEDS_PLANNER, needs={
+            "kind": "owner", "detail": question, "options": options, "recommended": recommended,
+            "since": iso(now()), "step": needs.get("step") or state.get("step"),
+            "pending_needs": needs.get("pending_needs") or needs})
+
+    if needs.get("kind") == "owner":
+        needs = needs.get("pending_needs") or needs
 
     if kind == "stop":
         reason = str(decision.get("reason") or "no reason given")

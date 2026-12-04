@@ -140,34 +140,36 @@ class RunStore:
             return dict(task)
 
     @contextmanager
-    def _lock(self) -> Iterator[None]:
-        deadline = time.monotonic() + 30
+    def _lock(self, lock_path: Path | None = None, timeout_s: float = 30) -> Iterator[None]:
+        lock_path = lock_path or self._lock_path
+        deadline = time.monotonic() + timeout_s
         while True:
             try:
-                fd = os.open(self._lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 os.write(fd, str(os.getpid()).encode())
                 os.close(fd)
                 break
             except FileExistsError:
-                self._break_stale_lock()
+                self._break_stale_lock(lock_path)
                 if time.monotonic() > deadline:
-                    raise TimeoutError(f"state lock held: {self._lock_path}")
+                    raise TimeoutError(f"state lock held: {lock_path}")
                 time.sleep(0.05)
         try:
             yield
         finally:
             try:
-                self._lock_path.unlink()
+                lock_path.unlink()
             except FileNotFoundError:
                 pass
 
-    def _break_stale_lock(self) -> None:
+    def _break_stale_lock(self, lock_path: Path | None = None) -> None:
         """Remove a lock left by a crashed writer, one breaker at a time.
 
         The age is checked again while holding the breaker lock, so a writer
         that just took a fresh lock never has it removed by a slower breaker.
         """
-        breaker = self._lock_path.with_name(self._lock_path.name + ".break")
+        lock_path = lock_path or self._lock_path
+        breaker = lock_path.with_name(lock_path.name + ".break")
         try:
             fd = os.open(breaker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.close(fd)
@@ -179,8 +181,8 @@ class RunStore:
                 pass
             return
         try:
-            if time.time() - self._lock_path.stat().st_mtime > LOCK_STALE_SECONDS:
-                self._lock_path.unlink()
+            if time.time() - lock_path.stat().st_mtime > LOCK_STALE_SECONDS:
+                lock_path.unlink()
         except FileNotFoundError:
             pass
         finally:
@@ -193,6 +195,10 @@ class RunStore:
 
     def append_log(self, record: dict) -> None:
         self.ensure()
+        with self._lock():
+            self._append_log(record)
+
+    def _append_log(self, record: dict) -> None:
         line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
         with open(self.log_path, "ab") as handle:
             if handle.tell() > 0:
@@ -224,6 +230,35 @@ class RunStore:
 
     def worker_runs_used(self) -> int:
         return sum(1 for r in self.read_log() if r.get("type") == "worker_run")
+
+    def write_summary(self, moment: datetime | None = None) -> dict:
+        """Replace the run's summary snapshot, including a pause still in progress."""
+        moment = moment or now()
+        self.ensure()
+        with self._lock():
+            tasks = self.read_state()["tasks"].values()
+            records = self.read_log()
+            starts = [parse_iso(t["started_at"]) for t in tasks if t.get("started_at")]
+            paused = sum(r.get("waited_s", 0) for r in records if r.get("type") == "decision")
+            for task in tasks:
+                needs = task.get("needs") or {}
+                if task.get("status") == "needs_planner" and needs.get("since"):
+                    paused += max(0, (moment - parse_iso(needs["since"])).total_seconds())
+            summary = {"type": "summary", "run_id": self.run_id, "at": iso(moment),
+                       "total_time_s": round(max(0, (moment - min(starts)).total_seconds()), 1) if starts else 0,
+                       "fix_rounds": sum(int(t.get("fix_round", 0)) for t in tasks),
+                       "stops": sum(r.get("type") in ("brake", "stop") for r in records),
+                       "paused_time_s": round(paused, 1)}
+            path = self.log_path.with_suffix(".tmp")
+            with path.open("w", encoding="utf-8", newline="\n") as handle:
+                for record in records:
+                    if record.get("type") != "summary":
+                        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+                handle.write(json.dumps(summary) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            _replace_with_retries(path, self.log_path)
+            return summary
 
 
 def worker_run_record(

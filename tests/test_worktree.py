@@ -73,7 +73,8 @@ def test_remove_worktree_removes_read_only_files(repo: Path) -> None:
     os.chmod(read_only, stat.S_IREAD)
     assert remove_worktree(repo, worktree) == []
     assert not worktree.exists()
-    assert "t1" not in git(repo, "worktree", "list")
+    registered = git(repo, "worktree", "list", "--porcelain").splitlines()
+    assert len([line for line in registered if line.startswith("worktree ")]) == 1
 
 
 def test_remove_worktree_refuses_anything_but_a_task_worktree(repo: Path) -> None:

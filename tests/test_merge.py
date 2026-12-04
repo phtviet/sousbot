@@ -58,7 +58,7 @@ def test_stale_marker_with_current_eyes_stops_after_wait(merge_engine, fake_gh, 
 
     def expire_wait(seconds):
         waited.append(seconds)
-        merge_engine.update(pushed_at=iso(now() - timedelta(seconds=1801)))
+        merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1801)))
 
     monkeypatch.setattr(merge, "sleep", expire_wait)
     state = merge_engine.run()
@@ -227,7 +227,7 @@ def test_eyes_seen_is_remembered_when_reaction_disappears(merge_engine, fake_gh,
         data = fake_gh.state()
         data["reactions"] = []
         fake_gh.set(data)
-        merge_engine.update(pushed_at=iso(now() - timedelta(seconds=1801)))
+        merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1801)))
     monkeypatch.setattr(merge, "sleep", finish_wait)
     state = merge_engine.run()
     assert state["status"] == "stopped"

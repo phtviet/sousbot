@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
-from sousbot import gitops, github
+from sousbot import gitops, github, notify
 from sousbot.background import pid_alive, runner_argv, spawn_detached
 from sousbot.brakes import RESUMABLE_BRAKES, budget_reason, stop_file_reason
 from sousbot.engine import (
@@ -57,7 +57,7 @@ WAIT_POLL_S = 1.0
 SYNC_TIMEOUT_S = 20 * 60
 MAX_LINES = 20
 # Steps that talk to the network; a failure there can be retried with task start.
-RETRYABLE_STEPS = ("setup", "push", "pr")
+RETRYABLE_STEPS = ("setup", "push", "pr", "pr_open", "merged_cleanup")
 
 
 @dataclass
@@ -148,10 +148,22 @@ def start_task(
     spawn: Callable[[TaskContext], int] = spawn_runner,
 ) -> Outcome:
     ctx = load_context(repo_root, tasks_path, task_id)
-    with claim(ctx) as claimed:
-        if not claimed:
-            return Outcome(1, f"refused: another sousbot task start for {task_id} is in progress")
-        return _start_claimed(ctx, repo_root, task_id, fresh, spawn)
+    deliver_by = time.monotonic() + notify.COMMAND_S
+    notify.sync(ctx.store, deadline=deliver_by)
+    try:
+        with claim(ctx) as claimed:
+            if not claimed:
+                return Outcome(1, f"refused: another sousbot task start for {task_id} is in progress")
+            return _start_claimed(ctx, repo_root, task_id, fresh, spawn)
+    finally:
+        # A refusal may have just recorded a brake: post it in the same time limit.
+        notify.sync(ctx.store, deadline=deliver_by)
+
+
+def _progress(ctx: TaskContext) -> dict | None:
+    """This machine's progress on the task. A record without a status is none."""
+    local = ctx.store.task_state(ctx.task.id)
+    return local if local and local.get("status") else None
 
 
 def _start_claimed(
@@ -163,11 +175,21 @@ def _start_claimed(
 ) -> Outcome:
     reason = stop_file_reason(repo_root)
     if reason:
+        ctx.store.append_log({"type": "brake", "task": task_id, "brake": "stop_file",
+                              "reason": reason, "at": iso(now())})
         return Outcome(1, f"refused: {reason}")
 
     slug = github.repo_slug(repo_root)
     pr_state, pr = github.task_pr_state(slug, ctx.branch)
+    local = _progress(ctx)
     if pr_state == "merged":
+        if (local and local.get("step") in ("pr_open", "merged_cleanup") and local.get("status") != DONE
+                and (local.get("pr") or {}).get("number") == pr.number):
+            if local.get("status") == RUNNING and pid_alive(local.get("pid")):
+                return Outcome(1, f"refused: {task_id} is already running")
+            ctx.store.update_task(task_id, status=RUNNING, step="merged_cleanup", error=None, runner=None)
+            pid = spawn(ctx)
+            return Outcome(0, f"{task_id}: resuming merged PR cleanup (pid {pid})")
         return Outcome(0, f"{task_id}: already merged ({pr.url})")
 
     for dep in ctx.task.depends_on:
@@ -175,7 +197,7 @@ def _start_claimed(
         if dep_state != "merged":
             return Outcome(1, f"refused: {task_id} depends on {dep}, which has no merged PR")
 
-    local = ctx.store.task_state(task_id)
+    local = _progress(ctx)
     if pr_state == "open":
         ours = local is not None and (local.get("pr") or {}).get("number") == pr.number
         if (
@@ -195,7 +217,11 @@ def _start_claimed(
 
     used = worker_runs_counted(ctx.store)
     reason = budget_reason(used, ctx.tasks.worker_run_budget)
-    if reason:
+    finishing = (local is not None and not fresh and local.get("step") in ("push", "pr", "pr_open")
+                 and local.get("status") in (RUNNING, FAILED))
+    if reason and not finishing:
+        ctx.store.append_log({"type": "brake", "task": task_id, "brake": "budget",
+                              "reason": reason, "at": iso(now())})
         return Outcome(1, f"refused: {reason}")
 
     if local is not None and fresh:
@@ -317,7 +343,14 @@ def make_engine(ctx: TaskContext) -> Engine:
 
 def run_task(repo_root: Path, tasks_path: Path, task_id: str) -> int:
     ctx = load_context(repo_root, tasks_path, task_id)
-    state = make_engine(ctx).run()
+    try:
+        state = make_engine(ctx).run()
+    finally:
+        # Nothing delivers after this process ends except the next task command.
+        notify.retry_before_exit(ctx.store)
+    if state.get("status") == NEEDS_PLANNER:
+        # Stay, read-only, until the planner answers or "waiting for the planner" is due.
+        notify.wait_for_planner(ctx.store, task_id)
     return 0 if state.get("status") in (DONE, STOPPED, NEEDS_PLANNER) else 1
 
 
@@ -471,16 +504,24 @@ def report(task_id: str, state: dict | None) -> dict:
 
 def wait_task(repo_root: Path, task_id: str, timeout_s: float = WAIT_DEFAULT_S) -> dict:
     deadline = time.monotonic() + max(0.0, timeout_s)
+    store = find_store_for_task(repo_root, task_id)
+    if store:
+        notify.sync(store, deadline=deadline)
     while True:
         store = find_store_for_task(repo_root, task_id)
         state = store.task_state(task_id) if store else None
         result = report(task_id, state)
-        if result["status"] != RUNNING:
-            return result
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return result
+        if result["status"] != RUNNING or remaining <= 0:
+            break
         time.sleep(min(WAIT_POLL_S, remaining))
+    if store:
+        # A brake or question may have been recorded while this command waited.
+        notify.sync(store, deadline=deadline)
+        undelivered = notify.pending_keys(store, task_id)
+        if undelivered:
+            result["undelivered"] = undelivered
+    return result
 
 
 def format_report(result: dict) -> str:
@@ -503,9 +544,17 @@ def format_report(result: dict) -> str:
                 lines.append(f"running: {command[:150]}")
         else:
             lines.append(f"last update: {act.get('last_update')}")
+    if result.get("undelivered"):
+        lines.append(
+            "not yet posted on the map issue: " + ", ".join(result["undelivered"])
+            + " (the next task start, wait or decide retries)"
+        )
     needs = result.get("needs")
     if needs:
         lines.append(f"needs: {needs.get('kind')}: {needs.get('detail')}")
+        if needs.get("options"):
+            lines.append("options: " + " | ".join(needs["options"]))
+            lines.append(f"recommended: {needs.get('recommended')}")
         for index, finding in enumerate(needs.get("findings", [])):
             place = f" ({finding['file']}:{finding['line']})" if finding.get("file") else ""
             lines.append(f"  {index}. {finding['priority']} {finding['title']}{place}")
