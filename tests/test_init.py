@@ -1,0 +1,241 @@
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from conftest import git
+from sousbot.cli import main
+
+
+def invoke(monkeypatch, root, *args):
+    monkeypatch.chdir(root)
+    with pytest.raises(SystemExit) as exc:
+        main(list(args))
+    return exc.value.code
+
+
+def test_init_outside_repo(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    assert invoke(monkeypatch, tmp_path, "init") == 1
+    assert "not a git repository" in capsys.readouterr().out
+
+
+def test_init_preserves_and_is_idempotent(repo, monkeypatch):
+    (repo / "AGENTS.md").write_text("# Existing instructions\n")
+    (repo / ".gitignore").write_text("cache/\n")
+    settings = repo / ".claude/settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"permissions": {"deny": ["Read(private/**)"],
+        "allow": ["Read(public/**)"]}, "other": True}))
+    assert invoke(monkeypatch, repo, "init") == 0
+    assert (repo / "AGENTS.md").read_text().startswith("# Existing instructions\n")
+    assert "stop-files:" in (repo / "AGENTS.md").read_text()
+    assert "stop-commands:" in (repo / "AGENTS.md").read_text()
+    assert (repo / ".gitignore").read_text() == "cache/\n.sousbot/\n"
+    data = json.loads(settings.read_text())
+    assert data["other"] is True
+    assert "Read(private/**)" in data["permissions"]["deny"]
+    assert "Read(public/**)" in data["permissions"]["allow"]
+    assert all(f"Bash({tool} *)" in data["permissions"]["allow"] for tool in ("git", "gh", "sousbot"))
+    assert any(".env" in rule for rule in data["permissions"]["deny"])
+    assert any(".ssh" in rule for rule in data["permissions"]["deny"])
+    assert all(any(word in rule for rule in data["permissions"]["deny"])
+               for word in ("main", "master", "--force", "-f"))
+    assert git(repo, "config", "core.hooksPath") == ".githooks"
+    files = [repo / name for name in ("AGENTS.md", ".gitignore", ".claude/settings.json", ".githooks/pre-push")]
+    before = [(p.read_bytes(), p.stat().st_mtime_ns) for p in files]
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("second run asked"))
+    assert invoke(monkeypatch, repo, "init") == 0
+    assert before == [(p.read_bytes(), p.stat().st_mtime_ns) for p in files]
+
+
+@pytest.mark.parametrize("kind", ["agents", "settings", "hook"])
+def test_conflicts_print_difference_without_overwrite(repo, monkeypatch, capsys, kind):
+    name, content = {"agents": ("AGENTS.md", "## sousbot\nstop-files:\n- private/**\n"),
+        "settings": (".claude/settings.json", '{"permissions": "custom"}\n'),
+        "hook": (".githooks/pre-push", "#!/bin/sh\nexit 0\n")}[kind]
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    assert invoke(monkeypatch, repo, "init") == 1
+    assert path.read_text() == content
+    output = capsys.readouterr().out
+    assert "---" in output and "+++" in output and name in output.replace("\\", "/")
+
+
+@pytest.mark.parametrize("kind", ["config", "hook", "githooks"])
+@pytest.mark.parametrize("answer", ["no", "yes"])
+def test_existing_hooks_require_consent(repo, monkeypatch, kind, answer):
+    if kind == "config":
+        git(repo, "config", "core.hooksPath", "custom-hooks")
+    elif kind == "githooks":
+        (repo / ".githooks").mkdir()
+        (repo / ".githooks/pre-commit").write_text("#!/bin/sh\nexit 0\n")
+    else:
+        (repo / ".git/hooks/pre-commit").write_text("#!/bin/sh\nexit 0\n")
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda prompt: asked.append(prompt) or answer)
+    assert invoke(monkeypatch, repo, "init") == 0
+    assert asked and "core.hooksPath" in asked[0]
+    if answer == "yes":
+        assert git(repo, "config", "core.hooksPath") == ".githooks"
+    else:
+        assert not (repo / ".githooks/pre-push").exists()
+
+
+@pytest.mark.parametrize("broken", ["missing", "altered", "disabled", "not-executable"])
+def test_start_refuses_inactive_hook(project, monkeypatch, broken):
+    from sousbot.taskcmd import start_task
+    hook = project / ".githooks/pre-push"
+    if broken == "not-executable" and os.name == "nt":
+        pytest.skip("Windows Git does not use Unix execute bits")
+    if broken == "missing":
+        hook.unlink()
+    elif broken == "altered":
+        hook.write_text("#!/bin/sh\nexit 0\n")
+    elif broken == "disabled":
+        git(project, "config", "core.hooksPath", "other")
+    else:
+        hook.chmod(0o644)
+    outcome = start_task(project, project / "docs/briefs/0001-tasks.json", "a",
+                         spawn=lambda _: pytest.fail("must refuse before spawning"))
+    assert outcome.code == 1 and "pre-push hook is not active" in outcome.message
+
+
+@pytest.mark.parametrize("on_origin", ["missing", "altered"])
+def test_start_refuses_when_origin_main_lacks_hook(tmp_path, repo, monkeypatch, capsys, on_origin):
+    # Codex's case: init ran in the main checkout, but its files never reached origin/main.
+    from sousbot.init import PRE_PUSH, hook_active
+    from sousbot.taskcmd import start_task
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    hook = repo / ".githooks/pre-push"
+    if on_origin == "altered":
+        hook.parent.mkdir()
+        hook.write_bytes(b"#!/bin/sh\nexit 0\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "another hook")
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "-q", "origin", "main")
+    if on_origin == "altered":
+        hook.write_bytes(PRE_PUSH.encode())  # fixed here, not committed
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    assert invoke(monkeypatch, repo, "init") == 0
+    out = capsys.readouterr().out
+    assert "commit the files sousbot init created" in out and "merge them to main" in out
+    assert hook_active(repo)
+    outcome = start_task(repo, repo / "docs/briefs/0001-tasks.json", "a",
+                         spawn=lambda _: pytest.fail("must refuse before spawning"))
+    assert outcome.code == 1 and outcome.message.startswith("refused: origin/main")
+    assert "merge them to main" in outcome.message
+    assert not (repo / ".sousbot").exists()
+    assert git(repo, "worktree", "list").count("\n") == 0
+
+
+@pytest.mark.parametrize("where", ["setup", "push"])
+def test_runner_stops_when_worktree_hook_is_not_active(project, fake_codex, fake_gh, where):
+    from sousbot.taskcmd import load_context, make_engine, start_task
+    tasks = project / "docs/briefs/0001-tasks.json"
+    assert start_task(project, tasks, "a", spawn=lambda _: 1).code == 0
+    ctx = load_context(project, tasks, "a")
+    if where == "setup":
+        # origin/main loses the hook after task start checked it; the main checkout keeps it.
+        git(project, "rm", "-q", ".githooks/pre-push")
+        git(project, "commit", "-q", "-m", "drop guard")
+        git(project, "push", "-q", "origin", "main")
+        git(project, "checkout", "HEAD~1", "--", ".githooks/pre-push")
+    else:
+        # A resumed run skips setup; the worktree's hook was changed meanwhile.
+        git(project, "worktree", "add", "-q", "-b", ctx.branch, str(ctx.worktree), "origin/main")
+        (ctx.worktree / ".githooks/pre-push").write_bytes(b"#!/bin/sh\nexit 0\n")
+        ctx.store.update_task("a", step="push")
+    state = make_engine(ctx).run()
+    assert state["status"] == "stopped" and state["step"] == where
+    assert "pre-push hook is not active in the task worktree" in state["reason"]
+    assert fake_codex.calls() == []
+    assert git(project, "ls-remote", "origin", f"refs/heads/{ctx.branch}") == ""
+    assert fake_gh.state()["pulls"] == []
+
+
+def test_hook_blocks_protected_refs(repo, monkeypatch):
+    assert invoke(monkeypatch, repo, "init") == 0
+    # Run the installed script with Git's shell on Windows too.
+    shell = "sh"
+    if os.name == "nt":
+        shell = str(Path(shutil.which("git")).parent.parent / "bin/sh.exe")
+    for branch, code in (("main", 1), ("master", 1), ("task/example", 0)):
+        result = subprocess.run([shell, str(repo / ".githooks/pre-push")],
+            input=f"refs/heads/x abc refs/heads/{branch} def\n", text=True, capture_output=True)
+        assert result.returncode == code
+
+
+def test_packaged_hook_matches_repository_guard():
+    from sousbot.init import PRE_PUSH
+    assert PRE_PUSH == (Path(__file__).resolve().parents[1] / ".githooks/pre-push").read_text()
+
+
+BLOCKED = [
+    "git push origin main", "git push origin master", "git push -u origin main",
+    "git push origin main --tags", "git push origin HEAD:main", "git push origin HEAD:master --tags",
+    "git push origin refs/heads/main", "git push origin HEAD:refs/heads/master",
+    "git push origin --delete main", "git push origin :main",
+    "git push --force", "git push --force origin task/0001-t02-api",
+    "git push origin task/0001-t02-api --force", "git push -f",
+    "git push -f origin task/0001-t02-api", "git push origin task/0001-t02-api -f",
+    "git push origin +task/0001-t02-api", "git push origin +HEAD:task/0001-t02-api",
+    "git -C ../app push origin main", "git -C ../app push origin HEAD:refs/heads/master",
+    "git -c core.sshCommand=ssh push --force origin task/0001-t02-api",
+    "git -C ../app push -f", "git -C ../app push origin +task/0001-t02-api",
+]
+ALLOWED = [
+    "git push origin task/0001-t03-domain", "git push origin task/0001-t05-fetch-prices",
+    "git push --force-with-lease origin task/0001-t02-api",
+    "git push -u origin task/0001-t12-init-setup", "git push origin HEAD:task/0001-t03-domain",
+    "git push origin task/maintenance", "git push origin feature/main",
+    "git push origin main:task/0001-t02-api", "git push origin refs/heads/main:task/0001-t02-api",
+    "git push --force-with-lease=task/0001-t02-api origin task/0001-t02-api",
+    "git -C ../app push --force-with-lease origin task/0001-t05-fetch-prices",
+    "git status", "git commit -m 'fix -f flag on main'",
+]
+
+
+def test_push_deny_rules_match_whole_targets_and_flags():
+    import fnmatch
+    from sousbot.init import DENY
+    # fnmatch stands in for Claude Code's matcher, where * also matches spaces.
+    # Rules must not use ? or [ ], which fnmatch treats specially and Claude Code does not.
+    patterns = [rule[5:-1] for rule in DENY if rule.startswith("Bash(")]
+    assert patterns and not any(char in rule for rule in patterns for char in "?[]")
+    def blocked(command):
+        return any(fnmatch.fnmatchcase(command, pattern) for pattern in patterns)
+    assert [c for c in BLOCKED if not blocked(c)] == []
+    assert [c for c in ALLOWED if blocked(c)] == []
+
+
+def test_invalid_json_is_preserved(repo, monkeypatch, capsys):
+    path = repo / ".claude/settings.json"
+    path.parent.mkdir()
+    path.write_text("{broken JSON\n")
+    assert invoke(monkeypatch, repo, "init") == 1
+    assert path.read_text() == "{broken JSON\n"
+    assert "---" in capsys.readouterr().out
+
+
+def test_init_from_subdirectory(repo, monkeypatch):
+    subdir = repo / "src"
+    subdir.mkdir()
+    assert invoke(monkeypatch, subdir, "init") == 0
+    assert (repo / "AGENTS.md").exists()
+    assert not (subdir / "AGENTS.md").exists()
+
+
+def test_existing_heading_without_newline_is_not_duplicated(repo, monkeypatch, capsys):
+    path = repo / "AGENTS.md"
+    path.write_text("# App\n\n## sousbot")
+    assert invoke(monkeypatch, repo, "init") == 1
+    assert path.read_text() == "# App\n\n## sousbot"
+    assert "---" in capsys.readouterr().out

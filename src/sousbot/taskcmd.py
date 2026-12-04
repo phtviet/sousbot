@@ -2,10 +2,11 @@
 
 `task start` checks the task against GitHub and the brakes, records it as
 running and starts the runner in the background, returning at once. The
-runner's first step (setup) creates the worktree from origin/main and installs
-dependencies with `uv sync --frozen`, so that every later step can run
-offline in the sandbox. On Windows, setup first gives the worktree its own uv
-and Python (see `sousbot.worktree`).
+runner's first step (setup) creates the worktree from origin/main, stops unless
+the pre-push hook is active in it, and installs dependencies with
+`uv sync --frozen`, so that every later step can run offline in the sandbox.
+On Windows, setup first gives the worktree its own uv and Python (see
+`sousbot.worktree`).
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from sousbot.engine import (
     worker_runs_counted,
 )
 from sousbot.events import parse_events_file
+from sousbot.init import COMMIT_FIRST, hook_active, origin_hook_problem
 from sousbot.state import RunStore, iso, now, parse_iso
 from sousbot.stoplist import SousbotConfig, read_config
 from sousbot.tasks import Task, TaskList, load_task_list
@@ -147,6 +149,15 @@ def start_task(
     fresh: bool = False,
     spawn: Callable[[TaskContext], int] = spawn_runner,
 ) -> Outcome:
+    if not hook_active(repo_root):
+        return Outcome(1, "refused: pre-push hook is not active; run sousbot init")
+    problem = origin_hook_problem(repo_root)
+    if problem:
+        return Outcome(
+            1,
+            f"refused: {problem}. Task worktrees are created from origin/main: "
+            f"{COMMIT_FIRST}, then run sousbot task start again",
+        )
     ctx = load_context(repo_root, tasks_path, task_id)
     deliver_by = time.monotonic() + notify.COMMAND_S
     notify.sync(ctx.store, deadline=deliver_by)
@@ -338,7 +349,36 @@ def make_engine(ctx: TaskContext) -> Engine:
         worker=CodexWorker(),
     )
     engine.handlers["setup"] = lambda state: step_setup(engine, ctx)
+    for step in GUARDED_STEPS:
+        engine.handlers[step] = _guarded(engine, ctx, engine.handlers[step])
     return engine
+
+
+# Steps that run a worker or push. Each first checks the guard in the worktree,
+# since a resumed run can skip setup and a worker can change files there.
+GUARDED_STEPS = ("build", "recheck", "review", "fix", "push")
+
+
+def _hook_stopped(engine: Engine, ctx: TaskContext) -> bool:
+    """Stop the task unless the pre-push hook is active in its own worktree.
+
+    Git resolves the relative core.hooksPath inside each worktree, so the main
+    checkout's hook does not cover pushes made from the task worktree.
+    """
+    if hook_active(ctx.worktree):
+        return False
+    engine.stop(
+        f"pre-push hook is not active in the task worktree {ctx.worktree}, so the runner pushes nothing from it. "
+        f"To fix it, {COMMIT_FIRST}, then run sousbot task start --fresh"
+    )
+    return True
+
+
+def _guarded(engine: Engine, ctx: TaskContext, handler: Callable[[dict], None]) -> Callable[[dict], None]:
+    def run(state: dict) -> None:
+        if not _hook_stopped(engine, ctx):
+            handler(state)
+    return run
 
 
 def run_task(repo_root: Path, tasks_path: Path, task_id: str) -> int:
@@ -403,6 +443,8 @@ def step_setup(engine: Engine, ctx: TaskContext) -> None:
         else:
             raise gitops.GitError(f"git fetch origin main failed: {last}")
         gitops.git(ctx.repo_root, "worktree", "add", "-q", "-b", ctx.branch, str(worktree), "origin/main")
+    if _hook_stopped(engine, ctx):
+        return
     for pattern in excluded_folders():
         exclude_in_worktree(worktree, pattern)
     if (worktree / "uv.lock").exists():
