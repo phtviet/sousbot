@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from importlib.metadata import version
 from pathlib import Path
 
+from sousbot import notify
 from sousbot.engine import DecisionError, apply_decision, find_store_for_task
 from sousbot.stoplist import read_config
 from sousbot.tasks import TaskListError, check_task_list, read_json
@@ -58,8 +60,10 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
     if not isinstance(decision, dict):
         print(f"{args.file}: the decision must be a JSON object")
         return 1
+    deliver_by = time.monotonic() + notify.COMMAND_S
+    notify.sync(store, deadline=deliver_by)
     try:
-        state = apply_decision(store, args.id, decision)
+        state = apply_decision(store, args.id, decision, deliver_by=deliver_by)
     except DecisionError as exc:
         print(f"decision refused: {exc}")
         return 1
@@ -71,15 +75,13 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
 
             ctx = load_context(root, Path(state["tasks_file"]), args.id)
             line += f" (runner pid {spawn_runner(ctx)})"
-    from sousbot import notify
-
-    if notify.pending_keys(store, args.id):
-        from sousbot.taskcmd import ensure_notifier
-
-        ensure_notifier(store, args.id)
     if state.get("reason"):
         line += f" ({state['reason']})"
     print(line)
+    undelivered = notify.pending_keys(store, args.id)
+    if undelivered:
+        print("not yet posted on the map issue: " + ", ".join(undelivered)
+              + " (the next task start, wait or decide retries)")
     if (state.get("needs") or {}).get("kind") == "owner":
         from sousbot.taskcmd import format_report, report
 
@@ -123,8 +125,7 @@ def cmd_task_run(args: argparse.Namespace) -> int:
     if root is None:
         print("not a git repository")
         return 1
-    return run_task(root, args.tasks_file, args.id, watch_planner=True,
-                    notify_only=args.notify_only)
+    return run_task(root, args.tasks_file, args.id)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -170,7 +171,6 @@ def build_parser() -> argparse.ArgumentParser:
     run = task_commands.add_parser("_run")
     run.add_argument("tasks_file", type=Path)
     run.add_argument("id")
-    run.add_argument("--notify-only", action="store_true", help=argparse.SUPPRESS)
     run.set_defaults(func=cmd_task_run)
     return parser
 

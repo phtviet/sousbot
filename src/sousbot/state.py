@@ -140,9 +140,9 @@ class RunStore:
             return dict(task)
 
     @contextmanager
-    def _lock(self, lock_path: Path | None = None) -> Iterator[None]:
+    def _lock(self, lock_path: Path | None = None, timeout_s: float = 30) -> Iterator[None]:
         lock_path = lock_path or self._lock_path
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + timeout_s
         while True:
             try:
                 fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)

@@ -2,14 +2,14 @@
 
 ## 0.0.21 - 2026-12-04
 
-- Schedule pending map-issue delivery in a detached notifier from task start and
-  wait, keeping notification locks and slow delivery off their return paths.
-- Restart notification monitoring after decisions that stop a task, including
-  a fourth-fix brake whose first post fails.
-- Keep a delivery-only notifier after task pauses and stops, retry pending map-issue
-  posts, and log undelivered keys when its 24-hour limit is reached.
-- Restart notification monitoring for owner decisions and retry delivery from task
-  start and wait. A live notifier does not prevent task resume.
+- Map-issue notices (owner questions, brakes, "waiting for the planner") are kept in
+  the run log until posted, and marked delivered only after the post, so a retry never
+  posts twice. No process stays behind to deliver them: before the runner exits it
+  retries for at most 10 minutes with growing gaps, and `task start`, `task wait` and
+  `task decide` post what is due within their own time limits. `task wait` and
+  `task decide` list notices not yet posted.
+- A first `task start` refused by a STOP file or the worker-run budget leaves no task
+  record, so the next start works once the brake is cleared.
 - Keep triage findings and decision checks across owner questions, including the
   fix-round brake and the required passing recheck before acceptance.
 - Resume confirmed merged PR cleanup for stop-level tasks as well as go tasks.

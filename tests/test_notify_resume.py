@@ -13,9 +13,13 @@ def notifications(tmp_path, monkeypatch):
     (tmp_path / "AGENTS.md").write_text("## sousbot\nmap-issue: 1\n")
     posts = []
     monkeypatch.setattr(github, "repo_slug", lambda root: "owner/repo")
-    monkeypatch.setattr(github, "comment_bodies", lambda *args: posts[:])
-    monkeypatch.setattr(github, "comment", lambda slug, number, body: posts.append(body))
+    monkeypatch.setattr(github, "comment_bodies", lambda *args, **kwargs: posts[:])
+    monkeypatch.setattr(github, "comment", lambda slug, number, body, **kwargs: posts.append(body))
     return RunStore(tmp_path, "test"), posts
+
+
+def offline(*args, **kwargs):
+    raise github.GitHubError("offline")
 
 
 def test_owner_question_reminder_and_brake(tmp_path, monkeypatch):
@@ -100,27 +104,36 @@ def test_other_machine_progress_restarts_at_setup(project, fake_gh):
     assert outcome.code == 0 and store.task_state("a")["step"] == "setup"
 
 
-def test_reminder_watcher_posts_without_a_wait_command(tmp_path, monkeypatch):
-    from types import SimpleNamespace
+def test_reminder_is_posted_by_the_next_task_command(tmp_path, monkeypatch):
     from sousbot import taskcmd
 
     store, posts = notifications(tmp_path, monkeypatch)
     clock = now().replace(microsecond=0)
-    state = store.replace_task("a", {"status": "needs_planner", "step": "review",
+    store.replace_task("a", {"status": "needs_planner", "step": "review",
         "needs": {"kind": "triage", "detail": "Review", "since": iso(clock)}})
-    ctx = SimpleNamespace(store=store, config=SimpleNamespace(map_issue=1))
-    monkeypatch.setattr(taskcmd, "load_context", lambda *args: ctx)
-    monkeypatch.setattr(taskcmd, "make_engine", lambda ctx: SimpleNamespace(run=lambda: state))
-    monkeypatch.setattr(taskcmd, "now", lambda: clock)
-
-    def advance(seconds):
-        nonlocal clock
-        clock += timedelta(minutes=30)
-
-    monkeypatch.setattr(taskcmd.time, "sleep", advance)
+    monkeypatch.setattr(taskcmd, "find_store_for_task", lambda *args: store)
     monkeypatch.setattr(notify, "now", lambda: clock)
-    assert taskcmd.run_task(tmp_path, tmp_path / "tasks", "a", watch_planner=True) == 0
+    result = taskcmd.wait_task(tmp_path, "a", timeout_s=5)
+    assert result["status"] == "needs_planner" and "undelivered" not in result
+    assert posts == [], "the reminder is not due before 30 minutes"
+    clock += timedelta(minutes=30)
+    assert "undelivered" not in taskcmd.wait_task(tmp_path, "a", timeout_s=5)
     assert sum("waiting for the planner" in body for body in posts) == 1
+
+
+def test_post_whose_answer_was_lost_is_not_posted_again(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
+
+    def post_then_fail(slug, number, body, **kwargs):
+        posts.append(body)
+        raise github.GitHubError("connection reset")
+
+    monkeypatch.setattr(github, "comment", post_then_fail)
+    notify.sync(store)
+    assert notify.pending_keys(store, "a") == ["brake-0"], "delivered only after a confirmed post"
+    notify.sync(store)
+    assert len(posts) == 1 and notify.pending_keys(store, "a") == []
 
 
 def test_concurrent_notifications_do_not_deliver_the_same_brake_twice(tmp_path, monkeypatch):
@@ -130,7 +143,7 @@ def test_concurrent_notifications_do_not_deliver_the_same_brake_twice(tmp_path, 
     store, posts = notifications(tmp_path, monkeypatch)
     store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
 
-    def post(slug, number, body):
+    def post(slug, number, body, **kwargs):
         time.sleep(0.1)
         posts.append(body)
 
@@ -205,39 +218,48 @@ def test_task_start_cleans_up_merged_tasks(project, fake_gh, level):
     assert again.code == 0 and "already merged" in again.message
 
 
-@pytest.mark.parametrize("failed_post", ["waiting for the planner", "Keep exports?"])
-def test_watcher_retries_failed_notification_until_delivered(tmp_path, monkeypatch, failed_post):
+def runner_with_state(store, state, monkeypatch):
     from types import SimpleNamespace
     from sousbot import taskcmd
 
+    monkeypatch.setattr(taskcmd, "load_context", lambda *args: SimpleNamespace(store=store))
+    monkeypatch.setattr(taskcmd, "make_engine", lambda ctx: SimpleNamespace(run=lambda: state))
+    return taskcmd
+
+
+def test_runner_exits_without_waiting_for_a_reminder_not_yet_due(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    state = store.replace_task("a", {"status": "needs_planner", "step": "review",
+        "needs": {"kind": "triage", "detail": "Review", "since": iso(now())}})
+    taskcmd = runner_with_state(store, state, monkeypatch)
+    monkeypatch.setattr(notify.time, "sleep", lambda seconds: pytest.fail("nothing is due yet"))
+    assert taskcmd.run_task(tmp_path, tmp_path / "tasks", "a") == 0
+    assert posts == []
+
+
+@pytest.mark.parametrize("failed_post", ["waiting for the planner", "Keep exports?"])
+def test_runner_retries_failed_notification_before_it_exits(tmp_path, monkeypatch, failed_post):
     store, posts = notifications(tmp_path, monkeypatch)
     clock = now().replace(microsecond=0)
     since = iso(clock - timedelta(minutes=30))
     state = store.replace_task("a", {"status": "needs_planner", "step": "review",
         "needs": {"kind": "owner", "detail": "Keep exports?", "options": ["Keep", "Remove"],
                   "recommended": "Keep", "since": since}})
-    ctx = SimpleNamespace(store=store, config=SimpleNamespace(map_issue=1))
-    monkeypatch.setattr(taskcmd, "load_context", lambda *args: ctx)
-    monkeypatch.setattr(taskcmd, "make_engine", lambda ctx: SimpleNamespace(run=lambda: state))
+    taskcmd = runner_with_state(store, state, monkeypatch)
     monkeypatch.setattr(notify, "now", lambda: clock)
     attempts = []
 
-    def post(slug, number, body):
+    def post(slug, number, body, **kwargs):
         attempts.append(body)
         if failed_post in body and sum(failed_post in b for b in attempts) == 1:
             raise github.GitHubError("temporary outage")
         posts.append(body)
 
-    polls = []
-
-    def poll(seconds):
-        polls.append(seconds)
-        assert len(polls) == 1, "watcher must exit after delivery"
-
+    gaps = []
     monkeypatch.setattr(github, "comment", post)
-    monkeypatch.setattr(taskcmd.time, "sleep", poll)
-    assert taskcmd.run_task(tmp_path, tmp_path / "tasks", "a", watch_planner=True) == 0
-    assert len(polls) == 1
+    monkeypatch.setattr(notify.time, "sleep", gaps.append)
+    assert taskcmd.run_task(tmp_path, tmp_path / "tasks", "a") == 0
+    assert gaps == [notify.FIRST_GAP_S], "one gap, then delivered and exited"
     assert sum(failed_post in b for b in attempts) == 2
     assert sum("Keep exports?" in b for b in posts) == 1
     assert sum("waiting for the planner" in b for b in posts) == 1
@@ -246,173 +268,138 @@ def test_watcher_retries_failed_notification_until_delivered(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("status", ["stopped", "failed", "done", "needs_planner"])
-def test_background_notifier_retries_brake_then_exits(tmp_path, monkeypatch, status):
-    from types import SimpleNamespace
-    from sousbot import taskcmd
-
+def test_runner_retries_brake_then_exits(tmp_path, monkeypatch, status):
     store, posts = notifications(tmp_path, monkeypatch)
     state = store.replace_task("a", {"status": status, "step": "review"})
     store.append_log({"type": "brake", "task": "a", "reason": "budget exhausted"})
-    # Another task's undelivered reminder must not keep this notifier alive.
+    # Another task's reminder that is not due yet must not keep the runner alive.
     store.replace_task("b", {"status": "needs_planner", "needs": {"since": iso(now())}})
-    monkeypatch.setattr(taskcmd, "load_context", lambda *args: SimpleNamespace(store=store))
-    monkeypatch.setattr(taskcmd, "make_engine", lambda ctx: SimpleNamespace(run=lambda: state))
+    taskcmd = runner_with_state(store, state, monkeypatch)
     attempts = []
-    polls = []
 
-    def post(slug, number, body):
+    def post(slug, number, body, **kwargs):
         attempts.append(body)
         if len(attempts) == 1:
             raise github.GitHubError("temporary outage")
         posts.append(body)
 
-    def poll(seconds):
-        polls.append(seconds)
-        assert len(polls) == 1, "notifier must exit after delivery"
-
+    gaps = []
     monkeypatch.setattr(github, "comment", post)
-    monkeypatch.setattr(taskcmd.time, "sleep", poll)
+    monkeypatch.setattr(notify.time, "sleep", gaps.append)
     expected = 1 if status == "failed" else 0
-    assert taskcmd.run_task(tmp_path, tmp_path / "tasks", "a", watch_planner=True) == expected
-    assert len(attempts) == 2 and len(posts) == 1 and len(polls) == 1
+    assert taskcmd.run_task(tmp_path, tmp_path / "tasks", "a") == expected
+    assert len(attempts) == 2 and len(posts) == 1 and gaps == [notify.FIRST_GAP_S]
     assert store.task_state("a")["status"] == status
     assert notify.pending_keys(store, "a") == []
 
 
-def test_owner_decision_restarts_exited_watcher(tmp_path, monkeypatch):
+@pytest.mark.parametrize("decision, key, text", [
+    ({"decision": "fix"}, "brake-0", "fix round 4 refused"),
+    ({"decision": "owner", "question": "Keep exports?", "options": ["Keep", "Remove"],
+      "recommended": "Keep"}, "owner-a-", "Keep exports?"),
+])
+def test_decide_shows_what_it_could_not_post_and_wait_delivers_it(
+    tmp_path, monkeypatch, capsys, decision, key, text,
+):
     import argparse
-    import os
-    from types import SimpleNamespace
     from sousbot import cli, taskcmd
 
     store, posts = notifications(tmp_path, monkeypatch)
-    clock = now().replace(microsecond=0)
-    monkeypatch.setattr(notify, "now", lambda: clock)
-    store.replace_task("a", {"status": "needs_planner", "step": "review", "tasks_file": "tasks",
-        "needs": {"kind": "triage", "detail": "Review", "since": iso(clock - timedelta(minutes=30))}})
-    taskcmd.watch_notifications(store, "a")
-    assert len(posts) == 1 and store.task_state("a")["notifier_pid"] is None
-    clock += timedelta(seconds=1)
+    store.replace_task("a", {"status": "needs_planner", "step": "review", "fix_round": 3,
+        "needs": {"kind": "triage", "since": iso(now()), "findings": []}})
     monkeypatch.setattr(cli, "find_repo_root", lambda cwd: tmp_path)
     monkeypatch.setattr(cli, "find_store_for_task", lambda *args: store)
-    monkeypatch.setattr(cli, "read_json", lambda path: {
-        "decision": "owner", "question": "Keep exports?",
-        "options": ["Keep", "Remove"], "recommended": "Keep"})
-    attempts = []
-
-    def post(slug, number, body):
-        attempts.append(body)
-        if len(attempts) == 1:
-            raise github.GitHubError("temporary outage")
-        posts.append(body)
-
-    spawned = []
-    monkeypatch.setattr(github, "comment", post)
-    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
-    assert cli.cmd_task_decide(argparse.Namespace(id="a", file=tmp_path / "decision", no_continue=False)) == 0
-    assert len(spawned) == 1 and spawned[0][0][-1] == "--notify-only"
-    taskcmd.ensure_notifier(store, "a")
-    assert len(spawned) == 1, "a live notifier must be reused"
-    monkeypatch.setattr(taskcmd, "load_context", lambda *args: SimpleNamespace(store=store))
-    monkeypatch.setattr(taskcmd, "make_engine", lambda ctx: pytest.fail("notifier must not advance task"))
-    polls = []
-
-    def poll(seconds):
-        nonlocal clock
-        assert sum("Keep exports?" in body for body in posts) == 1
-        polls.append(seconds)
-        assert len(polls) == 1
-        clock += timedelta(minutes=30)
-
-    monkeypatch.setattr(taskcmd.time, "sleep", poll)
-    assert taskcmd.run_task(tmp_path, tmp_path / "tasks", "a", notify_only=True) == 0
-    assert sum("Keep exports?" in body for body in attempts) == 2
-    assert sum("Keep exports?" in body for body in posts) == 1
-    assert sum("waiting for the planner" in body for body in posts) == 2
-    assert len(polls) == 1
+    monkeypatch.setattr(cli, "read_json", lambda path: decision)
+    monkeypatch.setattr(github, "comment", offline)
+    args = argparse.Namespace(id="a", file=tmp_path / "decision", no_continue=False)
+    assert cli.cmd_task_decide(args) == 0
+    assert f"not yet posted on the map issue: {key}" in capsys.readouterr().out
+    monkeypatch.setattr(github, "comment", lambda slug, number, body, **kwargs: posts.append(body))
+    monkeypatch.setattr(taskcmd, "find_store_for_task", lambda *args: store)
+    assert "undelivered" not in taskcmd.wait_task(tmp_path, "a", timeout_s=1)
+    assert sum(text in body for body in posts) == 1
 
 
-def test_budget_resume_while_notifier_is_alive(project, fake_gh):
+def test_stopped_task_resumes_while_its_old_runner_retries_delivery(project, fake_gh):
     import os
-    from sousbot import taskcmd
 
     write_tasks(project, [simple_task("a")], budget=2)
     store = RunStore.for_brief(project, "0001")
     store.append_log({"type": "worker_run", "task": "a"})
+    # The old runner is still alive, retrying a post before it exits.
     store.replace_task("a", {"status": "stopped", "step": "review", "resume_step": "review",
-                             "brake": "budget", "pid": os.getpid(), "notifier_pid": os.getpid()})
+                             "brake": "budget", "pid": os.getpid()})
     path = project / "docs/briefs/0001-tasks.json"
     assert start_task(project, path, "a", spawn=lambda ctx: 42).code == 0
     assert store.task_state("a")["status"] == "running"
-    # Until the new runner records its PID, the old notifier is still not a runner.
-    assert not taskcmd.runner_alive(store.task_state("a"))
-    assert start_task(project, path, "a", spawn=lambda ctx: 43).code == 0
 
 
-def test_notifier_abandons_undelivered_keys_after_24_hours(tmp_path, monkeypatch):
+def test_runner_gives_up_after_ten_minutes_and_wait_shows_what_is_pending(tmp_path, monkeypatch):
     from sousbot import taskcmd
 
     store, posts = notifications(tmp_path, monkeypatch)
-    store.replace_task("a", {"status": "stopped"})
+    store.replace_task("a", {"status": "stopped", "step": "review", "reason": "STOP"})
     store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
-    monkeypatch.setattr(github, "comment", lambda *args: (_ for _ in ()).throw(github.GitHubError("offline")))
-    elapsed = 0
-    monkeypatch.setattr(taskcmd.time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(github, "comment", offline)
+    elapsed = 0.0
+    gaps = []
 
-    def poll(seconds):
+    def sleep(seconds):
         nonlocal elapsed
-        elapsed += 24 * 60 * 60
+        gaps.append(seconds)
+        elapsed += seconds
 
-    monkeypatch.setattr(taskcmd.time, "sleep", poll)
-    taskcmd.watch_notifications(store, "a")
-    abandoned = [r for r in store.read_log() if r.get("type") == "notification_abandoned"]
-    assert elapsed == 86400 and len(abandoned) == 1
-    assert abandoned[0]["task"] == "a" and abandoned[0]["keys"] == ["brake-0"]
-    assert posts == [] and store.task_state("a")["notifier_pid"] is None
+    assert notify.retry_before_exit(store, clock=lambda: elapsed, sleep=sleep) == ["brake-0"]
+    assert gaps == [5, 10, 20, 40, 80, 160, 280], "growing gaps, ending inside 10 minutes"
+    assert sum(gaps) <= notify.EXIT_RETRY_S
+    assert len([r for r in store.read_log() if r.get("type") == "notification_error"]) == 8
+    assert posts == []
+
+    monkeypatch.setattr(taskcmd, "find_store_for_task", lambda *args: store)
+    result = taskcmd.wait_task(tmp_path, "a", timeout_s=1)
+    assert result["undelivered"] == ["brake-0"]
+    assert "not yet posted on the map issue: brake-0" in taskcmd.format_report(result)
+    monkeypatch.setattr(github, "comment", lambda slug, number, body, **kwargs: posts.append(body))
+    assert "undelivered" not in taskcmd.wait_task(tmp_path, "a", timeout_s=1)
+    assert len(posts) == 1 and "STOP" in posts[0]
 
 
 @pytest.mark.parametrize("command", ["start", "wait"])
-def test_planner_commands_retry_pending_delivery(project, fake_gh, monkeypatch, command):
-    import os
+def test_task_commands_deliver_pending_notices(project, fake_gh, monkeypatch, command):
     from sousbot import taskcmd
 
-    store, posts = notifications(project, monkeypatch)
+    _, posts = notifications(project, monkeypatch)
     write_tasks(project, [simple_task("a")])
+    path = project / "docs/briefs/0001-tasks.json"
     store = RunStore.for_brief(project, "0001")
-    store.replace_task("a", {"status": "needs_planner", "needs": {},
-                             "tasks_file": str(project / "docs/briefs/0001-tasks.json")})
+    store.replace_task("a", {"status": "needs_planner", "step": "review", "needs": {}})
     store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
     attempts = []
 
-    def post(slug, number, body):
+    def post(slug, number, body, **kwargs):
         attempts.append(body)
         if len(attempts) == 1:
             raise github.GitHubError("offline")
         posts.append(body)
 
     monkeypatch.setattr(github, "comment", post)
-    # Keep fake GitHub's PR lookup separate from notification calls.
     monkeypatch.setattr(github, "task_pr_state", lambda *args: ("none", None))
-    spawned = []
-    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
-    notify.sync(store)
-    for _ in range(2):
+
+    def run_command():
         if command == "start":
-            taskcmd.start_task(project, project / "docs/briefs/0001-tasks.json", "a")
+            start_task(project, path, "a", spawn=lambda ctx: pytest.fail("no runner is started"))
         else:
-            taskcmd.wait_task(project, "a", timeout_s=0)
-    assert len(spawned) == 1 and spawned[0][0][-1] == "--notify-only"
-    assert len(attempts) == 1 and posts == [], "planner commands must only schedule delivery"
-    taskcmd.watch_notifications(store, "a")
+            taskcmd.wait_task(project, "a", timeout_s=1)
+
+    run_command()
+    # The first attempt failed; the same command tried again before it returned.
     assert len(attempts) == 2 and len(posts) == 1
+    run_command()
+    assert len(attempts) == 2 and notify.pending_keys(store, "a") == []
 
 
 @pytest.mark.parametrize("command", ["start", "wait"])
-@pytest.mark.parametrize("status", ["stopped", "needs_planner", "running", "done", "failed"])
-def test_planner_commands_do_not_wait_for_notification_delivery(
-    project, monkeypatch, command, status,
-):
-    import os
+def test_task_commands_keep_delivery_within_their_time_limit(project, monkeypatch, command):
     import time
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
@@ -422,125 +409,112 @@ def test_planner_commands_do_not_wait_for_notification_delivery(
     write_tasks(project, [simple_task("a")])
     path = project / "docs/briefs/0001-tasks.json"
     store = RunStore.for_brief(project, "0001")
-    store.replace_task("a", {"status": status, "step": "review", "tasks_file": str(path),
-                             "pid": os.getppid()})
+    store.replace_task("a", {"status": "stopped", "step": "review", "reason": "STOP"})
     store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
     monkeypatch.setattr(github, "task_pr_state", lambda *args: ("none", None))
-    calls = []
+    monkeypatch.setattr(notify, "COMMAND_S", 1)
 
-    def slow_github(*args):
-        calls.append(args)
-        time.sleep(5.1)
-        return []
+    def hanging_github(*args, deadline=None, **kwargs):
+        # What gh_api does when GitHub does not answer: stop gh at the deadline.
+        assert deadline is not None, "delivery from a task command needs a deadline"
+        time.sleep(max(0.0, deadline - time.monotonic()))
+        raise github.GitHubError("timed out")
 
-    monkeypatch.setattr(github, "comment_bodies", slow_github)
-    monkeypatch.setattr(github, "comment", slow_github)
-    spawned = []
-    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
+    monkeypatch.setattr(github, "comment_bodies", hanging_github)
+    monkeypatch.setattr(github, "comment", hanging_github)
+
+    def run_command():
+        started = time.monotonic()
+        if command == "start":
+            start_task(project, path, "a", spawn=lambda ctx: pytest.fail("no runner is started"))
+        else:
+            taskcmd.wait_task(project, "a", timeout_s=1)
+        assert time.monotonic() - started < 3
+
+    run_command()  # GitHub hangs
     held, release = Event(), Event()
 
     def hold_lock():
         with store._lock(store.path / "notify.lock"):
             held.set()
-            assert release.wait(40), "test did not release notification lock"
-
-    def run_command():
-        started = time.monotonic()
-        if command == "start":
-            taskcmd.start_task(project, path, "a", spawn=lambda ctx: pytest.fail("no task runner needed"))
-        else:
-            taskcmd.wait_task(project, "a", timeout_s=0)
-        assert time.monotonic() - started < 5
+            assert release.wait(40), "test did not release the notification lock"
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         holder = pool.submit(hold_lock)
         try:
             assert held.wait(5)
-            run_command()
+            run_command()  # another process is delivering
         finally:
             release.set()
         holder.result()
-    # Also test slow delivery without lock contention masking the GitHub call.
-    run_command()
-    assert len(spawned) == 1 and spawned[0][0][-1] == "--notify-only"
-    assert calls == [] and posts == []
-    assert notify.pending_keys(store, "a") == ["brake-0"]
+    assert posts == [] and notify.pending_keys(store, "a") == ["brake-0"]
 
 
-def test_initial_start_brake_schedules_delivery(project, monkeypatch):
-    import os
-    from sousbot import taskcmd
-
+@pytest.mark.parametrize("brake", ["stop_file", "budget"])
+def test_refused_first_start_leaves_no_progress(project, fake_gh, monkeypatch, brake):
     _, posts = notifications(project, monkeypatch)
-    write_tasks(project, [simple_task("a")])
+    monkeypatch.setattr(github, "task_pr_state", lambda *args: ("none", None))
     path = project / "docs/briefs/0001-tasks.json"
-    (project / "STOP").touch()
-    spawned = []
-    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
-    outcome = taskcmd.start_task(project, path, "a")
-    assert outcome.code == 1 and "STOP" in outcome.message
-    assert len(spawned) == 1 and str(path) in spawned[0][0]
-    assert posts == []
     store = RunStore.for_brief(project, "0001")
-    assert store.task_state("a")["tasks_file"] == str(path)
-    taskcmd.watch_notifications(store, "a")
-    assert len(posts) == 1 and "STOP" in posts[0]
+    if brake == "stop_file":
+        write_tasks(project, [simple_task("a")])
+        (project / "STOP").touch()
+    else:
+        write_tasks(project, [simple_task("a")], budget=1)
+        store.append_log({"type": "worker_run", "task": "other"})
+    refused = start_task(project, path, "a", spawn=lambda ctx: pytest.fail("a refused start spawns nothing"))
+    assert refused.code == 1 and refused.message.startswith("refused:")
+    assert store.task_state("a") is None, "a refused first start writes no task record"
+    assert len(posts) == 1, "the brake is posted by the same command"
+    # A record without a status, as an earlier build of this PR left, is not progress either.
+    store.update_task("a", tasks_file=str(path))
+    if brake == "stop_file":
+        (project / "STOP").unlink()
+    else:
+        write_tasks(project, [simple_task("a")], budget=2)
+    spawned = []
+    outcome = start_task(project, path, "a", spawn=lambda ctx: spawned.append(ctx.task.id) or 42)
+    assert outcome.code == 0 and "started on" in outcome.message and spawned == ["a"]
+    assert store.task_state("a")["step"] == "setup"
 
 
-def test_fourth_fix_failed_brake_post_restarts_notifier(tmp_path, monkeypatch):
-    import argparse
+def test_wait_delivers_a_brake_recorded_while_it_polls(tmp_path, monkeypatch):
     import os
-    from sousbot import cli, taskcmd
+    import threading
+    from sousbot import taskcmd
 
     store, posts = notifications(tmp_path, monkeypatch)
-    since = iso(now() - timedelta(minutes=30, seconds=1))
-    store.replace_task("a", {"status": "needs_planner", "step": "review", "fix_round": 3,
-        "tasks_file": "tasks", "needs": {"kind": "triage", "since": since, "findings": []}})
-    taskcmd.watch_notifications(store, "a")
-    assert len(posts) == 1 and store.task_state("a")["notifier_pid"] is None
-    monkeypatch.setattr(cli, "find_repo_root", lambda cwd: tmp_path)
-    monkeypatch.setattr(cli, "find_store_for_task", lambda *args: store)
-    monkeypatch.setattr(cli, "read_json", lambda path: {"decision": "fix"})
-    attempts = []
+    store.replace_task("a", {"status": "running", "step": "build", "pid": os.getpid()})
+    monkeypatch.setattr(taskcmd, "find_store_for_task", lambda *args: store)
 
-    def post(slug, number, body):
-        attempts.append(body)
-        if len(attempts) <= 2:
-            raise github.GitHubError("temporary outage")
-        posts.append(body)
+    def brake_then_runner_dies():
+        # The runner records the brake and ends before it could post it.
+        store.append_log({"type": "brake", "task": "a", "reason": "worker-run budget used up"})
+        store.update_task("a", status="stopped", brake="budget", reason="worker-run budget used up")
 
-    monkeypatch.setattr(github, "comment", post)
-    spawned = []
-    monkeypatch.setattr(taskcmd, "spawn_detached", lambda *args: spawned.append(args) or os.getpid())
-    assert cli.cmd_task_decide(argparse.Namespace(id="a", file=tmp_path / "decision", no_continue=False)) == 0
-    assert store.task_state("a")["status"] == "stopped"
-    assert len(spawned) == 1 and spawned[0][0][-1] == "--notify-only"
-    assert notify.pending_keys(store, "a") == ["brake-0"]
-    polls = []
-    monkeypatch.setattr(taskcmd.time, "sleep", lambda seconds: polls.append(seconds))
-    taskcmd.watch_notifications(store, "a")
-    notify.sync(store)
-    assert len(polls) == 1 and len(attempts) == 3
-    assert sum("fix round 4 refused" in body for body in posts) == 1
-    assert notify.pending_keys(store, "a") == []
+    timer = threading.Timer(0.5, brake_then_runner_dies)
+    timer.start()
+    try:
+        result = taskcmd.wait_task(tmp_path, "a", timeout_s=10)
+    finally:
+        timer.join()
+    assert result["status"] == "stopped" and "undelivered" not in result
+    assert sum("worker-run budget used up" in body for body in posts) == 1
 
 
-def test_notifier_delivers_owner_question_after_task_leaves_pause(tmp_path, monkeypatch):
-    from sousbot import taskcmd
-
+def test_owner_question_is_still_delivered_after_the_task_leaves_the_pause(tmp_path, monkeypatch):
     store, posts = notifications(tmp_path, monkeypatch)
     store.replace_task("a", {"status": "needs_planner", "step": "review",
         "needs": {"kind": "ruling", "since": iso(now())}})
     original_post = github.comment
-    monkeypatch.setattr(github, "comment", lambda *args: (_ for _ in ()).throw(github.GitHubError("offline")))
+    monkeypatch.setattr(github, "comment", offline)
     owner = apply_decision(store, "a", {"decision": "owner", "question": "Keep exports?",
                                        "options": ["Keep", "Remove"], "recommended": "Keep"})
     key = f"owner-a-{owner['needs']['since']}"
     apply_decision(store, "a", {"decision": "stop", "reason": "Owner cancelled"})
     assert notify.pending_keys(store, "a") == [key]
     monkeypatch.setattr(github, "comment", original_post)
-    monkeypatch.setattr(taskcmd.time, "sleep", lambda seconds: pytest.fail("delivery must finish on first poll"))
-    taskcmd.watch_notifications(store, "a")
+    assert notify.retry_before_exit(store, sleep=lambda s: pytest.fail("delivered on the first try")) == []
     assert len(posts) == 1 and "Keep exports?" in posts[0]
     assert notify.pending_keys(store, "a") == []
     assert store.task_state("a")["status"] == "stopped"

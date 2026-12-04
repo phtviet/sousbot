@@ -547,8 +547,13 @@ class Engine:
 # decisions from the planner (`sousbot task decide <id> <file>`)
 
 
-def apply_decision(store: RunStore, task_id: str, decision: dict) -> dict:
-    """Check a planner decision against the task's state, record it and apply it."""
+def apply_decision(
+    store: RunStore, task_id: str, decision: dict, *, deliver_by: float | None = None,
+) -> dict:
+    """Check a planner decision against the task's state, record it and apply it.
+
+    Due map-issue notices are posted by `deliver_by` (a time.monotonic() value).
+    """
     state = store.task_state(task_id)
     if state is None:
         raise DecisionError(f"no state for task {task_id}")
@@ -582,7 +587,7 @@ def apply_decision(store: RunStore, task_id: str, decision: dict) -> dict:
     if (result.get("needs") or {}).get("kind") == "owner":
         store.append_log({"type": "owner_question", "task": task_id,
                           "needs": result["needs"], "at": iso(now())})
-    notify.sync(store)
+    notify.sync(store, deadline=deliver_by)
     store.write_summary()
     return result
 

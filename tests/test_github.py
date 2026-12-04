@@ -108,3 +108,23 @@ def test_create_pr_failure_without_a_pr_raises(fake_gh) -> None:
     fake_gh.set(state)
     with pytest.raises(GitHubError):
         github.create_pr("acme/app", head="task/0001-a", base="main", title="t", body="b")
+
+
+def test_gh_api_ends_by_its_deadline(monkeypatch) -> None:
+    import subprocess
+    import time
+
+    monkeypatch.setattr(github, "_gh", lambda: "gh")
+    timeouts = []
+
+    def hang(command, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(github.subprocess, "run", hang)
+    with pytest.raises(GitHubError, match="timed out"):
+        github.gh_api("repos/acme/app/issues/1/comments", deadline=time.monotonic() + 5)
+    assert len(timeouts) == 1 and 0 < timeouts[0] <= 5, "a read that timed out is not retried"
+    with pytest.raises(GitHubError, match="no time left"):
+        github.gh_api("repos/acme/app/issues/1/comments", deadline=time.monotonic() - 1)
+    assert len(timeouts) == 1, "gh is not started once the deadline has passed"
