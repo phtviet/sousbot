@@ -25,15 +25,22 @@ done
 exit 0
 '''
 ALLOW = [f"Bash({tool} *)" for tool in ("sousbot", "git", "gh")]
+# In Claude Code rules * matches any characters, spaces included. A protected
+# branch is blocked only as a whole push target ("origin main", "HEAD:main",
+# "refs/heads/main"), ending the command or followed by a space, so names such as
+# task/0001-t03-domain pass. --force, -f and a "+" refspec are blocked only as
+# whole arguments, so --force-with-lease passes. "git * push" covers git options
+# before push, such as "git -C ../app push".
+_PUSH = ("git push", "git * push")
 DENY = [
     "Read(.env)", "Read(.env.*)", "Read(**/.env)", "Read(**/.env.*)",
     "Read(~/.ssh/**)", "Read(**/.ssh/**)",
-    "Bash(git push *main*)", "Bash(git push *master*)",
-    "Bash(git push *--force*)", "Bash(git push *-f*)",
-    "Bash(git push *+*)",
-    "Bash(git * push *main*)", "Bash(git * push *master*)",
-    "Bash(git * push *--force*)", "Bash(git * push *-f*)",
-    "Bash(git * push *+*)",
+    *(f"Bash({push}{target}{end})" for push in _PUSH for branch in ("main", "master")
+      for target in (f" * {branch}", f" *:{branch}", f" *refs/heads/{branch}")
+      for end in ("", " *")),
+    *(f"Bash({push}*{flag}{end})" for push in _PUSH for flag in (" --force", " -f")
+      for end in ("", " *")),
+    *(f"Bash({push}* +*)" for push in _PUSH),
 ]
 
 

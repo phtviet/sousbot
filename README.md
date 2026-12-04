@@ -40,8 +40,10 @@ disables hooks in the old folder. A second run leaves matching files alone.
 
 `setup` lists missing tools and login commands. It asks before installing the
 plugin and reports whether GitHub protects `main` through branch protection or
-a ruleset. An unprotected branch or an unknown check prevents an OK result. Add
-an active ruleset protecting `main`; private repositories may need GitHub Pro.
+a ruleset. A missing tool, login or plugin exits with code 1. An unprotected or
+unchecked `main` and unavailable auto mode are warnings: setup prints each with
+its suggestion but still exits 0. Add an active ruleset protecting `main`;
+private repositories may need GitHub Pro.
 The local pre-push guard is required by `task start` and complements that server
 rule. Git's `--no-verify` can bypass a local hook.
 
@@ -68,6 +70,8 @@ git config core.hooksPath .githooks
   outside the worktree and use the network with the runner's access. A passing
   test result does not remove that risk. Inspect the recheck record before relying
   on a run.
+- Codex workers can read files outside their worktree, though they can only
+  write inside it.
 - Setup's auto-mode check inspects the local Claude CLI's advertised modes. It
   cannot prove that the signed-in account and selected model are eligible for
   auto mode. Confirm that Claude accepts `--permission-mode auto` before a run.

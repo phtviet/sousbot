@@ -92,11 +92,23 @@ def test_plugin_installs_only_after_consent(environment, monkeypatch, answer):
     assert (["claude", "plugin", "install", "sousbot@sousbot"] in calls) == (answer == "yes")
 
 
-def test_auto_mode_unavailable(environment, capsys):
+def test_auto_mode_unavailable_only_warns(environment, capsys):
     _, _, replies = environment
     replies[("claude", "--help")] = (0, "--permission-mode choices: default")
+    assert execute() == 0
+    output = capsys.readouterr().out
+    assert "Warning: Claude auto mode unavailable" in output and "claude update" in output
+    assert "sousbot setup: OK (1 warning above)" in output
+
+
+def test_warnings_do_not_hide_missing_login(environment, capsys):
+    _, _, replies = environment
+    replies[("claude", "--help")] = (0, "--permission-mode choices: default")
+    replies[("gh", "api", "repos/owner/app/branches/main")] = (0, '{"protected":false}')
+    replies[("codex", "login", "status")] = (1, "")
     assert execute() == 1
-    assert "auto mode unavailable" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "codex login" in output and "sousbot setup: OK" not in output
 
 
 @pytest.mark.parametrize("body", ["not JSON", '{}', '[{"id":"sousbot@sousbot","enabled":false}]'])
@@ -130,8 +142,14 @@ def test_commands_use_resolved_launcher(environment, monkeypatch):
 def test_protection_report(environment, capsys, code, body, expected):
     _, _, replies = environment
     replies[("gh", "api", "repos/owner/app/branches/main")] = (code, body)
-    assert execute() == (0 if expected == "yes" else 1)
+    assert execute() == 0
     output = capsys.readouterr().out
     assert f"GitHub protects main: {expected}" in output
     if expected == "no":
-        assert "ruleset" in output and "GitHub Pro" in output
+        assert "Warning: add an active GitHub ruleset" in output and "GitHub Pro" in output
+    elif expected == "unknown":
+        assert "Warning: could not check main protection" in output
+    if expected == "yes":
+        assert "Warning" not in output and "sousbot setup: OK\n" in output
+    else:
+        assert "sousbot setup: OK (1 warning above)" in output

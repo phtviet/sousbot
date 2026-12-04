@@ -10,6 +10,15 @@
   Claude auto mode, and GitHub's protection of main. Plugin installation asks first.
 - Refuse task starts without the active pre-push guard. Document installation,
   the limits of setup checks, and the risk of unsandboxed runner rechecks.
+- `init`'s push deny rules block `main` or `master` only as a whole push target,
+  and `--force`, `-f` or a `+` refspec only as whole arguments, so branch names
+  such as `task/0001-t03-domain` and `--force-with-lease` are allowed. The rules
+  cover `git <options> push` too.
+- `setup` treats unprotected or unchecked `main` and unavailable auto mode as
+  warnings that do not change the exit code. Missing tools, logins and the
+  plugin still exit 1.
+- The README's honesty ledger states that Codex workers can read files outside
+  their worktree, though they can only write inside it.
 
 ## 0.0.21 - 2026-12-04
 

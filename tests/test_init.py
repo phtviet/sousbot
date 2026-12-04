@@ -123,6 +123,44 @@ def test_packaged_hook_matches_repository_guard():
     assert PRE_PUSH == (Path(__file__).resolve().parents[1] / ".githooks/pre-push").read_text()
 
 
+BLOCKED = [
+    "git push origin main", "git push origin master", "git push -u origin main",
+    "git push origin main --tags", "git push origin HEAD:main", "git push origin HEAD:master --tags",
+    "git push origin refs/heads/main", "git push origin HEAD:refs/heads/master",
+    "git push origin --delete main", "git push origin :main",
+    "git push --force", "git push --force origin task/0001-t02-api",
+    "git push origin task/0001-t02-api --force", "git push -f",
+    "git push -f origin task/0001-t02-api", "git push origin task/0001-t02-api -f",
+    "git push origin +task/0001-t02-api", "git push origin +HEAD:task/0001-t02-api",
+    "git -C ../app push origin main", "git -C ../app push origin HEAD:refs/heads/master",
+    "git -c core.sshCommand=ssh push --force origin task/0001-t02-api",
+    "git -C ../app push -f", "git -C ../app push origin +task/0001-t02-api",
+]
+ALLOWED = [
+    "git push origin task/0001-t03-domain", "git push origin task/0001-t05-fetch-prices",
+    "git push --force-with-lease origin task/0001-t02-api",
+    "git push -u origin task/0001-t12-init-setup", "git push origin HEAD:task/0001-t03-domain",
+    "git push origin task/maintenance", "git push origin feature/main",
+    "git push origin main:task/0001-t02-api", "git push origin refs/heads/main:task/0001-t02-api",
+    "git push --force-with-lease=task/0001-t02-api origin task/0001-t02-api",
+    "git -C ../app push --force-with-lease origin task/0001-t05-fetch-prices",
+    "git status", "git commit -m 'fix -f flag on main'",
+]
+
+
+def test_push_deny_rules_match_whole_targets_and_flags():
+    import fnmatch
+    from sousbot.init import DENY
+    # fnmatch stands in for Claude Code's matcher, where * also matches spaces.
+    # Rules must not use ? or [ ], which fnmatch treats specially and Claude Code does not.
+    patterns = [rule[5:-1] for rule in DENY if rule.startswith("Bash(")]
+    assert patterns and not any(char in rule for rule in patterns for char in "?[]")
+    def blocked(command):
+        return any(fnmatch.fnmatchcase(command, pattern) for pattern in patterns)
+    assert [c for c in BLOCKED if not blocked(c)] == []
+    assert [c for c in ALLOWED if blocked(c)] == []
+
+
 def test_invalid_json_is_preserved(repo, monkeypatch, capsys):
     path = repo / ".claude/settings.json"
     path.parent.mkdir()

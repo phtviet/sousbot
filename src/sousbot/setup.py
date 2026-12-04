@@ -45,7 +45,9 @@ def plugin_present() -> bool:
 
 
 def check_setup() -> int:
+    """Exit 1 for missing tools, logins or plugin; auto mode and main protection only warn."""
     ok = True
+    warnings = 0
     present = {tool: bool(shutil.which(tool)) for tool in FIX}
     for tool, found in present.items():
         print(f"{tool}: OK" if found else f"{tool}: missing; fix: {FIX[tool]}")
@@ -76,8 +78,8 @@ def check_setup() -> int:
         if auto:
             print("Claude auto mode available; turn on with: claude --permission-mode auto")
         else:
-            print("Claude auto mode unavailable; fix: claude update; then claude --permission-mode auto (requires an eligible account and model)")
-            ok = False
+            print("Warning: Claude auto mode unavailable; fix: claude update; then claude --permission-mode auto (requires an eligible account and model)")
+            warnings += 1
     protected = None
     if gh_authenticated:
         repo = payload(command("gh", "repo", "view", "--json", "nameWithOwner"))
@@ -89,11 +91,11 @@ def check_setup() -> int:
                 protected = branch["protected"]
     print("GitHub protects main: " + ("unknown" if protected is None else "yes" if protected else "no"))
     if protected is not True:
-        ok = False
+        warnings += 1
         if protected is False:
-            print("Add an active GitHub ruleset protecting main, or use GitHub Pro for a private repo.")
+            print("Warning: add an active GitHub ruleset protecting main, or use GitHub Pro for a private repo.")
         else:
-            print("Could not check main protection; run in the target GitHub repo with gh authenticated and repository read access.")
+            print("Warning: could not check main protection; run in the target GitHub repo with gh authenticated and repository read access.")
     if ok:
-        print("sousbot setup: OK")
+        print("sousbot setup: OK" + (f" ({warnings} warning{'s' * (warnings > 1)} above)" if warnings else ""))
     return 0 if ok else 1
