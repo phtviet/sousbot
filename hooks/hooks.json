@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "command": "sousbot hook protected-push"},
+          {"type": "command", "command": "sousbot hook secrets"},
+          {"type": "command", "command": "sousbot hook stop-commands"}
+        ]
+      }
+    ]
+  }
+}

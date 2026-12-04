@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.23 - 2026-12-05
+
+- Add three plugin PreToolUse guards for protected pushes, secrets in staged
+  commits, and configured stop commands. In repos with a `## sousbot` section,
+  blocked requests exit 2 and name the rule without printing secret values.
+- Inspect ordinary shell command lists and Git `-C` directories without running
+  the requested command. Stop commands accept literal command prefixes or globs.
+
 ## 0.0.22 - 2026-12-04
 
 - Add `sousbot init` to preserve repository instructions and Claude permission
