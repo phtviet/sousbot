@@ -106,6 +106,61 @@ def test_start_refuses_inactive_hook(project, monkeypatch, broken):
     assert outcome.code == 1 and "pre-push hook is not active" in outcome.message
 
 
+@pytest.mark.parametrize("on_origin", ["missing", "altered"])
+def test_start_refuses_when_origin_main_lacks_hook(tmp_path, repo, monkeypatch, capsys, on_origin):
+    # Codex's case: init ran in the main checkout, but its files never reached origin/main.
+    from sousbot.init import PRE_PUSH, hook_active
+    from sousbot.taskcmd import start_task
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    hook = repo / ".githooks/pre-push"
+    if on_origin == "altered":
+        hook.parent.mkdir()
+        hook.write_bytes(b"#!/bin/sh\nexit 0\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "another hook")
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "-q", "origin", "main")
+    if on_origin == "altered":
+        hook.write_bytes(PRE_PUSH.encode())  # fixed here, not committed
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    assert invoke(monkeypatch, repo, "init") == 0
+    out = capsys.readouterr().out
+    assert "commit the files sousbot init created" in out and "merge them to main" in out
+    assert hook_active(repo)
+    outcome = start_task(repo, repo / "docs/briefs/0001-tasks.json", "a",
+                         spawn=lambda _: pytest.fail("must refuse before spawning"))
+    assert outcome.code == 1 and outcome.message.startswith("refused: origin/main")
+    assert "merge them to main" in outcome.message
+    assert not (repo / ".sousbot").exists()
+    assert git(repo, "worktree", "list").count("\n") == 0
+
+
+@pytest.mark.parametrize("where", ["setup", "push"])
+def test_runner_stops_when_worktree_hook_is_not_active(project, fake_codex, fake_gh, where):
+    from sousbot.taskcmd import load_context, make_engine, start_task
+    tasks = project / "docs/briefs/0001-tasks.json"
+    assert start_task(project, tasks, "a", spawn=lambda _: 1).code == 0
+    ctx = load_context(project, tasks, "a")
+    if where == "setup":
+        # origin/main loses the hook after task start checked it; the main checkout keeps it.
+        git(project, "rm", "-q", ".githooks/pre-push")
+        git(project, "commit", "-q", "-m", "drop guard")
+        git(project, "push", "-q", "origin", "main")
+        git(project, "checkout", "HEAD~1", "--", ".githooks/pre-push")
+    else:
+        # A resumed run skips setup; the worktree's hook was changed meanwhile.
+        git(project, "worktree", "add", "-q", "-b", ctx.branch, str(ctx.worktree), "origin/main")
+        (ctx.worktree / ".githooks/pre-push").write_bytes(b"#!/bin/sh\nexit 0\n")
+        ctx.store.update_task("a", step="push")
+    state = make_engine(ctx).run()
+    assert state["status"] == "stopped" and state["step"] == where
+    assert "pre-push hook is not active in the task worktree" in state["reason"]
+    assert fake_codex.calls() == []
+    assert git(project, "ls-remote", "origin", f"refs/heads/{ctx.branch}") == ""
+    assert fake_gh.state()["pulls"] == []
+
+
 def test_hook_blocks_protected_refs(repo, monkeypatch):
     assert invoke(monkeypatch, repo, "init") == 0
     # Run the installed script with Git's shell on Windows too.

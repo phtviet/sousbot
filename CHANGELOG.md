@@ -19,6 +19,13 @@
   plugin still exit 1.
 - The README's honesty ledger states that Codex workers can read files outside
   their worktree, though they can only write inside it.
+- `task start` also refuses when `origin/main` has no `.githooks/pre-push` or a
+  different one, since task worktrees are created from `origin/main` and Git looks
+  for `.githooks` inside each worktree. The runner checks the hook in the task
+  worktree after setup creates it and before every build, recheck, review, fix and
+  push step, and when it is not active stops the task without pushing from it.
+- `init` ends by telling the user to commit the files it created and merge them to
+  `main` before starting tasks. The README says the same.
 
 ## 0.0.21 - 2026-12-04
 

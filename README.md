@@ -38,6 +38,14 @@ It installs a pre-push guard for `main` and `master` and enables it with
 folders. Review the printed change before accepting, since switching folders
 disables hooks in the old folder. A second run leaves matching files alone.
 
+`init` ends by telling you to commit the files it created (`AGENTS.md`,
+`.gitignore`, `.claude/settings.json`, `.githooks/pre-push`) and merge them to
+`main` before starting tasks. Each task runs in a worktree created from
+`origin/main`, and Git looks for `.githooks` inside that worktree, so a hook that
+exists only in your checkout does not guard the runner's pushes. `task start`
+refuses until `origin/main` has the same hook, and the runner stops a task before
+any worker runs or any push when the hook is not active in its worktree.
+
 `setup` lists missing tools and login commands. It asks before installing the
 plugin and reports whether GitHub protects `main` through branch protection or
 a ruleset. A missing tool, login or plugin exits with code 1. An unprotected or

@@ -80,6 +80,28 @@ def hook_active(root: Path) -> bool:
         return False
 
 
+COMMIT_FIRST = ("commit the files sousbot init created (AGENTS.md, .gitignore, "
+                ".claude/settings.json, .githooks/pre-push) and merge them to main")
+
+
+def origin_hook_problem(root: Path) -> str | None:
+    """Why origin/main lacks sousbot's pre-push hook, or None when it has it.
+
+    Task worktrees are created from origin/main, and Git resolves the relative
+    core.hooksPath (.githooks) inside each worktree, so a hook that exists only
+    in this checkout does not guard the runner's pushes.
+    """
+    fetched = git(root, "fetch", "-q", "origin", "main", check=False)
+    if fetched.returncode:
+        return f"could not fetch origin main to check its pre-push hook: {fetched.stderr.strip()}"
+    shown = git(root, "show", "origin/main:.githooks/pre-push", check=False)
+    if shown.returncode:
+        return "origin/main has no .githooks/pre-push"
+    if shown.stdout != PRE_PUSH:
+        return "origin/main's .githooks/pre-push differs from sousbot's guard"
+    return None
+
+
 def enable_hook(root: Path) -> bool:
     if hook_active(root):
         return True
@@ -150,4 +172,6 @@ def initialize(root: Path) -> int:
         ok = False
     if not enable_hook(root):
         ok = False
+    print(f"Next: {COMMIT_FIRST} before starting tasks. Task worktrees are created "
+          "from origin/main, so the pre-push hook must be there too.")
     return 0 if ok else 1
