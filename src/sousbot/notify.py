@@ -11,9 +11,16 @@ No process stays behind to deliver. Before the runner exits it retries for at
 most EXIT_RETRY_S, with growing gaps, and every `task start`, `task wait` and
 `task decide` delivers what is due within its own time limit. A notice that is
 still undelivered stays pending in the log, and `task wait` lists it.
+
+A runner whose task paused for the planner stays until the pause is REMINDER_S
+old, only reading whether it is still open (`wait_for_planner`). If the pause
+ends first it exits quietly; otherwise it records the reminder in the log and
+delivers it with the same retries. So the reminder is posted even when no
+planner session is left to run a task command.
 """
 
 import hashlib
+import os
 import time
 from datetime import datetime
 from typing import Callable
@@ -23,6 +30,10 @@ from sousbot.state import RunStore, iso, now, parse_iso
 from sousbot.stoplist import read_config
 
 REMINDER_S = 30 * 60
+PAUSE_POLL_S = 5  # how often the waiting runner checks whether the pause is still open
+# Caps how long a runner waits for the planner. Unset means REMINDER_S; the test suite
+# sets 0 for runners it starts as real processes, which cannot use a virtual clock.
+PLANNER_WAIT_ENV = "SOUSBOT_PLANNER_WAIT_S"
 # One attempt holds notify.lock for less than state.LOCK_STALE_SECONDS (60), so the
 # lock is never taken from a process that is still posting.
 ATTEMPT_MAX_S = 45
@@ -75,11 +86,73 @@ def retry_before_exit(
         gap *= 2
 
 
+def planner_wait_cap() -> float:
+    """The most a runner waits for the planner, from PLANNER_WAIT_ENV or REMINDER_S."""
+    raw = os.environ.get(PLANNER_WAIT_ENV)
+    if raw is None:
+        return float(REMINDER_S)
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{PLANNER_WAIT_ENV} must be a number of seconds, not {raw!r}") from None
+    if value < 0:
+        raise ValueError(f"{PLANNER_WAIT_ENV} must not be negative, not {raw!r}")
+    return value
+
+
+def _open_pause(store: RunStore, task_id: str) -> str | None:
+    """The `since` of the task's current needs_planner pause, or None."""
+    state = store.task_state(task_id) or {}
+    if state.get("status") != "needs_planner":
+        return None
+    return (state.get("needs") or {}).get("since")
+
+
+def wait_for_planner(
+    store: RunStore,
+    task_id: str,
+    *,
+    sleep: Callable[[float], None] | None = None,
+    retry: Callable[[RunStore], list[str]] | None = None,
+) -> bool:
+    """The runner's wait for a paused task (R15). Returns True if it recorded the reminder.
+
+    It stays until the pause is REMINDER_S old, checking only whether the pause is
+    still open: it never applies decisions or changes the task. If the pause ends
+    (a decision or any other change), it returns at once. At REMINDER_S it records
+    the reminder in the log and delivers it with `retry_before_exit`. The clock is
+    `now()`, so tests can make it virtual.
+    """
+    sleep = sleep or time.sleep
+    retry = retry or retry_before_exit
+    since = _open_pause(store, task_id)
+    if since is None or read_config(store.repo_root).map_issue is None:
+        return False
+    due = parse_iso(since).timestamp() + REMINDER_S
+    give_up = now().timestamp() + planner_wait_cap()
+    while True:
+        if _open_pause(store, task_id) != since:
+            return False  # the pause ended; whoever ended it carries on
+        moment = now().timestamp()
+        if moment >= due:
+            break
+        if moment >= give_up:
+            return False  # capped (tests only); the next task command posts it
+        sleep(max(0.0, min(PAUSE_POLL_S, due - moment, give_up - moment)))
+    store.append_log({"type": "planner_reminder", "task": task_id, "since": since, "at": iso(now())})
+    retry(store)
+    return True
+
+
 def _owner_question(task_id: str, needs: dict) -> tuple[str, str, str]:
     return (f"owner-{task_id}-{needs.get('since')}", task_id,
             f"{task_id}: {needs['detail']}\nOptions: "
             + " | ".join(needs.get("options", []))
             + f"\nRecommended: {needs.get('recommended', '')}")
+
+
+def _reminder(task_id: str, since: str) -> tuple[str, str, str]:
+    return (f"waiting-{task_id}-{since}", task_id, f"{task_id}: waiting for the planner")
 
 
 def _notifications(store: RunStore, moment: datetime) -> list[tuple[str, str, str]]:
@@ -91,6 +164,8 @@ def _notifications(store: RunStore, moment: datetime) -> list[tuple[str, str, st
     for record in records:
         if record.get("type") == "owner_question":
             pending.append(_owner_question(record["task"], record["needs"]))
+        elif record.get("type") == "planner_reminder":
+            pending.append(_reminder(record["task"], record["since"]))
     for task_id, state in store.read_state()["tasks"].items():
         needs = state.get("needs") or {}
         if state.get("status") != "needs_planner":
@@ -99,7 +174,7 @@ def _notifications(store: RunStore, moment: datetime) -> list[tuple[str, str, st
         if needs.get("kind") == "owner":
             pending.append(_owner_question(task_id, needs))
         if since and (moment - parse_iso(since)).total_seconds() >= REMINDER_S:
-            pending.append((f"waiting-{task_id}-{since}", task_id, f"{task_id}: waiting for the planner"))
+            pending.append(_reminder(task_id, since))
     delivered = {r["key"] for r in records if r.get("type") == "notification"}
     return list({key: (key, task, body) for key, task, body in pending
                  if key not in delivered}.values())

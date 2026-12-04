@@ -348,6 +348,9 @@ def run_task(repo_root: Path, tasks_path: Path, task_id: str) -> int:
     finally:
         # Nothing delivers after this process ends except the next task command.
         notify.retry_before_exit(ctx.store)
+    if state.get("status") == NEEDS_PLANNER:
+        # Stay, read-only, until the planner answers or "waiting for the planner" is due.
+        notify.wait_for_planner(ctx.store, task_id)
     return 0 if state.get("status") in (DONE, STOPPED, NEEDS_PLANNER) else 1
 
 

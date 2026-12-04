@@ -194,6 +194,9 @@ def project(tmp_path: Path, fake_codex, fake_gh, monkeypatch) -> Path:
     git(repo, "remote", "add", "origin", str(origin))
     git(repo, "push", "-q", "origin", "main")
     monkeypatch.setenv("FAKE_GH_REPO", str(repo))
+    # Runners started as real processes cannot use a virtual clock: a task that
+    # pauses must not keep them waiting for the planner in real time.
+    monkeypatch.setenv("SOUSBOT_PLANNER_WAIT_S", "0")
     return repo
 
 
