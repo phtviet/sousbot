@@ -80,6 +80,9 @@ git config core.hooksPath .githooks
   on a run.
 - Codex workers can read files outside their worktree, though they can only
   write inside it.
+- The plugin hooks catch an agent's honest mistakes, not deliberate evasion. The
+  hard guards are the git pre-push hook, the GitHub ruleset on `main` and the
+  runner's own secrets scan.
 - Setup's auto-mode check inspects the local Claude CLI's advertised modes. It
   cannot prove that the signed-in account and selected model are eligible for
   auto mode. Confirm that Claude accepts `--permission-mode auto` before a run.

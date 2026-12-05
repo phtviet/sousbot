@@ -430,6 +430,98 @@ def test_directory_options_collect_repo_scope(hook_repo, tmp_path, tool, prefix,
     assert (f"sousbot {rule}:" in result.stderr) if enabled else result.stderr == ""
 
 
+def test_powershell_tokenizing_keeps_backslashes():
+    from sousbot.hooks import shell_commands
+
+    command = r"Set-Location -Path C:\repo; cd C:\repo; git -C C:\repo push origin main"
+    assert shell_commands(command, powershell=True) == [
+        ["Set-Location", "-Path", r"C:\repo"], ["cd", r"C:\repo"],
+        ["git", "-C", r"C:\repo", "push", "origin", "main"]]
+    # Backtick is PowerShell's escape; a doubled quote inside quotes is a literal quote.
+    assert shell_commands("echo 'it''s' \"say \"\"hi\"\"\" a`;b", powershell=True) == [
+        ["echo", "it's", 'say "hi"', "a;b"]]
+    # Bash requests keep POSIX escaping.
+    assert shell_commands(r"cd C:\repo") == [["cd", "C:repo"]]
+
+
+@pytest.mark.parametrize("template", [
+    "Set-Location -Path {repo}; {command}",  # Codex's example on PR #24
+    "cd {repo}; {command}",
+    "sl {repo}; {command}",
+    "pwsh -Command 'Set-Location {repo}; {command}'",
+])
+@pytest.mark.parametrize("rule,command", [
+    ("protected-push", "git push origin main"),
+    ("stop-commands", "gh release create v1"),
+])
+def test_powershell_unquoted_windows_paths(hook_repo, template, rule, command):
+    # On Windows the path has backslashes; elsewhere this still checks the flow.
+    if " " in str(hook_repo):
+        pytest.skip("an unquoted path cannot contain spaces")
+    result = invoke(Path(hook_repo.anchor), rule,
+                    template.format(repo=hook_repo, command=command),
+                    tool_name="PowerShell")
+    assert result.returncode == 2, result.stderr
+    assert f"sousbot {rule}:" in result.stderr
+
+
+def test_powershell_unquoted_git_directory(hook_repo):
+    if " " in str(hook_repo):
+        pytest.skip("an unquoted path cannot contain spaces")
+    result = invoke(Path(hook_repo.anchor), "protected-push",
+                    f"git -C {hook_repo} push origin main", tool_name="PowerShell")
+    assert result.returncode == 2, result.stderr
+
+
+@pytest.mark.parametrize("change", [
+    "git switch main",  # Codex's example on PR #24
+    "git checkout main", "git checkout -b task/new", "git switch -c task/new",
+    "git -C . switch main", "git branch -m main", "git branch -fM main",
+    "git symbolic-ref HEAD refs/heads/main", "git rebase origin/main task/other",
+    "git bisect start", "gh pr checkout 24",
+])
+def test_branch_change_before_head_push_is_refused(hook_repo, change):
+    git(hook_repo, "symbolic-ref", "HEAD", "refs/heads/task/work")
+    result = invoke(hook_repo, "protected-push", f"{change} && git push origin HEAD")
+    assert result.returncode == 2, result.stderr
+    assert "run them as separate requests" in result.stderr
+
+
+@pytest.mark.parametrize("tool,push", [
+    ("Bash", "git push origin HEAD"), ("Bash", "git push origin +HEAD"),
+    ("Bash", "git push"), ("Bash", "git push origin"), ("Bash", "git push -u origin HEAD"),
+    ("Bash", "bash -c 'git push'"), ("PowerShell", "git push origin HEAD"),
+])
+def test_branch_change_before_default_push_is_refused(hook_repo, tool, push):
+    git(hook_repo, "symbolic-ref", "HEAD", "refs/heads/task/work")
+    separator = "; " if tool == "PowerShell" else " && "
+    result = invoke(hook_repo, "protected-push", f"git switch main{separator}{push}",
+                    tool_name=tool)
+    assert result.returncode == 2, result.stderr
+    assert "run them as separate requests" in result.stderr
+
+
+@pytest.mark.parametrize("command", [
+    "git switch main && git push origin task/work",
+    "git switch main && git push origin HEAD:task/work",
+    "git switch main && git push origin --tags",
+    "git push origin HEAD && git switch main",
+    "git branch --list && git push origin HEAD",
+    "git symbolic-ref HEAD && git push origin HEAD",
+])
+def test_branch_independent_pushes_are_allowed(hook_repo, command):
+    git(hook_repo, "symbolic-ref", "HEAD", "refs/heads/task/work")
+    result = invoke(hook_repo, "protected-push", command)
+    assert result.returncode == 0, result.stderr
+
+
+def test_branch_change_rule_is_scoped(hook_repo):
+    git(hook_repo, "symbolic-ref", "HEAD", "refs/heads/task/work")
+    (hook_repo / "AGENTS.md").unlink()
+    result = invoke(hook_repo, "protected-push", "git switch main && git push origin HEAD")
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize("branch,code", [("main", 2), ("task/work", 0)])
 @pytest.mark.parametrize("ref", ["HEAD", "+HEAD"])
 @pytest.mark.parametrize("configured", [True, False])

@@ -18,15 +18,36 @@ from sousbot.secrets import scan_diff
 from sousbot.stoplist import read_config
 
 
-def shell_commands(command: str) -> list[list[str]]:
+SHELL_TOKENS = (r'''(?P<space>[ \t\r]+)|(?P<comment>\#[^\n]*)'''
+                r'''|(?P<redirect>(?:\d+|&)?(?:>>?|<<?)(?:&(?:\d+|-))?)'''
+                r'''|(?P<operator>[;&|()\n]+)''')
+# POSIX shells escape with backslash. PowerShell escapes with backtick, keeps
+# backslashes in paths such as C:\repo, and doubles a quote inside quotes.
+BASH_WORD = re.compile(
+    SHELL_TOKENS + r'''|(?P<word>(?:[^\s;&|()<>'"\\]+|'[^']*'|"(?:\\.|[^"\\])*"|\\.)+)''')
+POWERSHELL_WORD = re.compile(
+    SHELL_TOKENS + r'''|(?P<word>(?:[^\s;&|()<>'"`]+|'(?:[^']|'')*'|"(?:`.|""|[^"`])*"|`.)+)''',
+    re.S)
+POWERSHELL_PARTS = re.compile(r'''([^'"`]+)|'((?:[^']|'')*)'|"((?:`.|""|[^"`])*)"|`(.)''', re.S)
+
+
+def powershell_word(token: str) -> str:
+    """Remove PowerShell quoting from one word; backslashes stay literal."""
+    word = []
+    for bare, single, double, escaped in POWERSHELL_PARTS.findall(token):
+        if single:
+            word.append(single.replace("''", "'"))
+        elif double:
+            word.append(re.sub(r'`(.)|""', lambda m: m.group(1) or '"', double, flags=re.S))
+        else:
+            word.append(bare or escaped)
+    return "".join(word)
+
+
+def shell_commands(command: str, powershell: bool = False) -> list[list[str]]:
     """Split ordinary shell lists while keeping quoted arguments together."""
     # Recognize operators before removing quotes, so quoted punctuation stays data.
-    token_pattern = re.compile(
-        r'''(?P<space>[ \t\r]+)|(?P<comment>\#[^\n]*)'''
-        r'''|(?P<redirect>(?:\d+|&)?(?:>>?|<<?)(?:&(?:\d+|-))?)'''
-        r'''|(?P<operator>[;&|()\n]+)'''
-        r'''|(?P<word>(?:[^\s;&|()<>'"\\]+|'[^']*'|"(?:\\.|[^"\\])*"|\\.)+)'''
-    )
+    token_pattern = POWERSHELL_WORD if powershell else BASH_WORD
     result: list[list[str]] = [[]]
     offset = 0
     redirect_target = False
@@ -45,6 +66,8 @@ def shell_commands(command: str) -> list[list[str]]:
             redirect_target = False
         elif redirect_target:
             redirect_target = False
+        elif powershell:
+            result[-1].append(powershell_word(token))
         else:
             result[-1].extend(shlex.split(token))
     return [args for args in result if args]
@@ -83,19 +106,23 @@ def unwrap(args: list[str], cwd: Path) -> tuple[list[str], Path]:
     return args, cwd
 
 
-def effective_commands(command: str, cwd: Path, directories: set[Path]):
+def effective_commands(command: str, cwd: Path, directories: set[Path],
+                       powershell: bool = False):
     """Collect commands and named directories without modelling shell state."""
-    for original in shell_commands(command):
+    for original in shell_commands(command, powershell):
         args, effective_cwd = unwrap(original, cwd)
         directories.add(effective_cwd)
         if not args:
             continue
         name = Path(args[0]).stem.lower()
         if name == "eval":
-            yield from effective_commands(" ".join(args[1:]), effective_cwd, directories)
+            yield from effective_commands(" ".join(args[1:]), effective_cwd, directories,
+                                          powershell)
         elif (name in {"sh", "bash", "zsh", "dash", "pwsh", "powershell"}
               and len(args) >= 3 and args[1].lower() in {"-c", "-command"}):
-            yield from effective_commands(args[2], effective_cwd, directories)
+            # A child shell's command follows that shell's quoting rules.
+            yield from effective_commands(args[2], effective_cwd, directories,
+                                          name in {"pwsh", "powershell"})
         elif name in {"cd", "pushd", "chdir", "set-location", "sl", "push-location"}:
             values = []
             for i, arg in enumerate(args[1:], 1):
@@ -205,9 +232,25 @@ def protected_ref(ref: str) -> bool:
     )
 
 
-def push_blocked(cwd: Path, options: list[str], args: list[str]) -> bool:
-    if any(a in {"--all", "--mirror", "--branches"} for a in args):
+def changes_branch(args: list[str], subcommand: list[str]) -> bool:
+    """Identify commands that can change which branch HEAD names."""
+    if Path(args[0]).stem.lower() == "gh" and args[1:3] == ["pr", "checkout"]:
         return True
+    if not subcommand:
+        return False
+    name, rest = subcommand[0], subcommand[1:]
+    if name in {"switch", "checkout", "rebase", "bisect"}:
+        return True
+    if name == "branch":
+        return any(a == "--move" or re.fullmatch(r"-[^-]*[mM].*", a) for a in rest)
+    if name == "symbolic-ref":
+        return (any(a in {"-d", "--delete"} for a in rest)
+                or len([a for a in rest if not a.startswith("-")]) >= 2)
+    return False
+
+
+def push_positional(args: list[str]) -> list[str]:
+    """Return the remote and refspecs of a push, with --repo as the remote."""
     positional: list[str] = []
     remote_option: str | None = None
     skip = False
@@ -227,6 +270,21 @@ def push_blocked(cwd: Path, options: list[str], args: list[str]) -> bool:
             positional.append(arg)
     if remote_option is not None:
         positional.insert(0, remote_option)
+    return positional
+
+
+def push_follows_branch(args: list[str]) -> bool:
+    """Identify pushes whose target depends on the current branch."""
+    positional = push_positional(args)
+    if len(positional) > 1:
+        return any(ref.lstrip("+") == "HEAD" for ref in positional[1:])
+    return "--tags" not in args
+
+
+def push_blocked(cwd: Path, options: list[str], args: list[str]) -> bool:
+    if any(a in {"--all", "--mirror", "--branches"} for a in args):
+        return True
+    positional = push_positional(args)
 
     def read(*parts: str) -> str:
         return git(cwd, *options, *parts, check=False).stdout.strip()
@@ -277,7 +335,8 @@ def check_request(rule: str, payload: dict) -> str | None:
     cwd = Path(payload.get("cwd") or Path.cwd()).resolve()
     command = payload.get("tool_input", {}).get("command", "")
     directories = {cwd}
-    commands = list(effective_commands(command, cwd, directories))
+    commands = list(effective_commands(command, cwd, directories,
+                                       payload.get("tool_name") == "PowerShell"))
     configs = [read_config(root) for directory in directories
                if (root := repo_root(directory)) is not None]
     configs = [config for config in configs if config.present]
@@ -290,6 +349,7 @@ def check_request(rule: str, payload: dict) -> str | None:
                              and git(directory, "rev-parse", "--git-dir",
                                      check=False).returncode == 0)
     changed_index = False
+    changed_branch = False
     for args, command_cwd in commands:
         subcommand, _, options = git_command(args, command_cwd)
         if rule == "stop-commands":
@@ -298,6 +358,10 @@ def check_request(rule: str, payload: dict) -> str | None:
                     if matches_stop(args, pattern):
                         return f"stop-commands: {pattern}"
         elif subcommand and rule == "protected-push" and subcommand[0] == "push":
+            # Git state is read before the request runs, so HEAD would name the old branch.
+            if changed_branch and push_follows_branch(subcommand[1:]):
+                return ("protected-push: an earlier command changes the branch; run them "
+                        "as separate requests so the push target can be checked")
             for effective_cwd in git_directories:
                 if push_blocked(effective_cwd, options, subcommand[1:]):
                     return "protected-push: pushing to main or master requires a person"
@@ -320,6 +384,8 @@ def check_request(rule: str, payload: dict) -> str | None:
                     return "secrets: " + ", ".join(hit.describe() for hit in hits)
         if rule == "secrets" and subcommand and changes_index(subcommand):
             changed_index = True
+        if rule == "protected-push" and changes_branch(args, subcommand):
+            changed_branch = True
     return None
 
 

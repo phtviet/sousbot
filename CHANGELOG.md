@@ -21,6 +21,13 @@
 - These hooks check the ordinary commands of a cooperative agent so a stop-level
   action does not happen by accident. They are not a sandbox against deliberate
   evasion; the git pre-push hook and GitHub's ruleset remain the hard guard for main.
+- Tokenize PowerShell requests with PowerShell quoting, so unquoted Windows paths
+  such as `Set-Location -Path C:\repo` and `git -C C:\repo` keep their backslashes.
+  Bash requests keep POSIX tokenizing; a child shell's command uses that shell's rules.
+- Refuse a push whose target follows the current branch (`HEAD` or no refspec) when
+  an earlier command in the same request can change the branch (`git switch`,
+  `checkout`, `rebase`, `bisect`, `branch -m`, `symbolic-ref`, `gh pr checkout`).
+- README honesty ledger: the hooks catch honest mistakes, not deliberate evasion.
 
 ## 0.0.22 - 2026-12-04
 
