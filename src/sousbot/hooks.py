@@ -9,7 +9,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from sousbot.gitops import GitError, git
+from sousbot.gitops import git
 from sousbot.secrets import scan_diff
 from sousbot.stoplist import read_config
 
@@ -24,9 +24,107 @@ def shell_commands(command: str) -> list[list[str]]:
     for token in lexer:
         if token and all(c in ";&|()\n" for c in token):
             result.append([])
+            for char in token:
+                if char in "()":
+                    result.extend([[char], []])
         else:
             result[-1].append(token)
     return [args for args in result if args]
+
+
+def unwrap(args: list[str], cwd: Path) -> tuple[list[str], Path]:
+    """Remove supported execution prefixes without executing them."""
+    args = list(args)
+    while args:
+        if re.match(r"^[A-Za-z_][A-Za-z_0-9]*=", args[0]):
+            args.pop(0)
+            continue
+        name = Path(args[0]).stem.lower()
+        if name == "env":
+            args.pop(0)
+            while args and args[0].startswith("-"):
+                option = args.pop(0)
+                if option == "--":
+                    break
+                if option in {"-u", "-C"}:
+                    value = args.pop(0)
+                    if option == "-C":
+                        cwd = (cwd / value).resolve()
+                elif option != "-i" and not option.startswith("--unset="):
+                    raise ValueError("unsupported env option")
+            continue
+        if name in {"command", "exec", "nohup", "time", "builtin"}:
+            args.pop(0)
+            if name in {"command", "time"} and args and args[0] == "-p":
+                args.pop(0)
+            continue
+        break
+    return args, cwd
+
+
+def effective_commands(command: str, cwd: Path):
+    """Walk shell lists with subshell directory scopes and nested commands."""
+    directories: list[Path] = []
+    for original in shell_commands(command):
+        if original == ["("]:
+            directories.append(cwd)
+            continue
+        if original == [")"]:
+            if not directories:
+                raise ValueError("unmatched parenthesis")
+            cwd = directories.pop()
+            continue
+        args, effective_cwd = unwrap(original, cwd)
+        if not args:
+            continue
+        name = Path(args[0]).stem.lower()
+        if name == "eval":
+            yield from effective_commands(" ".join(args[1:]), effective_cwd)
+        elif (name in {"sh", "bash", "zsh", "dash", "pwsh", "powershell"}
+              and len(args) >= 3 and args[1].lower() in {"-c", "-command"}):
+            yield from effective_commands(args[2], effective_cwd)
+        elif args[0] == "cd" and len(args) == 2:
+            cwd = (effective_cwd / args[1]).resolve()
+        else:
+            yield args, effective_cwd
+    if directories:
+        raise ValueError("unmatched parenthesis")
+
+
+def changes_index(args: list[str]) -> bool:
+    return args[0] in {"add", "stage", "rm", "mv", "update-index", "reset",
+                       "checkout", "read-tree", "commit"} or (
+        args[0] == "apply" and any(a in {"--cached", "--index"} for a in args[1:])
+    ) or (args[0] == "restore" and "--staged" in args[1:])
+
+
+def commits_worktree(args: list[str]) -> bool:
+    """Identify commit options and paths that can include unstaged changes."""
+    takes_value = {"-m", "-F", "-C", "-c", "--message", "--file", "--reuse-message",
+                   "--reedit-message", "--author", "--date", "--cleanup", "--trailer",
+                   "--fixup", "--squash", "-t", "--template", "--pathspec-from-file"}
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in {"--all", "--include", "--only"}:
+            return True
+        if arg == "--":
+            return i + 1 < len(args)
+        if not arg.startswith("-"):
+            return True
+        if arg.startswith("--pathspec-from-file"):
+            return True
+        if arg.startswith("--"):
+            i += 2 if arg in takes_value else 1
+            continue
+        for offset, flag in enumerate(arg[1:], 1):
+            if flag in "aio":
+                return True
+            if "-" + flag in takes_value:
+                i += int(offset == len(arg) - 1)
+                break
+        i += 1
+    return False
 
 
 def repo_root(cwd: Path) -> Path | None:
@@ -138,19 +236,12 @@ def matches_stop(args: list[str], rule: str) -> bool:
 
 
 def check_request(rule: str, payload: dict) -> str | None:
-    if payload.get("tool_name", "Bash") != "Bash":
+    if payload.get("tool_name", "Bash") not in {"Bash", "PowerShell"}:
         return None
     cwd = Path(payload.get("cwd") or Path.cwd()).resolve()
     command = payload.get("tool_input", {}).get("command", "")
-    for original in shell_commands(command):
-        args = list(original)
-        while args and re.match(r"^[A-Za-z_][A-Za-z_0-9]*=", args[0]):
-            args.pop(0)
-        if not args:
-            continue
-        if args[0] == "cd" and len(args) == 2:
-            cwd = (cwd / args[1]).resolve()
-            continue
+    changed_indexes: set[Path] = set()
+    for args, cwd in effective_commands(command, cwd):
         subcommand, effective_cwd, options = git_command(args, cwd)
         root = repo_root(effective_cwd)
         if root is None:
@@ -166,23 +257,43 @@ def check_request(rule: str, payload: dict) -> str | None:
             if push_blocked(effective_cwd, options, subcommand[1:]):
                 return "protected-push: pushing to main or master requires a person"
         elif subcommand and rule == "secrets" and subcommand[0] == "commit":
+            if root in changed_indexes:
+                return ("secrets: run the staging command and the commit as separate "
+                        "requests so the staged diff can be checked")
             diff = git(effective_cwd, *options, "diff", "--cached", "--no-color",
                        "--no-ext-diff", "--no-textconv", "--text", "--unified=0").stdout
+            if commits_worktree(subcommand[1:]):
+                # An unborn branch has no HEAD; scan its unstaged diff as well
+                # as the staged diff already read above.
+                base = ["HEAD"] if git(effective_cwd, *options, "rev-parse", "--verify",
+                                       "HEAD", check=False).returncode == 0 else []
+                diff += git(effective_cwd, *options, "diff", *base, "--no-color",
+                            "--no-ext-diff", "--no-textconv", "--text", "--unified=0").stdout
             hits = scan_diff(diff)
             if hits:
                 return "secrets: " + ", ".join(hit.describe() for hit in hits)
+        if rule == "secrets" and subcommand and changes_index(subcommand):
+            changed_indexes.add(root)
     return None
 
 
 def run_hook(rule: str) -> int:
+    opted_in = False
     try:
+        root = repo_root(Path.cwd())
+        opted_in = root is not None and read_config(root).present
         payload = json.load(sys.stdin)
         if not isinstance(payload, dict):
             raise ValueError("expected a tool request object")
+        root = repo_root(Path(payload.get("cwd") or Path.cwd()).resolve())
+        opted_in = root is not None and read_config(root).present
         blocked = check_request(rule, payload)
-    except (ValueError, TypeError, AttributeError, OSError, GitError):
+    except Exception as error:
         # Exit 1 would let Claude proceed. Do not echo input or a diff containing secrets.
-        print(f"sousbot {rule}: cannot check tool request", file=sys.stderr)
+        if not opted_in:
+            return 0
+        reason = "cannot parse command" if isinstance(error, ValueError) else "cannot check tool request"
+        print(f"sousbot {rule}: {reason}", file=sys.stderr)
         return 2
     if blocked:
         print(f"sousbot {blocked}", file=sys.stderr)

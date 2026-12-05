@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {"type": "command", "command": "sousbot hook protected-push"},
           {"type": "command", "command": "sousbot hook secrets"},

@@ -7,6 +7,10 @@
   blocked requests exit 2 and name the rule without printing secret values.
 - Inspect ordinary shell command lists and Git `-C` directories without running
   the requested command. Stop commands accept literal command prefixes or globs.
+- Check supported execution wrappers and nested shell commands, preserve subshell
+  directory scopes, and guard PowerShell tool requests as well as Bash requests.
+- Block staging and committing in one request, scan tracked worktree changes for
+  commits that include them, and scope command parsing failures to opted-in repos.
 
 ## 0.0.22 - 2026-12-04
 
