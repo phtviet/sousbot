@@ -1,4 +1,8 @@
-"""Claude PreToolUse guards. Requested shell commands are never executed."""
+"""Check ordinary commands of a cooperative agent to prevent accidental stop actions.
+
+These hooks are not a sandbox against deliberate evasion. The git pre-push hook
+and GitHub's ruleset remain the hard guard for main. Requests are never executed.
+"""
 
 from __future__ import annotations
 
@@ -16,19 +20,33 @@ from sousbot.stoplist import read_config
 
 def shell_commands(command: str) -> list[list[str]]:
     """Split ordinary shell lists while keeping quoted arguments together."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|()\n")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    lexer.commenters = "#"
+    # Recognize operators before removing quotes, so quoted punctuation stays data.
+    token_pattern = re.compile(
+        r'''(?P<space>[ \t\r]+)|(?P<comment>\#[^\n]*)'''
+        r'''|(?P<redirect>(?:\d+|&)?(?:>>?|<<?)(?:&(?:\d+|-))?)'''
+        r'''|(?P<operator>[;&|()\n]+)'''
+        r'''|(?P<word>(?:[^\s;&|()<>'"\\]+|'[^']*'|"(?:\\.|[^"\\])*"|\\.)+)'''
+    )
     result: list[list[str]] = [[]]
-    for token in lexer:
-        if token and all(c in ";&|()\n" for c in token):
+    offset = 0
+    redirect_target = False
+    while offset < len(command):
+        match = token_pattern.match(command, offset)
+        if match is None:
+            raise ValueError("unsupported shell syntax")
+        offset = match.end()
+        kind, token = match.lastgroup, match.group()
+        if kind in {"space", "comment"}:
+            continue
+        if kind == "redirect":
+            redirect_target = "&" not in token.lstrip("&")
+        elif kind == "operator":
             result.append([])
-            for char in token:
-                if char in "()":
-                    result.extend([[char], []])
+            redirect_target = False
+        elif redirect_target:
+            redirect_target = False
         else:
-            result[-1].append(token)
+            result[-1].extend(shlex.split(token))
     return [args for args in result if args]
 
 
@@ -36,6 +54,9 @@ def unwrap(args: list[str], cwd: Path) -> tuple[list[str], Path]:
     """Remove supported execution prefixes without executing them."""
     args = list(args)
     while args:
+        if args[0] in {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "}"}:
+            args.pop(0)
+            continue
         if re.match(r"^[A-Za-z_][A-Za-z_0-9]*=", args[0]):
             args.pop(0)
             continue
@@ -62,33 +83,30 @@ def unwrap(args: list[str], cwd: Path) -> tuple[list[str], Path]:
     return args, cwd
 
 
-def effective_commands(command: str, cwd: Path):
-    """Walk shell lists with subshell directory scopes and nested commands."""
-    directories: list[Path] = []
+def effective_commands(command: str, cwd: Path, directories: set[Path]):
+    """Collect commands and named directories without modelling shell state."""
     for original in shell_commands(command):
-        if original == ["("]:
-            directories.append(cwd)
-            continue
-        if original == [")"]:
-            if not directories:
-                raise ValueError("unmatched parenthesis")
-            cwd = directories.pop()
-            continue
         args, effective_cwd = unwrap(original, cwd)
+        directories.add(effective_cwd)
         if not args:
             continue
         name = Path(args[0]).stem.lower()
         if name == "eval":
-            yield from effective_commands(" ".join(args[1:]), effective_cwd)
+            yield from effective_commands(" ".join(args[1:]), effective_cwd, directories)
         elif (name in {"sh", "bash", "zsh", "dash", "pwsh", "powershell"}
               and len(args) >= 3 and args[1].lower() in {"-c", "-command"}):
-            yield from effective_commands(args[2], effective_cwd)
-        elif args[0] == "cd" and len(args) == 2:
-            cwd = (effective_cwd / args[1]).resolve()
+            yield from effective_commands(args[2], effective_cwd, directories)
+        elif name in {"cd", "pushd", "chdir", "set-location", "sl", "push-location"}:
+            values = [arg for arg in args[1:] if arg.lower() not in
+                      {"--", "/d", "-path", "-literalpath"}]
+            if values:
+                # Include relative paths from every directory already named.
+                directories.update((base / values[0]).resolve()
+                                   for base in tuple(directories))
         else:
+            for base in tuple(directories):
+                git_command(args, base, directories)
             yield args, effective_cwd
-    if directories:
-        raise ValueError("unmatched parenthesis")
 
 
 def changes_index(args: list[str]) -> bool:
@@ -134,7 +152,8 @@ def repo_root(cwd: Path) -> Path | None:
     return None
 
 
-def git_command(args: list[str], cwd: Path) -> tuple[list[str], Path, list[str]]:
+def git_command(args: list[str], cwd: Path,
+                directories: set[Path] | None = None) -> tuple[list[str], Path, list[str]]:
     """Locate the subcommand and preserve read-affecting Git global options."""
     if not args or Path(args[0]).name.lower() not in {"git", "git.exe"}:
         return [], cwd, []
@@ -148,12 +167,16 @@ def git_command(args: list[str], cwd: Path) -> tuple[list[str], Path, list[str]]
             value = args[i + 1]
             if option == "-C":
                 cwd = (cwd / value).resolve()
+                if directories is not None:
+                    directories.add(cwd)
             else:
                 options.extend([option, value])
             i += 2
         else:
             if option.startswith("-C"):
                 cwd = (cwd / option[2:]).resolve()
+                if directories is not None:
+                    directories.add(cwd)
             else:
                 options.append(option)
             i += 1
@@ -240,40 +263,50 @@ def check_request(rule: str, payload: dict) -> str | None:
         return None
     cwd = Path(payload.get("cwd") or Path.cwd()).resolve()
     command = payload.get("tool_input", {}).get("command", "")
-    changed_indexes: set[Path] = set()
-    for args, cwd in effective_commands(command, cwd):
-        subcommand, effective_cwd, options = git_command(args, cwd)
-        root = repo_root(effective_cwd)
-        if root is None:
-            continue
-        config = read_config(root)
-        if not config.present:
-            continue
+    directories = {cwd}
+    commands = list(effective_commands(command, cwd, directories))
+    configs = [read_config(root) for directory in directories
+               if (root := repo_root(directory)) is not None]
+    configs = [config for config in configs if config.present]
+    if not configs:
+        return None
+    # Every command is in scope once any named directory opts in. Git state is
+    # checked in every existing repository, including ordinary repositories.
+    git_directories = sorted(directory for directory in directories
+                             if directory.is_dir() and repo_root(directory) is not None
+                             and git(directory, "rev-parse", "--git-dir",
+                                     check=False).returncode == 0)
+    changed_index = False
+    for args, command_cwd in commands:
+        subcommand, _, options = git_command(args, command_cwd)
         if rule == "stop-commands":
-            for pattern in config.stop_commands:
-                if matches_stop(args, pattern):
-                    return f"stop-commands: {pattern}"
+            for config in configs:
+                for pattern in config.stop_commands:
+                    if matches_stop(args, pattern):
+                        return f"stop-commands: {pattern}"
         elif subcommand and rule == "protected-push" and subcommand[0] == "push":
-            if push_blocked(effective_cwd, options, subcommand[1:]):
-                return "protected-push: pushing to main or master requires a person"
+            for effective_cwd in git_directories:
+                if push_blocked(effective_cwd, options, subcommand[1:]):
+                    return "protected-push: pushing to main or master requires a person"
         elif subcommand and rule == "secrets" and subcommand[0] == "commit":
-            if root in changed_indexes:
+            if changed_index:
                 return ("secrets: run the staging command and the commit as separate "
                         "requests so the staged diff can be checked")
-            diff = git(effective_cwd, *options, "diff", "--cached", "--no-color",
-                       "--no-ext-diff", "--no-textconv", "--text", "--unified=0").stdout
-            if commits_worktree(subcommand[1:]):
-                # An unborn branch has no HEAD; scan its unstaged diff as well
-                # as the staged diff already read above.
-                base = ["HEAD"] if git(effective_cwd, *options, "rev-parse", "--verify",
-                                       "HEAD", check=False).returncode == 0 else []
-                diff += git(effective_cwd, *options, "diff", *base, "--no-color",
-                            "--no-ext-diff", "--no-textconv", "--text", "--unified=0").stdout
-            hits = scan_diff(diff)
-            if hits:
-                return "secrets: " + ", ".join(hit.describe() for hit in hits)
+            for effective_cwd in git_directories:
+                diff = git(effective_cwd, *options, "diff", "--cached", "--no-color",
+                           "--no-ext-diff", "--no-textconv", "--text", "--unified=0").stdout
+                if commits_worktree(subcommand[1:]):
+                    # An unborn branch has no HEAD; scan its unstaged diff as well
+                    # as the staged diff already read above.
+                    base = ["HEAD"] if git(effective_cwd, *options, "rev-parse", "--verify",
+                                           "HEAD", check=False).returncode == 0 else []
+                    diff += git(effective_cwd, *options, "diff", *base, "--no-color",
+                                "--no-ext-diff", "--no-textconv", "--text", "--unified=0").stdout
+                hits = scan_diff(diff)
+                if hits:
+                    return "secrets: " + ", ".join(hit.describe() for hit in hits)
         if rule == "secrets" and subcommand and changes_index(subcommand):
-            changed_indexes.add(root)
+            changed_index = True
     return None
 
 

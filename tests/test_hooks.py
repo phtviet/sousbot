@@ -146,9 +146,11 @@ def test_changed_directory_controls_scoping(hook_repo, tmp_path):
     assert invoke(ordinary, "protected-push",
                   f'cd "{hook_repo}" && git push origin main').returncode == 2
     assert invoke(hook_repo, "protected-push",
-                  f'cd "{ordinary}" && git push origin main').returncode == 0
-    for rule in ("protected-push", "secrets", "stop-commands"):
-        assert invoke(ordinary, rule, "git push origin main").returncode == 0
+                  f'cd "{ordinary}" && git push origin main').returncode == 2
+    for rule, command in (("protected-push", "git push origin main"),
+                          ("secrets", "git commit -m change"),
+                          ("stop-commands", "gh release create v1")):
+        assert invoke(ordinary, rule, command).returncode == 0
 
 
 def test_scan_failure_blocks_without_leaking_details(hook_repo):
@@ -307,3 +309,90 @@ def test_powershell_tool(hook_repo, rule, command, enabled):
 def test_pr23_push_regressions(hook_repo, command, code):
     result = invoke(hook_repo, "protected-push", command)
     assert result.returncode == code, result.stderr
+
+
+@pytest.mark.parametrize("rule,command,code", [
+    ("protected-push", "if true; then git push origin main; fi", 2),
+    ("stop-commands", "for t in a; do gh release create v1; done", 2),
+    ("protected-push", ">log.txt git push origin main", 2),
+    ("protected-push", "2>err git push origin main", 2),
+    ("protected-push", ">>log git push origin main", 2),
+    ("protected-push", "<in git push origin main", 2),
+    ("protected-push", "&>out git push origin main", 2),
+    ("protected-push", "> log.txt git push origin main", 2),
+    ("protected-push", "git push origin main > log.txt 2>&1", 2),
+    ("protected-push", "git push origin task/0001-t03-domain > log.txt 2>&1", 0),
+    ("protected-push", "git > log.txt push origin main", 2),
+])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_control_flow_and_redirections(hook_repo, rule, command, code, enabled):
+    if not enabled:
+        (hook_repo / "AGENTS.md").unlink()
+    result = invoke(hook_repo, rule, command)
+    assert result.returncode == (code if enabled else 0), result.stderr
+    if enabled and code == 2:
+        assert f"sousbot {rule}:" in result.stderr
+
+
+@pytest.mark.parametrize("template", [
+    "cd /; echo '('; cd '{repo}'; echo ')'; git push origin main",
+    "cd /; eval 'cd \"{repo}\"'; git push origin main",
+])
+def test_named_directory_scopes_entire_request(hook_repo, template):
+    result = invoke(Path(hook_repo.anchor), "protected-push",
+                    template.format(repo=hook_repo))
+    assert result.returncode == 2, result.stderr
+    assert "sousbot protected-push:" in result.stderr
+
+
+def test_quoted_operators_remain_arguments():
+    from sousbot.hooks import shell_commands
+
+    assert shell_commands("echo '(' ')' ';' '>' '&'; git status") == [
+        ["echo", "(", ")", ";", ">", "&"], ["git", "status"]]
+
+
+@pytest.mark.parametrize("prefix", [
+    "cd", "pushd", "chdir", "Set-Location", "sl", "Push-Location", "git -C",
+])
+@pytest.mark.parametrize("rule,command", [
+    ("protected-push", "git push"),
+    ("secrets", "git commit -m change"),
+    ("stop-commands", "gh release create v1"),
+])
+def test_all_named_repos_supply_scope_and_git_state(hook_repo, tmp_path, prefix, rule, command):
+    ordinary = tmp_path / "ordinary"
+    ordinary.mkdir()
+    git(ordinary, "init", "-q")
+    git(ordinary, "symbolic-ref", "HEAD", "refs/heads/task/work")
+    git(hook_repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    (hook_repo / "key.txt").write_text("AKIA" + "A" * 16 + "\n", encoding="utf-8")
+    git(hook_repo, "add", "key.txt")
+    result = invoke(ordinary, rule,
+                    f'{command}; {prefix} "{hook_repo}"; cd missing; '
+                    f'cd "{Path(hook_repo.anchor).as_posix()}"')
+    assert result.returncode == 2, result.stderr
+    assert f"sousbot {rule}:" in result.stderr
+
+
+@pytest.mark.parametrize("rule,command", [
+    ("protected-push", "git push"), ("secrets", "git commit -m change"),
+])
+def test_ordinary_repo_git_state_is_checked_when_request_is_in_scope(
+        hook_repo, tmp_path, rule, command):
+    ordinary = tmp_path / "ordinary"
+    ordinary.mkdir()
+    git(ordinary, "init", "-q")
+    git(ordinary, "symbolic-ref", "HEAD", "refs/heads/main")
+    git(hook_repo, "symbolic-ref", "HEAD", "refs/heads/task/work")
+    (ordinary / "key.txt").write_text("AKIA" + "A" * 16 + "\n", encoding="utf-8")
+    git(ordinary, "add", "key.txt")
+    result = invoke(hook_repo, rule, f'cd "{ordinary}"; {command}')
+    assert result.returncode == 2, result.stderr
+
+
+def test_intermediate_git_directory_supplies_scope(hook_repo):
+    outside = Path(hook_repo.anchor)
+    result = invoke(outside, "protected-push",
+                    f'git -C "{hook_repo}" -C "{outside.as_posix()}" push origin main')
+    assert result.returncode == 2, result.stderr
