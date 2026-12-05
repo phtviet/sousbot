@@ -1,0 +1,60 @@
+---
+name: to-tasks
+description: Split an approved brief into a checked task list for owner approval.
+---
+
+Read the approved brief, AGENTS.md, VISION.md and relevant existing code and tests.
+If the brief is not approved, return to the owner before splitting it for execution.
+Write `docs/briefs/NNNN-tasks.json`, using the brief's number. Preserve an existing
+approved list and run state; propose revisions for renewed approval rather than
+silently replacing them.
+
+Use this JSON shape, replacing the illustrative task and paths with the actual plan:
+
+```json
+{
+  "brief": "docs/briefs/NNNN-name.md",
+  "worker_run_budget": 4,
+  "tasks": [
+    {
+      "id": "t01-example",
+      "goal": "Implement the brief's first required behavior (R1).",
+      "done_when": "The acceptance cases for R1 pass, including the error case.",
+      "files": ["src/example.py", "tests/test_example.py"],
+      "depends_on": [],
+      "level": "go",
+      "test_command": "uv run pytest"
+    }
+  ]
+}
+```
+
+Each task needs a unique stable id, a bounded goal tied to requirements, observable
+done_when, expected repo-relative files, depends_on ids (or []), go or stop level,
+and the exact test_command. Order dependencies before their dependents, with no
+unknown ids or cycles. Cover every required behavior and acceptance case. Builders
+write a failing test first, then implement the change. Do not implement code here.
+
+Keep tasks small and reviewable, normally no more than 10 files. If a wider task
+cannot be split, add a one-line `wide_reason` and show the owner the warning.
+Compare files with AGENTS.md's stop-files globs and planned commands with its
+stop-commands. Mark matching tasks stop, including hook or stop-rule changes and
+one-way or live-write work that needs a person. Do not weaken rules to make a task go.
+Include version and CHANGELOG updates where the repo requires them.
+
+Set the top-level worker_run_budget to 4 times the number of tasks the runner
+will build, giving each task four worker runs in the shared run budget. Only the
+owner raises an approved budget. Do not add bootstrap flags unless the owner has
+explicitly identified work built by hand outside the runner.
+
+From the project root, run this command with the actual numbered path:
+
+```sh
+sousbot tasks check docs/briefs/NNNN-tasks.json
+```
+
+Read the output. Fix errors and rerun until exit 0; show any warnings and their
+reasons. If the checker is unavailable or fails, report that and do not claim the
+list is validated. Then show the checked list and wait for the owner's explicit
+approval before execution or committing the approved list by PR. Validation is
+not approval. Hand the approved list to the planner; do not start tasks yourself.

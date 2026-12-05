@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.25 - 2026-12-05
+
+- Find Git's test shell with either the cmd or mingw64/bin Git PATH layout on Windows.
+- Add the sousbot Claude Code marketplace and plugin manifest, with command and
+  skill paths. Claude discovers the existing hooks at `hooks/hooks.json` by default.
+- Add `/sousbot:setup` to run the CLI prerequisite checks with owner consent for
+  installation, and short interview, to-brief and to-tasks planning skills.
+- Check plugin paths, metadata, planning instructions and the task-list example
+  offline. The to-tasks skill requires `sousbot tasks check` before owner approval.
+
 ## 0.0.24 - 2026-12-05
 
 - Add review guidelines to AGENTS.md: the plugin hooks guard against honest
