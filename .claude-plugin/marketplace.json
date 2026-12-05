@@ -1,0 +1,11 @@
+{
+  "name": "sousbot",
+  "owner": {"name": "Viet Pham"},
+  "plugins": [
+    {
+      "name": "sousbot",
+      "source": "./",
+      "description": "Plan products and features, then run the sousbot build loop."
+    }
+  ]
+}
