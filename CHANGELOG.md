@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.24 - 2026-12-05
+
+- Add review guidelines to AGENTS.md: the plugin hooks guard against honest
+  mistakes, not deliberate evasion, so bypasses that need unusual flags, syntax
+  or command sequences are rated P2 or lower.
+
 ## 0.0.23 - 2026-12-05
 
 - Recognize directory options when collecting repo scope and resolve configured HEAD push refspecs.
