@@ -97,8 +97,20 @@ def effective_commands(command: str, cwd: Path, directories: set[Path]):
               and len(args) >= 3 and args[1].lower() in {"-c", "-command"}):
             yield from effective_commands(args[2], effective_cwd, directories)
         elif name in {"cd", "pushd", "chdir", "set-location", "sl", "push-location"}:
-            values = [arg for arg in args[1:] if arg.lower() not in
-                      {"--", "/d", "-path", "-literalpath"}]
+            values = []
+            for i, arg in enumerate(args[1:], 1):
+                option, separator, value = arg.partition(":")
+                if option.lower() in {"-path", "-literalpath"}:
+                    values = [value] if separator else args[i + 1:i + 2]
+                    break
+                if arg == "--":
+                    if not values:
+                        values = args[i + 1:i + 2]
+                    break
+                if arg.lower() == "/d" or re.fullmatch(r"-[PLe@]+", arg):
+                    continue
+                if not values:
+                    values = [arg]
             if values:
                 # Include relative paths from every directory already named.
                 directories.update((base / values[0]).resolve()
@@ -236,7 +248,8 @@ def push_blocked(cwd: Path, options: list[str], args: list[str]) -> bool:
     )
     refs = read("config", "--get-all", f"remote.{remote}.push")
     if refs:
-        return any(protected_ref(ref) or ref == ":" for ref in refs.splitlines())
+        return any(protected_ref(branch if ref.lstrip("+") == "HEAD" else ref)
+                   for ref in refs.splitlines())
     mode = read("config", "push.default") or "simple"
     if mode == "nothing":
         return False

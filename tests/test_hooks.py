@@ -396,3 +396,47 @@ def test_intermediate_git_directory_supplies_scope(hook_repo):
     result = invoke(outside, "protected-push",
                     f'git -C "{hook_repo}" -C "{outside.as_posix()}" push origin main')
     assert result.returncode == 2, result.stderr
+
+
+@pytest.mark.parametrize("tool,prefix", [
+    ("Bash", "cd -P"), ("Bash", "cd -L"), ("Bash", "cd --"),
+    ("Bash", "pushd -LP"), ("Bash", "chdir -e -@"),
+    ("PowerShell", "Set-Location -Path"),
+    ("PowerShell", "sl -LITERALPATH"),
+    ("PowerShell", "Push-Location -Path:"),
+    ("PowerShell", "cd -literalpath:"),
+])
+@pytest.mark.parametrize("rule,command", [
+    ("protected-push", "git push"),
+    ("secrets", "git commit -m change"),
+    ("stop-commands", "gh release create v1"),
+])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_directory_options_collect_repo_scope(hook_repo, tmp_path, tool, prefix,
+                                            rule, command, enabled):
+    ordinary = tmp_path / "ordinary"
+    ordinary.mkdir()
+    git(ordinary, "init", "-q")
+    git(ordinary, "symbolic-ref", "HEAD", "refs/heads/task/work")
+    git(hook_repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    (hook_repo / "key.txt").write_text("AKIA" + "A" * 16 + "\n", encoding="utf-8")
+    git(hook_repo, "add", "key.txt")
+    if not enabled:
+        (hook_repo / "AGENTS.md").unlink()
+    separator = "" if prefix.endswith(":") else " "
+    result = invoke(ordinary, rule, f'{prefix}{separator}"{hook_repo}"; {command}',
+                    tool_name=tool)
+    assert result.returncode == (2 if enabled else 0), result.stderr
+    assert (f"sousbot {rule}:" in result.stderr) if enabled else result.stderr == ""
+
+
+@pytest.mark.parametrize("branch,code", [("main", 2), ("task/work", 0)])
+@pytest.mark.parametrize("ref", ["HEAD", "+HEAD"])
+@pytest.mark.parametrize("configured", [True, False])
+def test_configured_and_explicit_head_pushes(hook_repo, branch, code, ref, configured):
+    git(hook_repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+    command = (f"git -c remote.origin.push={ref} push origin" if configured
+               else f"git push origin {ref}")
+    result = invoke(hook_repo, "protected-push", command)
+    assert result.returncode == code, result.stderr
+    assert ("sousbot protected-push:" in result.stderr) if code == 2 else result.stderr == ""

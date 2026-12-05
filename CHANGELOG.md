@@ -2,6 +2,7 @@
 
 ## 0.0.23 - 2026-12-05
 
+- Recognize directory options when collecting repo scope and resolve configured HEAD push refspecs.
 - Add three plugin PreToolUse guards for protected pushes, secrets in staged
   commits, and configured stop commands. In repos with a `## sousbot` section,
   blocked requests exit 2 and name the rule without printing secret values.
