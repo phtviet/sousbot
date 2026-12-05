@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.0.23 - 2026-12-05
+
+- Recognize directory options when collecting repo scope and resolve configured HEAD push refspecs.
+- Add three plugin PreToolUse guards for protected pushes, secrets in staged
+  commits, and configured stop commands. In repos with a `## sousbot` section,
+  blocked requests exit 2 and name the rule without printing secret values.
+- Inspect ordinary shell command lists and Git `-C` directories without running
+  the requested command. Stop commands accept literal command prefixes or globs.
+- Check supported execution wrappers and nested shell commands, and guard
+  PowerShell tool requests as well as Bash requests.
+- Block staging and committing in one request, scan tracked worktree changes for
+  commits that include them, and scope command parsing failures to opted-in repos.
+- Scope every command in a request when its starting directory or any named
+  directory opts in, including directories named inside eval or child shells.
+  Check Git state in every named repository; skip missing and non-repo directories.
+  Leaving an opted-in repo within a request deliberately keeps the guards active.
+- Strip shell control words and redirections before checking commands, and keep
+  quoted punctuation as arguments so it cannot introduce shell boundaries.
+- These hooks check the ordinary commands of a cooperative agent so a stop-level
+  action does not happen by accident. They are not a sandbox against deliberate
+  evasion; the git pre-push hook and GitHub's ruleset remain the hard guard for main.
+- Tokenize PowerShell requests with PowerShell quoting, so unquoted Windows paths
+  such as `Set-Location -Path C:\repo` and `git -C C:\repo` keep their backslashes.
+  Bash requests keep POSIX tokenizing; a child shell's command uses that shell's rules.
+- Refuse a push whose target follows the current branch (`HEAD` or no refspec) when
+  an earlier command in the same request can change the branch (`git switch`,
+  `checkout`, `rebase`, `bisect`, `branch -m`, `symbolic-ref`, `gh pr checkout`).
+- README honesty ledger: the hooks catch honest mistakes, not deliberate evasion.
+
 ## 0.0.22 - 2026-12-04
 
 - Add `sousbot init` to preserve repository instructions and Claude permission

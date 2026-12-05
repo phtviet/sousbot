@@ -145,12 +145,22 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return check_setup()
 
 
+def cmd_hook(args: argparse.Namespace) -> int:
+    from sousbot.hooks import run_hook
+
+    return run_hook(args.rule)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sousbot")
     parser.add_argument(
         "--version", action="version", version=f"sousbot {version('sousbot')}"
     )
     commands = parser.add_subparsers(dest="command")
+
+    hook = commands.add_parser("hook", help="check a plugin tool request (R20)")
+    hook.add_argument("rule", choices=["protected-push", "secrets", "stop-commands"])
+    hook.set_defaults(func=cmd_hook)
 
     init = commands.add_parser("init", help="initialize this repository (R3)")
     init.set_defaults(func=cmd_init)
