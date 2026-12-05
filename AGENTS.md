@@ -19,6 +19,13 @@ The map issue holds the current plan and open questions.
   but only a person merges those changes.
 - Write plainly.
 
+## Review guidelines
+
+- The plugin hooks (`hooks/`, `src/sousbot/hooks.py`) guard against an agent's
+  honest mistakes, not deliberate evasion. Rate a bypass that needs unusual flags,
+  syntax or command sequences as P2 or lower. The hard guards are the git pre-push
+  hook, the GitHub ruleset on `main` and the runner's own secrets scan.
+
 ## sousbot
 
 map-issue: 1
