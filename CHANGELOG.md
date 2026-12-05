@@ -2,6 +2,7 @@
 
 ## 0.0.25 - 2026-12-05
 
+- Find Git's test shell with either the cmd or mingw64/bin Git PATH layout on Windows.
 - Add the sousbot Claude Code marketplace and plugin manifest, with command and
   skill paths. Claude discovers the existing hooks at `hooks/hooks.json` by default.
 - Add `/sousbot:setup` to run the CLI prerequisite checks with owner consent for

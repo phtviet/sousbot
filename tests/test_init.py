@@ -161,12 +161,41 @@ def test_runner_stops_when_worktree_hook_is_not_active(project, fake_codex, fake
     assert fake_gh.state()["pulls"] == []
 
 
+def git_shell(git_executable):
+    candidates = [parent / "bin/sh.exe" for parent in Path(git_executable).parents]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    pytest.fail("Git's sh.exe was not found; tried: " + ", ".join(map(str, candidates)))
+
+
+@pytest.mark.parametrize("git_folder", ["cmd", "bin", "mingw64/bin"])
+def test_git_shell_finds_shell_from_git_layouts(tmp_path, git_folder):
+    installation = tmp_path / "Git"
+    shell = installation / "bin/sh.exe"
+    shell.parent.mkdir(parents=True)
+    shell.touch()
+    executable = installation / git_folder / "git.exe"
+    assert git_shell(executable) == str(shell)
+
+
+def test_git_shell_reports_paths_when_missing(tmp_path):
+    executable = tmp_path / "Git/mingw64/bin/git.exe"
+    with pytest.raises(pytest.fail.Exception) as exc:
+        git_shell(executable)
+    assert "Git's sh.exe was not found; tried:" in str(exc.value)
+    for parent in executable.parents:
+        assert str(parent / "bin/sh.exe") in str(exc.value)
+
+
 def test_hook_blocks_protected_refs(repo, monkeypatch):
     assert invoke(monkeypatch, repo, "init") == 0
     # Run the installed script with Git's shell on Windows too.
     shell = "sh"
     if os.name == "nt":
-        shell = str(Path(shutil.which("git")).parent.parent / "bin/sh.exe")
+        executable = shutil.which("git")
+        assert executable is not None, "git.exe was not found on PATH"
+        shell = git_shell(executable)
     for branch, code in (("main", 1), ("master", 1), ("task/example", 0)):
         result = subprocess.run([shell, str(repo / ".githooks/pre-push")],
             input=f"refs/heads/x abc refs/heads/{branch} def\n", text=True, capture_output=True)
