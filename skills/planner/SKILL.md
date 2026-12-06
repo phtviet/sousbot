@@ -26,9 +26,11 @@ if unavailable, explain the needed setting and wait. Never weaken guards to cont
 ## Run one task at a time
 
 Use dependency order from the approved list. GitHub owns whether a task is merged.
-Before the first task start, confirm `sousbot --version` runs in the project. If it
-does not, stop and tell the owner: installing the plugin does not install the sousbot
-command, and without it the plugin's hooks guard nothing.
+Before the first task start, confirm `sousbot --version` runs in the project. In the
+sousbot repository itself, `uv run sousbot --version` also counts; use `uv run sousbot`
+for every command there. If neither runs, stop and tell the owner: installing the
+plugin does not install the sousbot command, and without it the plugin's hooks guard
+nothing.
 For each task run `sousbot task start <tasks-file> <id>` from the project root.
 Read its output and exit code. Already merged tasks may be skipped. A refusal needs
 resolution, not a guessed status or an automatic --fresh restart.
@@ -77,6 +79,9 @@ including comments, reviews and older attempts. Gather every later finding, merg
 duplicates with all sources and details retained, including semantic duplicates and
 prose that the bullet collector could not recognize. Do not claim the template is
 a finished close-out. Read run logs too; find repeated mistakes for the retro.
+The task PRs are not the only source. Also read the map issue's follow-ups and every
+other PR merged into main while the brief ran (hand-made fixes and spikes), and
+gather their later findings and suggested follow-ups in the same way.
 
 The planner creates a branch such as `closeout/NNNN` from `origin/main`, never main.
 Edit only documentation: the brief's Status line (Done, delivered version and task
@@ -93,13 +98,13 @@ Keep VISION and AGENTS.md unchanged. Put the following proposals in the PR descr
   issues. Create approved issues only; keep the skip reason for each skipped item
   and link approved issues in the close-out. Do not silently discard findings.
 - Door, Blast radius and Suggested follow-ups as required by AGENTS.md.
-- The owner's hands-on-minutes question, pending until answered.
+- The owner's estimate of hands-on minutes, marked pending until answered.
 
 Commit these changes, push the close-out branch and open the PR. The close-out PR
 is stop-level: only a person merges it. It consumes no worker-run budget.
 
-Ask the owner for estimated hands-on minutes and record the answer in the close-out
-and run-log notes; leave it explicitly pending until answered. Post a map-issue
+Ask the owner for that estimate once, and record the answer in the close-out and
+run-log notes. Post a map-issue
 `- [ ] in real use? <the brief's exact real-use check>` checkbox, avoiding duplicates
 on resume. Leave it unchecked until the owner confirms. The next feature waits for
 that confirmation. Do not auto-merge the stop-level close-out PR.

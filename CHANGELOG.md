@@ -16,6 +16,9 @@
   targeting main, excluding forks and other target branches.
 - Add planner guidance for command availability, owner decisions before adding
   components, and repeated review bypasses under the repo's threat model.
+- The close-out also gathers follow-ups from the map issue and from hand-made PRs
+  merged during the brief; `uv run sousbot` counts in the sousbot repo itself; R7
+  names the close-out PR as the planner's one documentation PR.
 
 ## 0.0.26 - 2026-12-06
 

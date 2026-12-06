@@ -147,7 +147,9 @@ For agents: build and review against this. It may be as long as it needs to be.
 **Running a task**
 
 7. The planner never edits code. It writes task lists, reads handoffs, triages
-   findings, makes rulings and talks to the owner. Everything else is the runner.
+   findings, makes rulings and talks to the owner. Everything else is the runner,
+   except the close-out PR (R23), which the planner opens itself and which edits
+   only documentation.
 8. `sousbot task start <tasks-file> <id>`:
    - refuses (exit 1, with the reason) when: a task it depends on has no merged PR;
      a `STOP` file exists at the repo root; the worker-run budget in the tasks file is
