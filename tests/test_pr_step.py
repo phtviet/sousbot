@@ -193,9 +193,9 @@ def test_comment_posted_but_answer_lost_is_not_posted_again(project: Path, fake_
     real_comment = github.comment
     calls = []
 
-    def lost_answer(slug, number, body):
+    def lost_answer(slug, number, body, **kwargs):
         calls.append(body)
-        real_comment(slug, number, body)  # GitHub stores it...
+        real_comment(slug, number, body, **kwargs)  # GitHub stores it...
         if len(calls) == 1:
             raise github.GitHubError("connection reset")  # ...but the answer is lost
 

@@ -363,3 +363,22 @@ def test_runner_hands_over_after_a_decision(repo: Path, fake_codex) -> None:
     state = engine.run()
     assert state["status"] == "running" and state["step"] == "fix"
     assert fake_codex.calls("fixer") == []  # left for the new runner
+
+
+def test_a_failed_step_is_recorded_for_the_map_issue(repo: Path, fake_codex) -> None:
+    engine = make_engine(repo)
+
+    def broken(state):
+        raise OSError("disk full")
+
+    engine.handlers["build"] = broken
+    assert engine.run()["status"] == "failed"
+    failed = [r for r in engine.store.read_log() if r["type"] == "failed"]
+    assert len(failed) == 1 and failed[0]["notify"] and "disk full" in failed[0]["error"]
+
+
+def test_an_already_failed_task_is_not_recorded_again(repo: Path, fake_codex) -> None:
+    engine = make_engine(repo)
+    engine.update(status="failed", error="old")
+    engine.run()
+    assert not any(r["type"] == "failed" for r in engine.store.read_log())

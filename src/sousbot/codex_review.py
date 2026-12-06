@@ -65,6 +65,10 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
         except (ValueError, TypeError):
             saw_marker = True
             continue
+        # Codex nests the code review's state under "code_review" (beside
+        # "security_review"); older markers kept it at the top level.
+        if isinstance(value, dict) and isinstance(value.get("code_review"), dict):
+            value = value["code_review"]
         if isinstance(value, dict) and "commit_sha" in value and value["commit_sha"] != sha:
             continue
         saw_marker = True

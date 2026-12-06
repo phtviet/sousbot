@@ -141,6 +141,10 @@ def claim(ctx: TaskContext) -> Iterator[bool]:
             pass
 
 
+# The runner calls these by name; checked before anything is created.
+REQUIRED_TOOLS = ("codex", "gh")
+
+
 def start_task(
     repo_root: Path,
     tasks_path: Path,
@@ -158,6 +162,9 @@ def start_task(
             f"refused: {problem}. Task worktrees are created from origin/main: "
             f"{COMMIT_FIRST}, then run sousbot task start again",
         )
+    missing = [tool for tool in REQUIRED_TOOLS if not shutil.which(tool)]
+    if missing:
+        return Outcome(1, f"refused: {', '.join(missing)} not found on PATH; run sousbot setup")
     ctx = load_context(repo_root, tasks_path, task_id)
     deliver_by = time.monotonic() + notify.COMMAND_S
     notify.sync(ctx.store, deadline=deliver_by)

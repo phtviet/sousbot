@@ -1,4 +1,4 @@
-"""Durable map-issue notifications for questions, reminders and brakes (R15, R17).
+"""Durable map-issue notifications for questions, reminders, brakes, stops and failures (R15, R17).
 
 The run log is the outbox. A notice is due once its record is in the log (a
 brake, an owner question) or, for "waiting for the planner", once a task has
@@ -166,6 +166,14 @@ def _notifications(store: RunStore, moment: datetime) -> list[tuple[str, str, st
             pending.append(_owner_question(record["task"], record["needs"]))
         elif record.get("type") == "planner_reminder":
             pending.append(_reminder(record["task"], record["since"]))
+    # Every other stop or failure too, so a task never ends unseen. Only records
+    # marked `notify` count, so a run log from an older version is not replayed.
+    for index, record in enumerate(r for r in records if r.get("type") == "stop" and r.get("notify")):
+        pending.append((f"stop-{index}", record.get("task"),
+                        f"{record.get('task')}: stopped: {record['reason']}"))
+    for index, record in enumerate(r for r in records if r.get("type") == "failed" and r.get("notify")):
+        pending.append((f"failed-{index}", record.get("task"),
+                        f"{record.get('task')}: failed: {record['error']}"))
     for task_id, state in store.read_state()["tasks"].items():
         needs = state.get("needs") or {}
         if state.get("status") != "needs_planner":

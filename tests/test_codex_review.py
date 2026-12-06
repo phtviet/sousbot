@@ -5,9 +5,35 @@ import pytest
 from sousbot.codex_review import BOT, review_state
 
 
-def marker(sha="head", status="completed", unresolved=False, reason=""):
-    return {"user": {"login": BOT}, "body": '<!-- codex-review-state:v1 ' + json.dumps(
-        {"commit_sha": sha, "status": status, "has_unresolved_findings": unresolved, "reason": reason}) + ' -->'}
+def marker(sha="head", status="completed", unresolved=False, reason="", nested=True):
+    """Codex's marker. Codex nests the code review under "code_review" (seen on PRs #17 to #26)."""
+    review = {"commit_sha": sha, "status": status, "has_unresolved_findings": unresolved, "reason": reason}
+    if nested:
+        review = {"code_review": review, "security_review": {
+            "commit_sha": None, "has_any_findings": None, "has_unresolved_findings": None, "status": None}}
+    return {"user": {"login": BOT}, "body": '<!-- codex-review-state:v1 ' + json.dumps(review) + ' -->'}
+
+
+# The summary comment Codex left on PR #26, cut to its marker.
+PR26 = ('<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":'
+        '{"commit_sha":"9deb975dd8ee7f926e9835ae2fadc22c3dc814fa","has_any_findings":false,'
+        '"has_unresolved_findings":false,"status":"completed"},"security_review":{"commit_sha":null,'
+        '"has_any_findings":null,"has_unresolved_findings":null,"status":null}} -->\n\n<details>')
+
+
+def test_real_marker_from_pr_26_is_clean():
+    comment = {"user": {"login": BOT}, "body": PR26}
+    result = review_state([comment], [], [], "9deb975dd8ee7f926e9835ae2fadc22c3dc814fa", 2400)
+    assert result.status == "clean"
+    assert review_state([comment], [], [], "another", 2400).status != "clean"
+
+
+@pytest.mark.parametrize("sha,status,expected", [
+    ("head", "completed", "clean"), ("old", "completed", "absent"),
+    ("head", "running", "waiting"), ("head", "failed", "failed"),
+])
+def test_legacy_flat_marker_still_reads(sha, status, expected):
+    assert review_state([marker(sha, status, nested=False)], [], [], "head", 601).status == expected
 
 
 @pytest.mark.parametrize("sha,status,expected", [
@@ -137,3 +163,8 @@ def test_settled_legacy_findings_complete_the_review():
     assert result.status == "clean"
     # An unsettled one still blocks.
     assert review_state([], [], [finding()], "head", 1, eyes_seen=True).status == "findings"
+
+
+def test_nested_marker_with_findings_blocks():
+    result = review_state([marker(unresolved=True)], [], [finding()], "head", 99)
+    assert result.status == "findings" and result.findings[0]["comment_id"] == 42

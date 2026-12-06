@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.26 - 2026-12-06
+
+- Read Codex's review marker where Codex puts it: nested under `code_review`. The
+  runner read only a flat marker, so every go task's review looked unfinished and
+  timed out after 30 minutes instead of merging (seen on t14, PR #26). Flat markers
+  still read. Tests now use the real shape, including PR #26's marker.
+- Post every task stop and failure on the map issue, not only brakes, owner
+  questions and reminders, so a task never ends unseen. Stops recorded by an older
+  version are not replayed.
+- `task start` refuses before creating anything when `codex` or `gh` is not on PATH.
+- `src/sousbot/codex_review.py` is now a stop-file: it decides merges, like `merge.py`.
+
 ## 0.0.25 - 2026-12-05
 
 - Find Git's test shell with either the cmd or mingw64/bin Git PATH layout on Windows.
