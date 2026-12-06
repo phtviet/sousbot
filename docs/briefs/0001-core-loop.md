@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.1.0
+Status: Done | Version: 0.0.31 | Task PRs: #7, #8, #9, #10, #11, #12, #13, #14, #15, #17, #21, #23, #24, #26, #28, #31 | Real use: pending owner confirmation
 
 # Brief: sousbot core loop
 
@@ -340,7 +340,7 @@ Checked by hand during the self-build, and recorded in the run log notes:
   high on quality and usage.
 
 ### Tasks
-(Filled in when the brief is broken into tasks.)
+The approved task list is [0001-tasks.json](0001-tasks.json).
 
 Bootstrapping: tasks are built by hand with the playbook prompts until the runner can
 take one task through build, recheck, review and a saved handoff. From then on, the

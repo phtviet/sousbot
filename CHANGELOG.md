@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.31 - 2026-12-07
+
+- Close out brief 0001, the sousbot core loop: Status Done. Its 16 tasks merged in
+  #7 to #15, #17, #21, #23, #24, #26, #28 and #31. t01 to t09 were built by hand;
+  the runner built t10 to t16 through build, recheck, review, triage, fix, PR, CI and
+  Codex review, merging go tasks itself and stopping stop tasks for the owner. The
+  brief's Tasks section now points at `docs/briefs/0001-tasks.json`.
+- What the core loop delivered: the Claude Code plugin (`sousbot@phtviet`) with
+  `/sousbot:run`, `/sousbot:setup`, the planner and the interview, to-brief and
+  to-tasks skills; the three hooks; `sousbot setup`, `init`, `tasks check`,
+  `task start`, `task wait`, `task decide` and `closeout`; the stop list, brakes,
+  sandboxed recheck, secrets scan, run log and map-issue notices.
+- Real use is not confirmed yet: the brief's real-use check is a checkbox on the map
+  issue, and the next brief waits for it. 0.1.0 is the freeze release, after the
+  close-out follow-ups on map-issue notices and `init`'s permission rules.
+
 ## 0.0.30 - 2026-12-06
 
 - Let tasks with more than 10 files pass validation with a single-line
