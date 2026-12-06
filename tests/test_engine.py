@@ -84,6 +84,25 @@ def test_passing_build_and_clean_review_pass_review(repo: Path, fake_codex) -> N
     assert builder_call["env"]["UV_OFFLINE"] == "1"
 
 
+def test_worker_log_uses_git_files_including_unplanned_changes(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder": [{"write": {"result.txt": "pass\n", "extra.txt": "extra"}}],
+                    "reviewer": [CLEAN]})
+    engine = make_engine(repo)
+    engine.run()
+    for record in worker_records(engine):
+        assert record["planned_files"] == ["result.txt"]
+        assert record["actual_files"] == ["extra.txt", "result.txt"]
+
+
+def test_invalid_worker_logs_files_before_discarding_them(repo: Path, fake_codex) -> None:
+    fake_codex.set({"builder_default": {"write": {"extra.txt": "extra"}, "raw_output": "invalid"}})
+    engine = make_engine(repo)
+    engine.run()
+    for record in worker_records(engine):
+        assert record["planned_files"] == ["result.txt"]
+        assert record["actual_files"] == ["extra.txt"]
+
+
 def test_findings_go_through_triage_and_a_fix_round(repo: Path, fake_codex) -> None:
     fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING, CLEAN], "fixer": [PASS]})
     engine = make_engine(repo)

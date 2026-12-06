@@ -32,7 +32,10 @@ def cmd_tasks_check(args: argparse.Namespace) -> int:
     except TaskListError as exc:
         print(exc)
         return 1
-    errors = check_task_list(data, stop_files)
+    warnings: list[str] = []
+    errors = check_task_list(data, stop_files, warnings=warnings)
+    for warning in warnings:
+        print(warning)
     if errors:
         for error in errors:
             print(error)

@@ -218,7 +218,8 @@ class Engine:
             self.store.append_log(worker_run_record(
                 role=role, task=self.task_id, start=started, end=now(), turns=events.turns,
                 input_tokens=events.input_tokens, output_tokens=events.output_tokens,
-                exit="likely stall", verified="n/a" if role == "reviewer" else "no"))
+                exit="likely stall", verified="n/a" if role == "reviewer" else "no",
+                planned_files=self.task.files, actual_files=self.actual_files(state)))
             self.update(worker_pid=None)
             self.needs_planner("stall", exc.detail["detail"])
             needs = self.state()["needs"]
@@ -240,8 +241,9 @@ class Engine:
             output_tokens=result.events.output_tokens,
             exit=result.exit_text,
             verified="n/a" if role == "reviewer" else "no",
+            planned_files=self.task.files,
+            actual_files=self.actual_files(state),
         )
-        record.update(planned_files=list(self.task.files), actual_files=[])
         if output is None:
             self.store.append_log(record)
             gitops.discard_changes(self.worktree)
@@ -259,6 +261,16 @@ class Engine:
             # The verified field is known only after the runner's recheck.
             self.update(pending_record=record)
         return output, result
+
+    def actual_files(self, state: dict) -> list[str]:
+        """Task diff including uncommitted changes, before an invalid run is discarded."""
+        tracked = gitops.git(
+            self.worktree, "diff", "--name-only", "--no-renames", "-z", state["base_sha"],
+        ).stdout
+        untracked = gitops.git(
+            self.worktree, "ls-files", "--others", "--exclude-standard", "-z",
+        ).stdout
+        return sorted({path for path in (tracked + untracked).split("\0") if path})
 
     def save_handoff(self, handoff: dict) -> str:
         self.store.ensure()

@@ -88,7 +88,28 @@ def test_worker_run_record_fields() -> None:
     assert set(record) == {
         "type", "role", "task", "start", "end", "duration_s", "turns",
         "input_tokens", "output_tokens", "exit", "verified",
+        "planned_files", "actual_files",
     }
+    assert record["planned_files"] == [] and record["actual_files"] == []
+
+
+def test_worker_run_logs_planned_and_actual_files(tmp_path: Path) -> None:
+    store = RunStore.for_brief(tmp_path, "0001")
+    planned = ["app.py", "tests/test_app.py"]
+    actual = ["app.py", "extra.py"]
+    record = worker_run_record(
+        role="builder", task="t1", start=now(), end=now(), turns=1,
+        input_tokens=1, output_tokens=1, exit="ok", verified="yes",
+        planned_files=planned, actual_files=actual,
+    )
+    planned.append("later.py")
+    actual.clear()
+    store.append_log(record)
+    store.write_summary()
+    saved = store.read_log()[0]
+    assert saved["task"] == "t1"
+    assert saved["planned_files"] == ["app.py", "tests/test_app.py"]
+    assert saved["actual_files"] == ["app.py", "extra.py"]
 
 
 def test_run_log_counts_worker_runs_and_survives_a_cut_line(tmp_path: Path) -> None:
