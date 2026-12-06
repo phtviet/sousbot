@@ -186,7 +186,7 @@ def project(tmp_path: Path, fake_codex, fake_gh, monkeypatch) -> Path:
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     repo = init_repo(tmp_path / "app")
     (repo / "AGENTS.md").write_text(
-        "# App\n\n## sousbot\n\nmap-issue: 1\n\nstop-files:\n- `hooks/**`\n\nstop-commands:\n",
+        "# App\n\n## sousbot\n\nmap-issue: 90\n\nstop-files:\n- `hooks/**`\n\nstop-commands:\n",
         encoding="utf-8",
     )
     (repo / ".gitignore").write_text(".sousbot/\n", encoding="utf-8")

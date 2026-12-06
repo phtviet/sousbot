@@ -117,7 +117,7 @@ class Engine:
                                    "reason": reason, "at": iso(now())})
         else:
             self.store.append_log({"type": "stop", "task": self.task_id,
-                                   "reason": reason, "at": iso(now())})
+                                   "reason": reason, "notify": True, "at": iso(now())})
         self.update(status=STOPPED, reason=reason, brake=brake, resume_step=resume_step, worker=None,
                     **changes)
 
@@ -141,9 +141,14 @@ class Engine:
         """Advance the task until it needs the planner or reaches an end."""
         token = uuid.uuid4().hex
         self.update(pid=os.getpid(), runner=token)
+        advanced = False
         while True:
             state = self.state()
             if state.get("status") != RUNNING:
+                if advanced and state.get("status") == FAILED:
+                    self.store.append_log({"type": "failed", "task": self.task_id,
+                                           "error": state.get("error") or "unknown error",
+                                           "notify": True, "at": iso(now())})
                 notify.sync(self.store)
                 self.store.write_summary()
                 return state
@@ -156,6 +161,7 @@ class Engine:
                 self.stop(reason, brake=BRAKE_STOP_FILE, resume_step=step)
                 continue
             handler = self.handlers.get(step)
+            advanced = True
             if handler is None:
                 self.update(status=FAILED, error=f"unknown step {step!r}")
                 continue
@@ -582,7 +588,7 @@ def apply_decision(
                           "reason": changes["reason"], "at": iso(now())})
     elif changes.get("status") == STOPPED:
         store.append_log({"type": "stop", "task": task_id,
-                          "reason": changes["reason"], "at": iso(now())})
+                          "reason": changes["reason"], "notify": True, "at": iso(now())})
     result = store.update_task(task_id, **changes)
     if (result.get("needs") or {}).get("kind") == "owner":
         store.append_log({"type": "owner_question", "task": task_id,

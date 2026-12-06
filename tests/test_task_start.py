@@ -409,3 +409,14 @@ def test_setup_command_is_recorded_while_it_runs(project: Path, fake_bin: Path, 
     wait_for_runner_exit(project, "a")
     assert seen
     assert store(project).task_state("a")["worker_pid"] is None
+
+
+@pytest.mark.parametrize("tool", ["codex", "gh"])
+def test_refuses_when_a_required_tool_is_missing(project: Path, monkeypatch, tool) -> None:
+    from sousbot import taskcmd
+
+    real = taskcmd.shutil.which
+    monkeypatch.setattr(taskcmd.shutil, "which", lambda name, *a, **k: None if name == tool else real(name, *a, **k))
+    outcome = start(project)
+    assert outcome.code == 1 and f"{tool} not found on PATH" in outcome.message
+    assert not (project / ".sousbot" / "worktrees").exists()

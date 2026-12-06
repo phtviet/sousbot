@@ -42,5 +42,6 @@ stop-files:
 - `src/sousbot/secrets.py`
 - `src/sousbot/brakes.py`
 - `src/sousbot/merge.py`
+- `src/sousbot/codex_review.py`
 
 stop-commands:

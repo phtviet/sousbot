@@ -307,7 +307,7 @@ def test_reminder_the_runner_could_not_post_stays_in_the_outbox(tmp_path, monkey
     assert notify.pending_keys(store, "a") == [key]
     # The pause ends before GitHub is back: the recorded reminder is still posted, once.
     apply_decision(store, "a", {"decision": "stop", "reason": "Owner cancelled"})
-    assert notify.pending_keys(store, "a") == [key]
+    assert notify.pending_keys(store, "a") == [key, "stop-0"], "the stop is posted too, after it"
     monkeypatch.setattr(github, "comment", lambda slug, number, body, **kwargs: posts.append(body))
     notify.sync(store)
     notify.sync(store)
@@ -602,9 +602,35 @@ def test_owner_question_is_still_delivered_after_the_task_leaves_the_pause(tmp_p
                                        "options": ["Keep", "Remove"], "recommended": "Keep"})
     key = f"owner-a-{owner['needs']['since']}"
     apply_decision(store, "a", {"decision": "stop", "reason": "Owner cancelled"})
-    assert notify.pending_keys(store, "a") == [key]
+    assert notify.pending_keys(store, "a") == [key, "stop-0"], "the stop is posted too, after it"
     monkeypatch.setattr(github, "comment", original_post)
     assert notify.retry_before_exit(store, sleep=lambda s: pytest.fail("delivered on the first try")) == []
-    assert len(posts) == 1 and "Keep exports?" in posts[0]
+    assert len(posts) == 2 and "Keep exports?" in posts[0] and "a: stopped: " in posts[1]
     assert notify.pending_keys(store, "a") == []
     assert store.task_state("a")["status"] == "stopped"
+
+
+def test_stops_and_failures_are_posted_once(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    store.append_log({"type": "stop", "task": "a", "reason": "PR open, ready for your review",
+                      "notify": True, "at": iso(now())})
+    store.append_log({"type": "failed", "task": "b", "error": "push: rejected", "notify": True, "at": iso(now())})
+    notify.sync(store)
+    notify.sync(store)
+    assert sum("a: stopped: PR open, ready for your review" in body for body in posts) == 1
+    assert sum("b: failed: push: rejected" in body for body in posts) == 1
+
+
+def test_stops_from_an_older_run_log_are_not_replayed(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    store.append_log({"type": "stop", "task": "a", "reason": "old stop", "at": iso(now())})
+    notify.sync(store)
+    assert posts == []
+
+
+def test_planner_stop_is_posted(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    store.replace_task("a", {"status": "needs_planner", "step": "review",
+        "needs": {"kind": "triage", "since": iso(now()), "detail": "x", "findings": []}})
+    apply_decision(store, "a", {"decision": "stop", "reason": "wrong approach"})
+    assert any("a: stopped: stopped by the planner: wrong approach" in body for body in posts)
