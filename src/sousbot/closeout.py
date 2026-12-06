@@ -74,8 +74,12 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
     slug = github.repo_slug(root)
     all_prs = github.api_list(f"repos/{slug}/pulls?state=all")
     branches = {tasks.branch(task.id): task.id for task in tasks.tasks}
-    prs = sorted([pr for pr in all_prs if pr.get("head", {}).get("ref") in branches],
-                 key=lambda pr: pr["number"])
+    prs = sorted([
+        pr for pr in all_prs
+        if (pr.get("head") or {}).get("ref") in branches
+        and ((pr.get("head") or {}).get("repo") or {}).get("full_name") == slug
+        and (pr.get("base") or {}).get("ref") == "main"
+    ], key=lambda pr: pr["number"])
     for branch, task_id in branches.items():
         if not any(pr.get("merged_at") and pr.get("head", {}).get("ref") == branch for pr in prs):
             raise CloseoutError(f"{task_id}: no merged PR")

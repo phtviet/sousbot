@@ -30,7 +30,8 @@ def evidence(tmp_path, monkeypatch):
         calls.append(endpoint)
         if endpoint.endswith("/pulls?state=all"):
             return [{"number": n, "merged_at": "today" if n != 9 else None,
-                     "head": {"ref": branch}, "body": body}
+                     "head": {"ref": branch, "repo": {"full_name": "acme/app"}},
+                     "base": {"ref": "main"}, "body": body}
                     for n, branch, body in [
                         (1, "task/0002-a", "## Suggested follow-ups\n\n- Later finding: Add export.\n"),
                         (2, "task/0002-b", "## Suggested follow-ups\n\n- add   export.\n"),
@@ -74,6 +75,44 @@ def test_closeout_refuses_until_every_task_merged(evidence, monkeypatch):
         p for p in original(endpoint, **kw) if p.get("number") != 2])
     with pytest.raises(CloseoutError, match="b.*no merged PR"):
         draft_closeout(root, path, "1.0.0")
+
+
+@pytest.mark.parametrize("repo,base", [("fork/app", "main"), ("acme/app", "experiment")])
+@pytest.mark.parametrize("has_delivery_pr", [False, True])
+def test_ignores_prs_from_forks_or_other_bases(evidence, monkeypatch, repo, base,
+                                             has_delivery_pr):
+    from sousbot.closeout import CloseoutError, draft_closeout
+
+    root, path, calls = evidence
+    original = github.api_list
+    unrelated = {
+        "number": 20, "merged_at": "today",
+        "head": {"ref": "task/0002-b", "repo": {"full_name": repo}},
+        "base": {"ref": base}, "body": "## Later\n- Excluded PR body",
+    }
+
+    def api_list(endpoint, **kwargs):
+        if endpoint.endswith("/pulls?state=all"):
+            prs = original(endpoint, **kwargs)
+            return [pr for pr in prs if has_delivery_pr or pr["number"] != 2] + [unrelated]
+        if endpoint in {f"repos/acme/app/{surface}" for surface in (
+            "issues/20/comments", "pulls/20/reviews", "pulls/20/comments",
+        )}:
+            calls.append(endpoint)
+            return [{"body": "## Later\n- Excluded PR comment"}]
+        return original(endpoint, **kwargs)
+
+    monkeypatch.setattr(github, "api_list", api_list)
+    if has_delivery_pr:
+        draft = draft_closeout(root, path, "1.0.0")
+        assert "Status: Done | Version: 1.0.0 | PRs: #1, #2, #9" in draft
+        assert "Excluded PR body" not in draft
+        assert "Excluded PR comment" not in draft
+        assert "#20" not in draft
+    else:
+        with pytest.raises(CloseoutError, match="b: no merged PR"):
+            draft_closeout(root, path, "1.0.0")
+    assert not any("/20/" in endpoint for endpoint in calls)
 
 
 def test_cli_draft_is_read_only(evidence, monkeypatch, capsys):

@@ -128,6 +128,7 @@ def test_planner_loop_and_closeout_contract():
     metadata, body = frontmatter(text)
     assert metadata["name"] == "planner"
     assert len(text.splitlines()) < 150
+    assert "one-task" not in body and "runner list" not in body
     for requirement in ["to-tasks", "explicit approval", "PR", "merged",
                         "sousbot task start", "sousbot task wait", "--timeout 540 --json",
                         "running", "never end your turn", "needs_planner",

@@ -10,6 +10,12 @@
   the planner to reconcile prose and semantic duplicates.
 - Guide the planner through a close-out PR, owner approval of protected-file and
   issue proposals, hands-on minutes and the map issue's real-use checkbox.
+- Have the planner write and open the documentation close-out PR directly without
+  consuming worker-run budget; keep VISION and retro changes as PR proposals.
+- Count delivery and collect evidence only from task PRs in the project repository
+  targeting main, excluding forks and other target branches.
+- Add planner guidance for command availability, owner decisions before adding
+  components, and repeated review bypasses under the repo's threat model.
 
 ## 0.0.26 - 2026-12-06
 
