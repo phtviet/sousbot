@@ -272,6 +272,8 @@ def worker_run_record(
     output_tokens: int,
     exit: str,
     verified: str,
+    planned_files: list[str] | None = None,
+    actual_files: list[str] | None = None,
 ) -> dict:
     """One run-log record for one worker run (R19).
 
@@ -290,4 +292,6 @@ def worker_run_record(
         "output_tokens": output_tokens,
         "exit": exit,
         "verified": verified,
+        "planned_files": list(planned_files or []),
+        "actual_files": list(actual_files or []),
     }

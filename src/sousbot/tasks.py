@@ -39,6 +39,7 @@ class Task:
     level: str
     test_command: str
     bootstrap: bool = False
+    wide_reason: str | None = None
 
 
 @dataclass
@@ -92,6 +93,7 @@ def load_task_list(path: Path, stop_files: list[str] | None = None) -> TaskList:
             level=t["level"],
             test_command=t["test_command"],
             bootstrap=bool(t.get("bootstrap", False)),
+            wide_reason=t.get("wide_reason"),
         )
         for t in data["tasks"]
     ]
@@ -103,8 +105,10 @@ def load_task_list(path: Path, stop_files: list[str] | None = None) -> TaskList:
     )
 
 
-def check_task_list(data: object, stop_files: list[str]) -> list[str]:
-    """Return one message per error, each naming the task and the field."""
+def check_task_list(
+    data: object, stop_files: list[str], *, warnings: list[str] | None = None,
+) -> list[str]:
+    """Return errors and optionally collect warnings, naming the task and field."""
     if not isinstance(data, dict):
         return ["list: the top level must be a JSON object"]
     errors: list[str] = []
@@ -132,13 +136,16 @@ def check_task_list(data: object, stop_files: list[str]) -> list[str]:
         if not isinstance(task, dict):
             errors.append(f"task {name}: must be a JSON object")
             continue
-        errors.extend(_check_task(name, task, ids, stop_files))
+        errors.extend(_check_task(name, task, ids, stop_files, warnings))
 
     errors.extend(_check_cycles(tasks))
     return errors
 
 
-def _check_task(name: str, task: dict, ids: set[str], stop_files: list[str]) -> list[str]:
+def _check_task(
+    name: str, task: dict, ids: set[str], stop_files: list[str],
+    warnings: list[str] | None = None,
+) -> list[str]:
     errors: list[str] = []
     for key in REQUIRED_TEXT_FIELDS:
         value = task.get(key)
@@ -165,9 +172,17 @@ def _check_task(name: str, task: dict, ids: set[str], stop_files: list[str]) -> 
         )
         files = []
     elif len(files) > MAX_FILES:
-        errors.append(
-            f"task {name}, field files: has {len(files)} paths, the limit is {MAX_FILES}"
-        )
+        reason = task.get("wide_reason")
+        if (not isinstance(reason, str) or not reason.strip()
+                or len(reason.splitlines()) != 1):
+            errors.append(
+                f"task {name}, field files: has {len(files)} paths, the limit is {MAX_FILES}"
+            )
+        elif warnings is not None:
+            warnings.append(
+                f"warning: task {name}, field files: has {len(files)} paths "
+                f"(more than {MAX_FILES}); wide_reason: {reason.strip()}"
+            )
 
     depends_on = task.get("depends_on")
     if not isinstance(depends_on, list):

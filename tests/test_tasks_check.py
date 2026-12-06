@@ -100,6 +100,28 @@ def test_more_than_ten_files() -> None:
     assert check_task_list(task_list(task("a", files=files[:10])), STOP_FILES) == []
 
 
+def test_wide_task_loads_with_its_reason(tmp_path: Path) -> None:
+    path = tmp_path / "0003-tasks.json"
+    reason = "One interface must change in all callers together."
+    data = task_list(task("wide", files=[f"src/f{i}.py" for i in range(11)], wide_reason=reason))
+    assert check_task_list(data, STOP_FILES) == []
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert load_task_list(path).get("wide").wide_reason == reason
+
+
+@pytest.mark.parametrize("reason", [None, "", "   ", True, 42, [], "first\nsecond"])
+def test_wide_task_requires_a_nonempty_single_line_reason(reason: object) -> None:
+    data = task_list(task("wide", files=[f"src/f{i}.py" for i in range(11)], wide_reason=reason))
+    errors = check_task_list(data, STOP_FILES)
+    assert errors and all("task wide" in error for error in errors)
+
+
+def test_wide_reason_keeps_stop_file_checks() -> None:
+    files = [f"src/f{i}.py" for i in range(10)] + ["hooks/guard.py"]
+    errors = check_task_list(task_list(task("wide", files=files, wide_reason="Shared interface.")), STOP_FILES)
+    assert len(errors) == 1 and "field level" in errors[0]
+
+
 def test_duplicate_ids() -> None:
     errors = check_task_list(task_list(task("a"), task("a")), STOP_FILES)
     assert "task a, field id: used by more than one task" in errors
@@ -167,6 +189,31 @@ def test_cli_valid_list(tmp_path: Path) -> None:
     result = run_check(path, repo)
     assert result.returncode == 0
     assert result.stdout == "2 tasks OK\n"
+
+
+def test_cli_wide_task_warns_and_passes(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    path = repo / "docs" / "briefs" / "0001-tasks.json"
+    reason = "One interface must change in all callers together."
+    path.write_text(json.dumps(task_list(task(
+        "wide", files=[f"src/f{i}.py" for i in range(11)], wide_reason=reason,
+    ))), encoding="utf-8")
+    result = run_check(path, repo)
+    assert result.returncode == 0, result.stdout
+    assert "warning: task wide, field files: has 11 paths" in result.stdout
+    assert reason in result.stdout
+    assert result.stdout.endswith("1 tasks OK\n")
+
+
+def test_cli_wide_task_without_reason_fails(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    path = repo / "docs" / "briefs" / "0001-tasks.json"
+    path.write_text(json.dumps(task_list(task(
+        "wide", files=[f"src/f{i}.py" for i in range(11)],
+    ))), encoding="utf-8")
+    result = run_check(path, repo)
+    assert result.returncode == 1
+    assert "task wide, field files: has 11 paths, the limit is 10" in result.stdout
 
 
 def test_cli_uses_the_repo_stop_list(tmp_path: Path) -> None:
