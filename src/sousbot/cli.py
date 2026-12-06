@@ -151,12 +151,33 @@ def cmd_hook(args: argparse.Namespace) -> int:
     return run_hook(args.rule)
 
 
+def cmd_closeout(args: argparse.Namespace) -> int:
+    from sousbot.closeout import CloseoutError, draft_closeout
+    from sousbot.github import GitHubError
+
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("not a git repository")
+        return 1
+    try:
+        print(draft_closeout(root, args.tasks_file, args.release_version))
+    except (CloseoutError, GitHubError, TaskListError, OSError) as exc:
+        print(f"close-out refused: {exc}")
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sousbot")
     parser.add_argument(
         "--version", action="version", version=f"sousbot {version('sousbot')}"
     )
     commands = parser.add_subparsers(dest="command")
+
+    closeout = commands.add_parser("closeout", help="draft close-out proposals from GitHub (R23)")
+    closeout.add_argument("tasks_file", type=Path)
+    closeout.add_argument("--version", dest="release_version", required=True)
+    closeout.set_defaults(func=cmd_closeout)
 
     hook = commands.add_parser("hook", help="check a plugin tool request (R20)")
     hook.add_argument("rule", choices=["protected-push", "secrets", "stop-commands"])

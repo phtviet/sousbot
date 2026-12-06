@@ -114,3 +114,26 @@ def test_tasks_example_passes_real_checker_and_instructions_require_it(tmp_path)
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1 tasks OK" in result.stdout
+
+
+def test_run_loads_planner_with_brief_argument():
+    metadata, body = frontmatter(read("commands/run.md"))
+    assert metadata["description"]
+    assert "$ARGUMENTS" in body
+    assert "planner" in body and "high effort" in body and "auto mode" in body
+
+
+def test_planner_loop_and_closeout_contract():
+    text = read("skills/planner/SKILL.md")
+    metadata, body = frontmatter(text)
+    assert metadata["name"] == "planner"
+    assert len(text.splitlines()) < 150
+    assert "one-task" not in body and "runner list" not in body
+    for requirement in ["to-tasks", "explicit approval", "PR", "merged",
+                        "sousbot task start", "sousbot task wait", "--timeout 540 --json",
+                        "running", "never end your turn", "needs_planner",
+                        "sousbot task decide", "stopped", "failed", "high effort", "auto mode",
+                        "never edits code", "sousbot closeout", "duplicates",
+                        "hands-on minutes", "VISION", "AGENTS.md", "owner approval",
+                        "in real use?", "skip reason"]:
+        assert requirement in body
