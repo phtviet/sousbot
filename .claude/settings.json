@@ -1,0 +1,51 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(~/.ssh/**)",
+      "Read(**/.ssh/**)",
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *:main)",
+      "Bash(git push *:main *)",
+      "Bash(git push *refs/heads/main)",
+      "Bash(git push *refs/heads/main *)",
+      "Bash(git push * master)",
+      "Bash(git push * master *)",
+      "Bash(git push *:master)",
+      "Bash(git push *:master *)",
+      "Bash(git push *refs/heads/master)",
+      "Bash(git push *refs/heads/master *)",
+      "Bash(git * push * main)",
+      "Bash(git * push * main *)",
+      "Bash(git * push *:main)",
+      "Bash(git * push *:main *)",
+      "Bash(git * push *refs/heads/main)",
+      "Bash(git * push *refs/heads/main *)",
+      "Bash(git * push * master)",
+      "Bash(git * push * master *)",
+      "Bash(git * push *:master)",
+      "Bash(git * push *:master *)",
+      "Bash(git * push *refs/heads/master)",
+      "Bash(git * push *refs/heads/master *)",
+      "Bash(git push* --force)",
+      "Bash(git push* --force *)",
+      "Bash(git push* -f)",
+      "Bash(git push* -f *)",
+      "Bash(git * push* --force)",
+      "Bash(git * push* --force *)",
+      "Bash(git * push* -f)",
+      "Bash(git * push* -f *)",
+      "Bash(git push* +*)",
+      "Bash(git * push* +*)"
+    ],
+    "allow": [
+      "Bash(sousbot *)",
+      "Bash(git *)",
+      "Bash(gh *)"
+    ]
+  }
+}
