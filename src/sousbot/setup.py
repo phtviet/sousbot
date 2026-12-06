@@ -41,7 +41,7 @@ def payload(result: subprocess.CompletedProcess):
 def plugin_present() -> bool:
     data = payload(command("claude", "plugin", "list", "--json"))
     return isinstance(data, list) and any(isinstance(p, dict)
-        and p.get("id") == "sousbot@sousbot" and p.get("enabled") is True for p in data)
+        and p.get("id") == "sousbot@phtviet" and p.get("enabled") is True for p in data)
 
 
 def check_setup() -> int:
@@ -63,9 +63,9 @@ def check_setup() -> int:
                 gh_authenticated = authenticated
     if present["claude"]:
         if not plugin_present():
-            print("Plugin missing or disabled. Fix: claude plugin marketplace add phtviet/sousbot; claude plugin install sousbot@sousbot")
+            print("Plugin missing or disabled. Fix: claude plugin marketplace add phtviet/sousbot; claude plugin install sousbot@phtviet")
             if confirm("Install the sousbot Claude Code plugin?"):
-                for args in (("marketplace", "add", "phtviet/sousbot"), ("install", "sousbot@sousbot")):
+                for args in (("marketplace", "add", "phtviet/sousbot"), ("install", "sousbot@phtviet")):
                     result = command("claude", "plugin", *args)
                     if result.returncode:
                         print(f"Plugin install failed: {result.stderr or result.stdout}")

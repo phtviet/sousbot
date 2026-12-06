@@ -15,12 +15,12 @@ from this checkout:
 uv tool install .
 ```
 
-In Claude Code, install the plugin (the marketplace and commands are being built
-as part of the core loop):
+In Claude Code, install the plugin (in the VS Code extension, use `/plugins`:
+add `phtviet/sousbot` on Marketplaces, then install `sousbot`):
 
 ```text
 /plugin marketplace add phtviet/sousbot
-/plugin install sousbot@sousbot
+/plugin install sousbot@phtviet
 ```
 
 From the app's git repository, initialize its files and check prerequisites:
