@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.27 - 2026-12-06
+
+- Add the planner skill and `/sousbot:run <brief>`: approve and record a task list
+  by PR, then start and wait for each task, returning decisions through the runner.
+- Add `sousbot closeout <tasks-file> --version X.Y.Z` to draft close-out proposals
+  from every task PR attempt and its comments and reviews. Require a merged PR per
+  task, merge duplicate follow-ups with sources, and preserve full evidence for
+  the planner to reconcile prose and semantic duplicates.
+- Guide the planner through a close-out PR, owner approval of protected-file and
+  issue proposals, hands-on minutes and the map issue's real-use checkbox.
+
 ## 0.0.26 - 2026-12-06
 
 - Read Codex's review marker where Codex puts it: nested under `code_review`. The
