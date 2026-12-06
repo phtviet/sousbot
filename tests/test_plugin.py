@@ -25,7 +25,7 @@ def frontmatter(text):
 
 def test_marketplace_resolves_local_plugin():
     marketplace = json.loads(read(".claude-plugin/marketplace.json"))
-    assert marketplace["name"] == "sousbot"
+    assert marketplace["name"] == "phtviet"
     assert marketplace["owner"]["name"]
     assert len(marketplace["plugins"]) == 1
     entry = marketplace["plugins"][0]

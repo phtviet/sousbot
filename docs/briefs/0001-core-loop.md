@@ -99,7 +99,7 @@ For agents: build and review against this. It may be as long as it needs to be.
 **Install and setup**
 
 1. The repo is a Claude Code plugin marketplace. `/plugin marketplace add phtviet/sousbot`
-   then `/plugin install sousbot@sousbot` installs the plugin, which contains the
+   then `/plugin install sousbot@phtviet` installs the plugin, which contains the
    `/sousbot:run` and `/sousbot:setup` commands, the planner and planning skills
    (R21, R22) and the hooks (R20).
 2. `sousbot setup` (and `/sousbot:setup`, which runs it) checks that `uv`, `gh`

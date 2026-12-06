@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.28 - 2026-12-06
+
+- Rename the plugin marketplace from `sousbot` to `phtviet`, the publisher's GitHub
+  handle. The install name is now `sousbot@phtviet`; the add command
+  (`phtviet/sousbot`) is unchanged. `sousbot setup` checks and installs the new name.
+
 ## 0.0.27 - 2026-12-06
 
 - Add the planner skill and `/sousbot:run <brief>`: approve and record a task list

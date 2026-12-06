@@ -14,7 +14,7 @@ def environment(monkeypatch, tmp_path):
     replies = {
         ("gh", "auth", "status"): (0, ""),
         ("codex", "login", "status"): (0, "Logged in"),
-        ("claude", "plugin", "list", "--json"): (0, json.dumps([{"id": "sousbot@sousbot", "enabled": True}])),
+        ("claude", "plugin", "list", "--json"): (0, json.dumps([{"id": "sousbot@phtviet", "enabled": True}])),
         ("claude", "--help"): (0, "--permission-mode <mode> (choices: auto, default)"),
         ("gh", "repo", "view", "--json", "nameWithOwner"): (0, '{"nameWithOwner":"owner/app"}'),
         ("gh", "api", "repos/owner/app/branches/main"): (0, '{"protected":true}'),
@@ -83,13 +83,13 @@ def test_plugin_installs_only_after_consent(environment, monkeypatch, answer):
     def consent(prompt):
         asked.append(prompt)
         if answer == "yes":
-            replies[key] = (0, '[{"id":"sousbot@sousbot","enabled":true}]')
+            replies[key] = (0, '[{"id":"sousbot@phtviet","enabled":true}]')
         return answer
     monkeypatch.setattr("builtins.input", consent)
     assert execute() == (0 if answer == "yes" else 1)
     assert asked
     assert (["claude", "plugin", "marketplace", "add", "phtviet/sousbot"] in calls) == (answer == "yes")
-    assert (["claude", "plugin", "install", "sousbot@sousbot"] in calls) == (answer == "yes")
+    assert (["claude", "plugin", "install", "sousbot@phtviet"] in calls) == (answer == "yes")
 
 
 def test_auto_mode_unavailable_only_warns(environment, capsys):
@@ -111,7 +111,7 @@ def test_warnings_do_not_hide_missing_login(environment, capsys):
     assert "codex login" in output and "sousbot setup: OK" not in output
 
 
-@pytest.mark.parametrize("body", ["not JSON", '{}', '[{"id":"sousbot@sousbot","enabled":false}]'])
+@pytest.mark.parametrize("body", ["not JSON", '{}', '[{"id":"sousbot@phtviet","enabled":false}]'])
 def test_unusable_plugin_is_not_present(environment, monkeypatch, body):
     _, calls, replies = environment
     replies[("claude", "plugin", "list", "--json")] = (0, body)
@@ -127,7 +127,7 @@ def test_plugin_install_failure(environment, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda _: "yes")
     assert execute() == 1
     assert "Plugin install failed:" in capsys.readouterr().out
-    assert ["claude", "plugin", "install", "sousbot@sousbot"] not in calls
+    assert ["claude", "plugin", "install", "sousbot@phtviet"] not in calls
 
 
 def test_commands_use_resolved_launcher(environment, monkeypatch):
