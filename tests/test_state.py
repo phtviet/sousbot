@@ -9,6 +9,51 @@ from sousbot import state as state_module
 from sousbot.state import RunStore, atomic_write_json, now, parse_iso, worker_run_record
 
 
+def test_outbox_id_is_created_once_and_kept_across_reload(tmp_path):
+    from uuid import UUID
+
+    store = RunStore(tmp_path, "test")
+    assert not store.state_path.exists()
+    outbox_id = store.outbox_id()
+    assert UUID(outbox_id).version == 4
+    assert json.loads(store.state_path.read_text())["outbox_id"] == outbox_id
+    reloaded = RunStore(tmp_path, "test")
+    reloaded.update_task("a", step="build")
+    reloaded.replace_task("b", {"step": "review"})
+    assert reloaded.outbox_id() == outbox_id
+    assert RunStore(tmp_path / "other", "test").outbox_id() != outbox_id
+
+
+def test_concurrent_first_use_keeps_one_outbox_id(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        ids = list(pool.map(lambda _: RunStore(tmp_path, "test").outbox_id(), range(8)))
+    assert len(set(ids)) == 1
+    assert RunStore(tmp_path, "test").outbox_id() == ids[0]
+
+
+@pytest.mark.parametrize("lock_name", ["state.lock", "state.lock.break"])
+def test_outbox_id_retries_a_windows_lock_sharing_error(tmp_path, monkeypatch, lock_name):
+    store = RunStore(tmp_path, "test")
+    original_open = os.open
+    attempts = 0
+
+    def sharing_error_once(path, flags, *args, **kwargs):
+        nonlocal attempts
+        if lock_name == "state.lock.break" and path == store.path / "state.lock" and attempts == 0:
+            raise FileExistsError("another writer holds the lock")
+        if path == store.path / lock_name:
+            attempts += 1
+            if attempts == 1:
+                raise PermissionError("lock deletion still pending")
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(state_module.os, "open", sharing_error_once)
+    outbox_id = store.outbox_id()
+    assert store.read_state()["outbox_id"] == outbox_id
+
+
 def test_run_folder_layout(tmp_path: Path) -> None:
     store = RunStore.for_brief(tmp_path, "0001")
     store.ensure()

@@ -3,7 +3,7 @@
 The run log is the outbox. A notice is due once its record is in the log (a
 brake, an owner question) or, for "waiting for the planner", once a task has
 been in needs_planner for 30 minutes. Each post carries a hidden marker made
-from the run and the notice's key, and the `notification` record is written
+from the local outbox id, run id and notice key, and the `notification` record is written
 only after the post. A retry reads the map issue first, so a post whose answer
 was lost is recorded, never sent twice.
 
@@ -206,12 +206,13 @@ def _sync(store: RunStore, moment: datetime | None, end: float) -> None:
         return
     # Keep delivery failures separate from the task's progress. The next sync retries.
     try:
+        outbox_id = store.outbox_id()
         slug = github.repo_slug(store.repo_root)
         bodies = None
         for key, _, body in pending:
             if time.monotonic() >= end:
                 return  # out of time: the rest stay pending
-            digest = hashlib.sha256(f"{store.run_id}/{key}".encode()).hexdigest()
+            digest = hashlib.sha256(f"{outbox_id}/{store.run_id}/{key}".encode()).hexdigest()
             marker = f"<!-- sousbot-notify:{digest} -->"
             if bodies is None:
                 bodies = github.comment_bodies(slug, issue, deadline=end)

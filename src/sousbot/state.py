@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
+from uuid import uuid4
 
 STATE_SCHEMA_VERSION = 1
 LOCK_STALE_SECONDS = 60
@@ -102,6 +103,16 @@ class RunStore:
 
     # state.json
 
+    def outbox_id(self) -> str:
+        """Return this local state's random notice identity, creating it once."""
+        self.ensure()
+        with self._lock():
+            state = self.read_state()
+            if "outbox_id" not in state:
+                state["outbox_id"] = str(uuid4())
+                atomic_write_json(self.state_path, state)
+            return state["outbox_id"]
+
     def read_state(self) -> dict:
         data = read_json_file(self.state_path)
         if not isinstance(data, dict):
@@ -154,6 +165,11 @@ class RunStore:
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"state lock held: {lock_path}")
                 time.sleep(0.05)
+            except PermissionError:
+                # Windows can deny creation while the previous lock is being deleted.
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.05)
         try:
             yield
         finally:
@@ -173,6 +189,8 @@ class RunStore:
         try:
             fd = os.open(breaker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.close(fd)
+        except PermissionError:
+            return  # Windows is still deleting the previous breaker; retry the lock.
         except FileExistsError:
             try:
                 if time.time() - breaker.stat().st_mtime > LOCK_STALE_SECONDS:

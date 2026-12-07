@@ -22,6 +22,65 @@ def offline(*args, **kwargs):
     raise github.GitHubError("offline")
 
 
+@pytest.mark.parametrize("kind", ["brake", "stop", "failed"])
+def test_separate_stores_use_different_notice_markers(tmp_path, monkeypatch, kind):
+    store_a, posts = notifications(tmp_path, monkeypatch)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "AGENTS.md").write_text("## sousbot\nmap-issue: 1\n")
+    store_b = RunStore(other, store_a.run_id)
+    record = {"type": kind, "task": "a", "reason": "paused", "error": "failed",
+              "notify": True}
+    for store in (store_a, store_b):
+        store.append_log(record)
+    notify.sync(store_a)
+    notify.sync(store_b)
+    assert len(posts) == 2
+    assert posts[0].split("<!--")[1] != posts[1].split("<!--")[1]
+    notify.sync(RunStore(other, store_a.run_id))
+    assert len(posts) == 2
+
+
+@pytest.mark.parametrize("kind", ["brake", "stop", "failed"])
+def test_another_stores_comment_does_not_count_as_delivered(tmp_path, monkeypatch, kind):
+    store_a, posts = notifications(tmp_path, monkeypatch)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "AGENTS.md").write_text("## sousbot\nmap-issue: 1\n")
+    store_b = RunStore(other, store_a.run_id)
+    record = {"type": kind, "task": "a", "reason": "paused", "error": "failed",
+              "notify": True}
+    for store in (store_a, store_b):
+        store.append_log(record)
+    notify.sync(store_a)
+    assert len(posts) == 1
+    monkeypatch.setattr(github, "comment", offline)
+    notify.sync(store_b)
+    assert notify.pending_keys(store_b) == [f"{kind}-0"]
+    assert not any(r["type"] == "notification" for r in store_b.read_log())
+
+
+def test_older_store_gets_id_without_reposting_delivered_notices(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    store.update_task("a", status="stopped", step="review")
+    for kind in ("brake", "stop", "failed"):
+        store.append_log({"type": kind, "task": "a", "reason": "old", "error": "old",
+                          "notify": True})
+        store.append_log({"type": "notification", "key": f"{kind}-0"})
+    assert "outbox_id" not in store.read_state()
+    store.append_log({"type": "brake", "task": "a", "reason": "new"})
+    notify.sync(store)
+    assert len(posts) == 1 and "a: new" in posts[0]
+    outbox_id = store.read_state()["outbox_id"]
+    assert outbox_id
+    reloaded = RunStore(tmp_path, store.run_id)
+    notify.sync(reloaded)
+    assert len(posts) == 1
+    assert reloaded.read_state()["outbox_id"] == outbox_id
+    assert reloaded.task_state("a")["status"] == "stopped"
+    assert notify.pending_keys(reloaded) == []
+
+
 def test_owner_question_reminder_and_brake(tmp_path, monkeypatch):
     store, posts = notifications(tmp_path, monkeypatch)
     store.replace_task("a", {"status": "needs_planner", "step": "review",
