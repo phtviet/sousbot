@@ -18,6 +18,12 @@ The map issue holds the current plan and open questions.
 - Agents may propose changes to files under `hooks/` and to any stop rules,
   but only a person merges those changes.
 - Write plainly.
+- This repo is public. Describe things by role, never by name: no employer, client,
+  supplier or project names, people's names other than the owner's GitHub handle,
+  personal paths (such as a home folder with a username), emails, internal URLs,
+  hostnames, account or store IDs, or business data (prices, SKUs, supplier terms,
+  real records). This covers files, commit messages, PR and issue text, and test
+  fixtures. When unsure, ask the owner.
 
 ## Review guidelines
 

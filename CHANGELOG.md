@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.32 - 2026-12-07
+
+- AGENTS.md: this repo is public, so agents describe things by role, never by
+  name (no employer, client, supplier or project names, personal paths, emails,
+  internal URLs, account IDs or business data), in files, commits, PR and issue
+  text, and test fixtures.
+
 ## 0.0.31 - 2026-12-07
 
 - Close out brief 0001, the sousbot core loop: Status Done. Its 16 tasks merged in
