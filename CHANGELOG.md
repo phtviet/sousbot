@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.35 - 2026-12-07
+
+- Keep the waiting runner watching a new planner pause, restarting its 30-minute
+  reminder clock and wait cap at most twice. Exit on a third pause change or when
+  the task leaves needs_planner, without starting another process.
+
 ## 0.0.34 - 2026-12-07
 
 - Give each local run state a persistent random outbox id and include it in notice
