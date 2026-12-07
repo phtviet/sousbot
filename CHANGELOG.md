@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.33 - 2026-12-07
+
+- Plan brief 0002, make sousbot safe for a new app repo (#33, #41, #42): add the
+  brief (`docs/briefs/0002-app-safety.md`) and its approved task list
+  (`docs/briefs/0002-tasks.json`, 7 tasks, worker-run budget 28).
+- Brief 0001's Status line now records real use as confirmed on 2026-12-07.
+
 ## 0.0.32 - 2026-12-07
 
 - AGENTS.md: this repo is public, so agents describe things by role, never by

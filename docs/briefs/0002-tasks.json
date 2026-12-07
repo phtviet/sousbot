@@ -1,0 +1,122 @@
+{
+  "brief": "docs/briefs/0002-app-safety.md",
+  "worker_run_budget": 28,
+  "tasks": [
+    {
+      "id": "t01-outbox-id",
+      "goal": "Give each local run state a random outbox id, created once and kept in the run folder, and include it in every notice marker's digest with the run id and key (R1).",
+      "done_when": "Two run stores with the same run id and the same brake/stop/failed keys get different markers; a comment posted for store A (fake github) does not make store B record its notice as delivered; the same store keeps its id across reloads; an older store with no id gets one on first use and does not post its already-delivered notices again.",
+      "files": [
+        "src/sousbot/state.py",
+        "src/sousbot/notify.py",
+        "tests/test_notify_resume.py",
+        "tests/test_state.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t02-reminder-restart",
+      "goal": "Keep `notify.wait_for_planner` watching while the task stays needs_planner: on a new pause `since`, restart the 30-minute reminder clock and the wait cap, at most twice, then exit as today; no new process (R2).",
+      "done_when": "With a virtual clock, a pause that becomes an owner question with a new `since` gets its reminder 30 minutes after the new `since` with no further task command; after two restarts a third change exits without a reminder; a task that leaves needs_planner exits at once; the existing wait_for_planner tests still pass.",
+      "files": [
+        "src/sousbot/notify.py",
+        "tests/test_notify_resume.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": ["t01-outbox-id"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-retry-4xx",
+      "goal": "End `notify.retry_before_exit` at once on an HTTP 4xx from the map issue, except 429 and a 403 that mentions a rate limit; print the issue number and status, keep the notification_error record and leave the notice pending (R3).",
+      "done_when": "A fake 404 ends retry_before_exit after one attempt with no sleep, prints the map issue number and the status, and leaves the notice pending for `task wait`; a 429, a rate-limit 403, a 502 and an OSError keep retrying as today.",
+      "files": [
+        "src/sousbot/notify.py",
+        "src/sousbot/github.py",
+        "tests/test_notify_resume.py",
+        "tests/test_github.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": ["t02-reminder-restart"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-permission-rules",
+      "goal": "Narrow init's allow list to the R4 commands and add PowerShell copies of the deny rules plus the branch-delete deny rules (R4, R5, R6); mark the PowerShell rules unconfirmed in an init.py comment and the README; set sousbot's own .claude/settings.json to init's lists plus the `uv run sousbot *` rules (R7).",
+      "done_when": "init in an empty repo writes exactly the R4 allow rules and R5 deny rules in both Bash and PowerShell forms and no `Bash(git *)` or `Bash(gh *)`; it keeps existing rules, including old broad ones, and a second run changes nothing; the stand-in (fnmatch) matcher tests cover the PowerShell rules, are labelled stand-in, deny `git push origin --delete x`, `git push -u origin -d x` and `git push origin :x`, and do not deny `git push origin HEAD:task/x` or `git push -u origin task/x`; a test shows sousbot's own .claude/settings.json equals init's lists plus `Bash(uv run sousbot *)` and `PowerShell(uv run sousbot *)`; the README marks the PowerShell rules unconfirmed until the R8 check.",
+      "files": [
+        "src/sousbot/init.py",
+        "tests/test_init.py",
+        ".claude/settings.json",
+        "README.md",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": ["t03-retry-4xx"],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t05-hooks-uvx",
+      "goal": "Run the plugin's three hooks as `uvx --from \"${CLAUDE_PLUGIN_ROOT}\" sousbot hook <name>` (R9), and document in the README how to install the CLI with `uv tool install`, that the first hook run after a plugin update builds once and needs network, and that without uv the hooks guard nothing (R11).",
+      "done_when": "Every command in hooks/hooks.json is `uvx --from \"${CLAUDE_PLUGIN_ROOT}\" sousbot hook <name>` for protected-push, secrets and stop-commands, checked by the existing hooks.json tests updated for the new form; the README states the install command, the one-time build after a plugin update and its network need, and that hooks guard nothing without uv.",
+      "files": [
+        "hooks/hooks.json",
+        "tests/test_hooks.py",
+        "tests/test_plugin.py",
+        "README.md",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": ["t04-permission-rules"],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t06-setup-checks",
+      "goal": "Make `/sousbot:setup` run setup through `uvx --from \"${CLAUDE_PLUGIN_ROOT}\" sousbot setup --plugin-root \"${CLAUDE_PLUGIN_ROOT}\"`; add the `--plugin-root` option; have setup report a missing `sousbot` command with its fix and exit 1 (R12), warn on a CLI/plugin version mismatch (R13), and give stable codex advice (R14), keeping every other setup behaviour (R15).",
+      "done_when": "With sousbot not on PATH (patched lookup), setup prints `sousbot: missing; fix: uv tool install \"<plugin root>\"` with the given root and exits 1, and without --plugin-root prints the git fix; a version mismatch prints the warning with `uv tool install --force \"<plugin root>\"` and does not change the exit code; an unreadable version is named; with codex missing, the fix names `npm install -g @openai/codex` and warns against putting the desktop app's codex.exe folder on PATH; the existing setup tests still pass.",
+      "files": [
+        "src/sousbot/setup.py",
+        "src/sousbot/cli.py",
+        "commands/setup.md",
+        "tests/test_setup.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": ["t05-hooks-uvx"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t07-matcher-check",
+      "goal": "Remove the 'unconfirmed' marks for the PowerShell rules from the init.py comment and the README, as the PR on which the planner runs the R8 real-matcher check, the R10 Windows timing and cache checks, and one `/sousbot:setup` run (R12) after t04 to t06 are merged.",
+      "done_when": "The init.py comment and the README no longer mark the PowerShell rules unconfirmed, and the tests pass; the PR is merged only after the planner has posted the R8 table, the R10 results and whether `${CLAUDE_PLUGIN_ROOT}` expanded in the `/sousbot:setup` run as one PR comment, and every 'must' line passed.",
+      "files": [
+        "src/sousbot/init.py",
+        "README.md",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": ["t04-permission-rules", "t05-hooks-uvx", "t06-setup-checks"],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    }
+  ]
+}

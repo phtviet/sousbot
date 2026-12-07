@@ -1,4 +1,4 @@
-Status: Done | Version: 0.0.31 | Task PRs: #7, #8, #9, #10, #11, #12, #13, #14, #15, #17, #21, #23, #24, #26, #28, #31 | Real use: pending owner confirmation
+Status: Done | Version: 0.0.31 | Task PRs: #7, #8, #9, #10, #11, #12, #13, #14, #15, #17, #21, #23, #24, #26, #28, #31 | Real use: confirmed 2026-12-07
 
 # Brief: sousbot core loop
 
