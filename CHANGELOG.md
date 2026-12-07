@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.34 - 2026-12-07
+
+- Give each local run state a persistent random outbox id and include it in notice
+  markers, so separate stores cannot count each other's notices as delivered.
+  Older stores keep their delivered-notice records when the id is first created.
+- Retry temporary Windows sharing errors while acquiring the state lock.
+
 ## 0.0.33 - 2026-12-07
 
 - Plan brief 0002, make sousbot safe for a new app repo (#33, #41, #42): add the
