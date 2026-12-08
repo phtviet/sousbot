@@ -48,9 +48,17 @@ def plugin_present() -> bool:
         and p.get("id") == "sousbot@phtviet" and p.get("enabled") is True for p in data)
 
 
-def installed_cli() -> str | None:
-    # uvx prepends its own scripts directory. Ignore that copy, and also the
-    # repo's .venv copy under `uv run sousbot setup`: we check the installed CLI.
+def installed_cli(skip_running: bool = False) -> str | None:
+    """The sousbot command on PATH.
+
+    With skip_running (the plugin's uvx command, which passes --plugin-root), ignore
+    the running interpreter's own scripts: uvx puts its temporary copy first on PATH,
+    and that copy is not an installed CLI. Without it, any sousbot on PATH counts,
+    including one installed with pip or in a virtual environment.
+    """
+    if not skip_running:
+        return shutil.which("sousbot")
+
     def normalized(directory: str) -> str:
         return os.path.normcase(os.path.abspath(directory))
 
@@ -92,7 +100,7 @@ def check_setup(plugin_root: Path | None = None) -> int:
     """Exit 1 for missing tools, logins or plugin; versions, auto mode and protection warn."""
     ok = True
     warnings = 0
-    cli_executable = installed_cli()
+    cli_executable = installed_cli(skip_running=plugin_root is not None)
     present = {tool: bool(cli_executable if tool == "sousbot" else shutil.which(tool)) for tool in FIX}
     for tool, found in present.items():
         fix = f'uv tool install "{plugin_root}"' if tool == "sousbot" and plugin_root is not None else FIX[tool]

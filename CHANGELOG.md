@@ -9,6 +9,9 @@
 - Allow the routine planner commands `gh pr comment`, `gh run view` and
   `gh run list` by name in both tools, in init and this repo's settings.
   Keep `gh api` off the allow list.
+- `sousbot setup` ignores the running interpreter's own `sousbot` only when started
+  with `--plugin-root` (the plugin's uvx command). Without it, a CLI installed with
+  pip or in a virtual environment counts as installed (Codex P2 on #61).
 
 ## 0.0.39 - 2026-12-08
 

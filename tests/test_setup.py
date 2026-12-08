@@ -268,3 +268,23 @@ def test_protection_report(environment, capsys, code, body, expected):
         assert "Warning" not in output and "sousbot setup: OK\n" in output
     else:
         assert "sousbot setup: OK (1 warning above)" in output
+
+
+def test_without_plugin_root_a_pip_or_venv_cli_counts(environment, monkeypatch, tmp_path, capsys):
+    """Only the plugin's uvx command (--plugin-root) ignores the running interpreter's scripts."""
+    setup, _, _ = environment
+    interpreter = tmp_path / "venv"
+    scripts = interpreter / "scripts"
+    scripts.mkdir(parents=True)
+    launcher = scripts / ("sousbot.exe" if os.name == "nt" else "sousbot")
+    launcher.write_text("offline launcher placeholder", encoding="utf-8")
+    launcher.chmod(0o755)
+    monkeypatch.setattr(setup.sys, "executable", str(interpreter / "python.exe"))
+    monkeypatch.setattr(setup.sysconfig, "get_path", lambda name: str(scripts))
+    monkeypatch.setenv("PATH", str(scripts))
+    monkeypatch.setattr(setup.shutil, "which",
+                        lambda name, **kwargs: which(name, **kwargs) if name == "sousbot" else name)
+
+    assert execute() == 0
+    output = capsys.readouterr().out
+    assert "sousbot: OK" in output and "sousbot: missing" not in output
