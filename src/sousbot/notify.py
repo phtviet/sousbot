@@ -22,6 +22,7 @@ posted even when no planner session is left to run a task command.
 
 import hashlib
 import os
+import sys
 import time
 from datetime import datetime
 from typing import Callable
@@ -43,8 +44,10 @@ EXIT_RETRY_S = 10 * 60
 FIRST_GAP_S = 5
 
 
-def sync(store: RunStore, moment: datetime | None = None, *, deadline: float | None = None) -> None:
-    """Post due notices, ending by `deadline` (a time.monotonic() value) at the latest."""
+def sync(
+    store: RunStore, moment: datetime | None = None, *, deadline: float | None = None,
+) -> github.GitHubError | OSError | None:
+    """Post due notices by `deadline`; return any recorded delivery error."""
     end = time.monotonic() + ATTEMPT_MAX_S
     if deadline is not None:
         end = min(end, deadline)
@@ -56,7 +59,7 @@ def sync(store: RunStore, moment: datetime | None = None, *, deadline: float | N
     store.ensure()
     try:
         with store._lock(store.path / "notify.lock", timeout_s=wait):
-            _sync(store, moment, end)
+            return _sync(store, moment, end)
     except TimeoutError:
         return  # another process is delivering; a later sync retries
 
@@ -70,6 +73,7 @@ def retry_before_exit(
 ) -> list[str]:
     """The runner's last job: retry due notices with growing gaps for at most `max_s`.
 
+    HTTP 4xx errors end retries immediately, except rate limits.
     Returns the keys still undelivered; they stay pending for the next task command.
     """
     clock = clock or time.monotonic
@@ -78,8 +82,12 @@ def retry_before_exit(
     gap = FIRST_GAP_S
     while True:
         remaining = max_s - (clock() - started)
-        sync(store, deadline=time.monotonic() + remaining)
+        error = sync(store, deadline=time.monotonic() + remaining)
         left = pending_keys(store)
+        if isinstance(error, github.GitHubError) and github._is_client_error(str(error)):
+            issue = read_config(store.repo_root).map_issue
+            print(f"error: map issue #{issue}: {error}", file=sys.stderr)
+            return left
         pause = min(gap, max_s - (clock() - started) - FIRST_GAP_S)
         if not left or pause <= 0:
             return left
@@ -205,7 +213,7 @@ def pending_keys(store: RunStore, task_id: str | None = None, *, moment: datetim
             if task_id is None or task == task_id]
 
 
-def _sync(store: RunStore, moment: datetime | None, end: float) -> None:
+def _sync(store: RunStore, moment: datetime | None, end: float) -> github.GitHubError | OSError | None:
     moment = moment or now()
     issue = read_config(store.repo_root).map_issue
     if issue is None:
@@ -230,3 +238,4 @@ def _sync(store: RunStore, moment: datetime | None, end: float) -> None:
             store.append_log({"type": "notification", "key": key, "at": iso(moment)})
     except (github.GitHubError, OSError) as exc:
         store.append_log({"type": "notification_error", "error": str(exc), "at": iso(moment)})
+        return exc

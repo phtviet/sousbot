@@ -3,7 +3,7 @@
 Whether a task is done, and the state of its PR, are always read from GitHub
 (R18). Free text (titles, bodies, comments) is sent as a JSON file with
 `--input`, never on the command line, so quoting cannot break it on Windows.
-Reads that fail for reasons other than a 4xx answer are retried. Writes are
+Reads retry rate limits and failures other than HTTP 4xx answers. Writes are
 not resent blindly: GitHub may have done one whose answer was lost, so a
 failed PR creation is checked against GitHub instead.
 """
@@ -64,7 +64,12 @@ def _gh() -> str:
 
 
 def _is_client_error(message: str) -> bool:
-    return bool(re.search(r"HTTP 4\d\d", message))
+    """Whether an HTTP client error should end retries, excluding rate limits."""
+    match = re.search(r"\bHTTP (4\d\d)\b", message)
+    if not match:
+        return False
+    status = int(match.group(1))
+    return status != 429 and not (status == 403 and "rate limit" in message.lower())
 
 
 def gh_api(

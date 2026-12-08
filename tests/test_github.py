@@ -56,6 +56,33 @@ def test_client_errors_are_not_retried(fake_gh) -> None:
     assert len(fake_gh.calls()) == 1
 
 
+@pytest.mark.parametrize("message, expected", [
+    ("HTTP 404: Not Found", True),
+    ("HTTP 401: Bad credentials", True),
+    ("HTTP 403: Forbidden", True),
+    ("HTTP 422: Validation Failed", True),
+    ("HTTP 429: Too Many Requests", False),
+    ("HTTP 403: API rate limit exceeded", False),
+    ("HTTP 403: Secondary RATE LIMIT exceeded", False),
+    ("HTTP 502: Bad Gateway", False),
+    ("connection reset", False),
+])
+def test_client_error_classification(message, expected):
+    assert github._is_client_error(message) is expected
+
+
+@pytest.mark.parametrize("message", [
+    "HTTP 429: Too Many Requests",
+    "HTTP 403: API rate limit exceeded",
+])
+def test_rate_limited_reads_are_retried(fake_gh, message):
+    state = fake_gh.state()
+    state["fail"] = [{"method": "GET", "path": "pulls", "times": 1, "message": message}]
+    fake_gh.set(state)
+    assert github.task_pr_state("owner/repo", "task/0001-a") == ("none", None)
+    assert len(fake_gh.calls()) == 2
+
+
 def test_missing_gh(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     with pytest.raises(GitHubError, match="gh not found"):

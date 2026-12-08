@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.36 - 2026-12-08
+
+- End exit-time notice retries immediately on HTTP 4xx errors, except rate limits.
+  Print the map issue number and HTTP status, keep the error record and leave the
+  notice pending for task wait. Keep retrying network errors and server errors.
+- Retry GitHub reads on HTTP 429 and rate-limit 403 responses.
+
 ## 0.0.35 - 2026-12-07
 
 - Keep the waiting runner watching a new planner pause, restarting its 30-minute
