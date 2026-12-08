@@ -78,6 +78,12 @@ harm 3; R4 to R8 and R9 to R11 touch harm 1.
   unconfirmed until the R8 check confirms them. (R5)
 - This brief's planning PR also changes brief 0001's Status line from "Real use:
   pending owner confirmation" to "Real use: confirmed 2026-12-07".
+- Added during the run (2026-12-08, after t04 merged): `gh pr comment`, `gh run view`
+  and `gh run list` join the R4 allow list, in both tools, in `init`'s list and
+  sousbot's own settings. Reason: routine planner commands; `gh api` stays off the
+  list. Built in t06, which becomes stop-level because it changes sousbot's
+  `.claude/settings.json`, so the rules are on main before the R8 check runs on
+  main's settings. (R4, R7)
 
 ### Not in scope
 - Tagging 0.1.0, and the planning-flow work in brief 0003 (#47, #49, #50).
@@ -133,6 +139,8 @@ For agents: build and review against this. It may be as long as it needs to be.
      `commit *`, `push origin *`, `push -u origin *`, `worktree add *`, `worktree list`
    - gh: `pr view`, `pr list`, `pr checks`, `pr diff`, `pr create`, `issue view`,
      `issue list`, `issue comment`, `issue create`, `issue edit`
+   - gh, added during the run and built in t06: `pr comment`, `run view`, `run list`.
+     Reason: routine planner commands; `gh api` stays off the list.
 
    `Bash(git *)` and `Bash(gh *)` are no longer written. Not allowed, so they go to a
    prompt or to auto mode's own check: `gh api`, `git reset`, other `git checkout`
