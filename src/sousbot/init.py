@@ -28,6 +28,7 @@ _TOOLS = ("Bash", "PowerShell")
 _ALLOW_BARE = (
     "git status", "git diff", "git log", "git show", "git fetch", "git worktree list",
     "gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh pr create",
+    "gh pr comment", "gh run view", "gh run list",
     "gh issue view", "gh issue list", "gh issue comment", "gh issue create", "gh issue edit",
 )
 ALLOW = [

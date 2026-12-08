@@ -63,6 +63,7 @@ def test_setup_delegates_to_cli_without_installing():
     metadata, body = frontmatter(read("commands/setup.md"))
     assert metadata["description"]
     assert "sousbot setup" in body
+    assert 'uvx --from "${CLAUDE_PLUGIN_ROOT}" sousbot setup --plugin-root "${CLAUDE_PLUGIN_ROOT}"' in body
     assert "exit code" in body.lower()
     assert "ask" in body.lower()
     assert "sousbot init" not in body
