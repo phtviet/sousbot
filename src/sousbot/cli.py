@@ -145,7 +145,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 def cmd_setup(args: argparse.Namespace) -> int:
     from sousbot.setup import check_setup
 
-    return check_setup()
+    return check_setup(args.plugin_root)
 
 
 def cmd_hook(args: argparse.Namespace) -> int:
@@ -189,6 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="initialize this repository (R3)")
     init.set_defaults(func=cmd_init)
     setup = commands.add_parser("setup", help="check local tools and GitHub protection (R2)")
+    setup.add_argument("--plugin-root", type=Path, help="plugin folder for CLI install and version checks")
     setup.set_defaults(func=cmd_setup)
 
     tasks = commands.add_parser("tasks", help="work with task lists")

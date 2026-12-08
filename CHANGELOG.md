@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.40 - 2026-12-08
+
+- Run plugin setup through uvx, check for the sousbot CLI, and report install
+  fixes, CLI/plugin version warnings and stable Codex install advice.
+- Allow the routine planner commands `gh pr comment`, `gh run view` and
+  `gh run list` by name in both tools, in init and this repo's settings.
+  Keep `gh api` off the allow list.
+
 ## 0.0.39 - 2026-12-08
 
 - Brief 0002: add `gh pr comment`, `gh run view` and `gh run list` to the R4 allow

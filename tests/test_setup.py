@@ -30,15 +30,89 @@ def environment(monkeypatch, tmp_path):
     return setup, calls, replies
 
 
-def execute():
+def execute(*args):
     with pytest.raises(SystemExit) as exc:
-        main(["setup"])
+        main(["setup", *args])
     return exc.value.code
+
+
+@pytest.fixture
+def plugin_root(tmp_path):
+    root = tmp_path / "plugin with spaces"
+    manifest = root / ".claude-plugin/plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text('{"version":"0.0.40"}', encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("with_root", [False, True])
+def test_missing_sousbot_reports_install_fix(environment, monkeypatch, capsys, plugin_root, with_root):
+    setup, calls, _ = environment
+    monkeypatch.setattr(setup.shutil, "which", lambda name: None if name == "sousbot" else name)
+    args = ("--plugin-root", str(plugin_root)) if with_root else ()
+    assert execute(*args) == 1
+    target = f'"{plugin_root}"' if with_root else "git+https://github.com/phtviet/sousbot"
+    assert f"sousbot: missing; fix: uv tool install {target}\n" in capsys.readouterr().out
+    assert not any(call[0] == "sousbot" for call in calls)
+
+
+@pytest.mark.parametrize("missing_login", [False, True])
+def test_cli_plugin_mismatch_only_warns(environment, capsys, plugin_root, missing_login):
+    _, _, replies = environment
+    replies[("sousbot", "--version")] = (0, "sousbot 0.0.39\n")
+    if missing_login:
+        replies[("codex", "login", "status")] = (1, "")
+    assert execute("--plugin-root", str(plugin_root)) == int(missing_login)
+    output = capsys.readouterr().out
+    assert "Warning: sousbot CLI version 0.0.39 differs from plugin version 0.0.40" in output
+    assert f'uv tool install --force "{plugin_root}"' in output
+    if not missing_login:
+        assert "sousbot setup: OK (1 warning above)" in output
+
+
+def test_matching_cli_plugin_versions(environment, capsys, plugin_root):
+    _, calls, replies = environment
+    replies[("sousbot", "--version")] = (0, "sousbot 0.0.40\n")
+    assert execute("--plugin-root", str(plugin_root)) == 0
+    assert ["sousbot", "--version"] in calls
+    assert "Warning" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("reply", [(1, ""), (0, ""), (0, "not a version")])
+def test_unreadable_cli_version_is_named(environment, capsys, plugin_root, reply):
+    _, _, replies = environment
+    replies[("sousbot", "--version")] = reply
+    assert execute("--plugin-root", str(plugin_root)) == 0
+    assert "Warning: could not read sousbot CLI version" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("body", [None, "not JSON", "{}", "[]", '{"version":null}', '{"version":""}', '{"version":42}'])
+def test_unreadable_plugin_version_is_named(environment, capsys, plugin_root, body):
+    _, _, replies = environment
+    replies[("sousbot", "--version")] = (0, "sousbot 0.0.40\n")
+    manifest = plugin_root / ".claude-plugin/plugin.json"
+    if body is None:
+        manifest.unlink()
+    else:
+        manifest.write_text(body, encoding="utf-8")
+    assert execute("--plugin-root", str(plugin_root)) == 0
+    assert "Warning: could not read sousbot plugin version" in capsys.readouterr().out
+
+
+def test_missing_codex_gives_stable_advice(environment, monkeypatch, capsys):
+    setup, _, _ = environment
+    monkeypatch.setattr(setup.shutil, "which", lambda name: None if name == "codex" else name)
+    assert execute() == 1
+    output = capsys.readouterr().out
+    assert "codex: missing; fix: npm install -g @openai/codex" in output
+    assert "Do not put the Codex desktop app's own codex.exe folder on PATH" in output
+    assert "changes with every app update" in output
 
 
 def test_all_present(environment, capsys):
     assert execute() == 0
     output = capsys.readouterr().out
+    assert "sousbot: OK\n" in output
     assert "sousbot setup: OK" in output
     assert "GitHub protects main: yes" in output
     assert "--permission-mode auto" in output
@@ -62,7 +136,7 @@ def test_reports_all_missing(environment, monkeypatch, capsys):
     monkeypatch.setattr(setup.shutil, "which", lambda _: None)
     assert execute() == 1
     output = capsys.readouterr().out
-    assert all(f"{tool}: missing" in output for tool in ("uv", "gh", "codex", "claude"))
+    assert all(f"{tool}: missing" in output for tool in ("uv", "gh", "codex", "claude", "sousbot"))
     assert calls == []
 
 
