@@ -87,20 +87,24 @@
     },
     {
       "id": "t06-setup-checks",
-      "goal": "Make `/sousbot:setup` run setup through `uvx --from \"${CLAUDE_PLUGIN_ROOT}\" sousbot setup --plugin-root \"${CLAUDE_PLUGIN_ROOT}\"`; add the `--plugin-root` option; have setup report a missing `sousbot` command with its fix and exit 1 (R12), warn on a CLI/plugin version mismatch (R13), and give stable codex advice (R14), keeping every other setup behaviour (R15).",
-      "done_when": "With sousbot not on PATH (patched lookup), setup prints `sousbot: missing; fix: uv tool install \"<plugin root>\"` with the given root and exits 1, and without --plugin-root prints the git fix; a version mismatch prints the warning with `uv tool install --force \"<plugin root>\"` and does not change the exit code; an unreadable version is named; with codex missing, the fix names `npm install -g @openai/codex` and warns against putting the desktop app's codex.exe folder on PATH; the existing setup tests still pass.",
+      "goal": "Make `/sousbot:setup` run setup through `uvx --from \"${CLAUDE_PLUGIN_ROOT}\" sousbot setup --plugin-root \"${CLAUDE_PLUGIN_ROOT}\"`; add the `--plugin-root` option; have setup report a missing `sousbot` command with its fix and exit 1 (R12), warn on a CLI/plugin version mismatch (R13), and give stable codex advice (R14), keeping every other setup behaviour (R15). Also add `gh pr comment`, `gh run view` and `gh run list` to init's allow list by name, each as a bare and a ` *` rule in both Bash and PowerShell, and to sousbot's own .claude/settings.json (R4, R7; reason: routine planner commands; gh api stays off the list), so they are on main before the R8 check.",
+      "done_when": "With sousbot not on PATH (patched lookup), setup prints `sousbot: missing; fix: uv tool install \"<plugin root>\"` with the given root and exits 1, and without --plugin-root prints the git fix; a version mismatch prints the warning with `uv tool install --force \"<plugin root>\"` and does not change the exit code; an unreadable version is named; with codex missing, the fix names `npm install -g @openai/codex` and warns against putting the desktop app's codex.exe folder on PATH; the existing setup tests still pass. init in an empty repo writes `gh pr comment`, `gh run view` and `gh run list` as bare and ` *` rules in both Bash and PowerShell, the test's expected R4 allow list includes them, and still no `gh api`, `Bash(git *)` or `Bash(gh *)` rule is written; the R7 test shows sousbot's own .claude/settings.json equals init's lists plus `Bash(uv run sousbot *)` and `PowerShell(uv run sousbot *)`.",
       "files": [
         "src/sousbot/setup.py",
         "src/sousbot/cli.py",
         "commands/setup.md",
         "tests/test_setup.py",
         "tests/test_plugin.py",
+        "src/sousbot/init.py",
+        "tests/test_init.py",
+        ".claude/settings.json",
         "pyproject.toml",
         "CHANGELOG.md",
         "uv.lock"
       ],
+      "wide_reason": "The owner moved three allow rules into this task so they merge before the R8 check, which runs on main's settings; t07 cannot carry them.",
       "depends_on": ["t05-hooks-uvx"],
-      "level": "go",
+      "level": "stop",
       "test_command": "uv run pytest"
     },
     {

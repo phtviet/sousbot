@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.39 - 2026-12-08
+
+- Brief 0002: add `gh pr comment`, `gh run view` and `gh run list` to the R4 allow
+  list (owner decision during the run), built in t06, which becomes stop-level, so
+  the rules are on main before the R8 check. `gh api` stays off the list.
+
 ## 0.0.38 - 2026-12-08
 
 - Run all three plugin hooks through uvx from the plugin folder, without
