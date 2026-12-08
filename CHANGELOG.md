@@ -4,6 +4,8 @@
 
 - Run plugin setup through uvx, check for the sousbot CLI, and report install
   fixes, CLI/plugin version warnings and stable Codex install advice.
+- Ignore the running interpreter's scripts directories when checking the installed
+  CLI, so uvx's temporary copy cannot hide a missing or older installation.
 - Allow the routine planner commands `gh pr comment`, `gh run view` and
   `gh run list` by name in both tools, in init and this repo's settings.
   Keep `gh api` off the allow list.

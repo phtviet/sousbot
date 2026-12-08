@@ -7,6 +7,8 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import sysconfig
 from pathlib import Path
 
 from sousbot.init import confirm
@@ -46,12 +48,25 @@ def plugin_present() -> bool:
         and p.get("id") == "sousbot@phtviet" and p.get("enabled") is True for p in data)
 
 
-def version_warnings(plugin_root: Path, cli_present: bool) -> int:
+def installed_cli() -> str | None:
+    # uvx prepends its own scripts directory. Ignore that copy, and also the
+    # repo's .venv copy under `uv run sousbot setup`: we check the installed CLI.
+    def normalized(directory: str) -> str:
+        return os.path.normcase(os.path.abspath(directory))
+
+    excluded = {normalized(str(Path(sys.executable).parent)),
+                normalized(sysconfig.get_path("scripts"))}
+    search_path = os.pathsep.join(directory for directory in os.environ.get("PATH", os.defpath).split(os.pathsep)
+                                  if normalized(directory) not in excluded)
+    return shutil.which("sousbot", path=search_path)
+
+
+def version_warnings(plugin_root: Path, cli_executable: str | None) -> int:
     """Compare the PATH command with the plugin manifest, never the running uvx CLI."""
     warnings = 0
     cli_version = None
-    if cli_present:
-        result = command("sousbot", "--version")
+    if cli_executable:
+        result = command(cli_executable, "--version")
         match = re.fullmatch(r"sousbot (\S+)", result.stdout.strip())
         if result.returncode == 0 and match:
             cli_version = match[1]
@@ -77,7 +92,8 @@ def check_setup(plugin_root: Path | None = None) -> int:
     """Exit 1 for missing tools, logins or plugin; versions, auto mode and protection warn."""
     ok = True
     warnings = 0
-    present = {tool: bool(shutil.which(tool)) for tool in FIX}
+    cli_executable = installed_cli()
+    present = {tool: bool(cli_executable if tool == "sousbot" else shutil.which(tool)) for tool in FIX}
     for tool, found in present.items():
         fix = f'uv tool install "{plugin_root}"' if tool == "sousbot" and plugin_root is not None else FIX[tool]
         print(f"{tool}: OK" if found else f"{tool}: missing; fix: {fix}")
@@ -86,7 +102,7 @@ def check_setup(plugin_root: Path | None = None) -> int:
         print("Do not put the Codex desktop app's own codex.exe folder on PATH; "
               "that folder's name changes with every app update.")
     if plugin_root is not None:
-        warnings += version_warnings(plugin_root, present["sousbot"])
+        warnings += version_warnings(plugin_root, cli_executable)
     gh_authenticated = False
     for tool, args, fix in (("gh", ("auth", "status"), "gh auth login"),
                             ("codex", ("login", "status"), "codex login")):

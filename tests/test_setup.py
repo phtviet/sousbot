@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+from shutil import which
 
 import pytest
 
@@ -23,7 +24,7 @@ def environment(monkeypatch, tmp_path):
         calls.append(argv)
         code, output = replies.get(tuple(argv), (0, ""))
         return subprocess.CompletedProcess(argv, code, output, "")
-    monkeypatch.setattr(setup.shutil, "which", lambda tool: tool)
+    monkeypatch.setattr(setup.shutil, "which", lambda tool, **kwargs: tool)
     monkeypatch.setattr(setup.subprocess, "run", run)
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("unexpected install prompt"))
     monkeypatch.chdir(tmp_path)
@@ -48,7 +49,7 @@ def plugin_root(tmp_path):
 @pytest.mark.parametrize("with_root", [False, True])
 def test_missing_sousbot_reports_install_fix(environment, monkeypatch, capsys, plugin_root, with_root):
     setup, calls, _ = environment
-    monkeypatch.setattr(setup.shutil, "which", lambda name: None if name == "sousbot" else name)
+    monkeypatch.setattr(setup.shutil, "which", lambda name, **kwargs: None if name == "sousbot" else name)
     args = ("--plugin-root", str(plugin_root)) if with_root else ()
     assert execute(*args) == 1
     target = f'"{plugin_root}"' if with_root else "git+https://github.com/phtviet/sousbot"
@@ -68,6 +69,46 @@ def test_cli_plugin_mismatch_only_warns(environment, capsys, plugin_root, missin
     assert f'uv tool install --force "{plugin_root}"' in output
     if not missing_login:
         assert "sousbot setup: OK (1 warning above)" in output
+
+
+@pytest.mark.parametrize("installed", [False, True])
+@pytest.mark.parametrize("mixed_case", [False, True] if os.name == "nt" else [False])
+def test_uvx_path_checks_installed_cli(environment, monkeypatch, tmp_path, capsys,
+                                       plugin_root, installed, mixed_case):
+    setup, calls, replies = environment
+    interpreter = tmp_path / "runtime"
+    scripts = interpreter / "scripts"
+    installed_dir = tmp_path / "installed tools"
+    for directory in (interpreter, scripts, installed_dir):
+        directory.mkdir(exist_ok=True)
+        launcher = directory / ("sousbot.exe" if os.name == "nt" else "sousbot")
+        launcher.write_text("offline launcher placeholder", encoding="utf-8")
+        launcher.chmod(0o755)
+    installed_executable = which("sousbot", path=str(installed_dir))
+    assert installed_executable is not None
+    monkeypatch.setattr(setup.sys, "executable", str(interpreter / "python.exe"))
+    monkeypatch.setattr(setup.sysconfig, "get_path", lambda name: str(scripts))
+    temporary_entries = [str(scripts), str(interpreter)]
+    if mixed_case:
+        temporary_entries = [entry.swapcase() for entry in temporary_entries]
+    entries = temporary_entries + ([str(installed_dir)] if installed else [])
+    monkeypatch.setenv("PATH", os.pathsep.join(entries))
+    monkeypatch.setattr(setup.shutil, "which",
+                        lambda name, **kwargs: which(name, **kwargs)
+                        if name == "sousbot" or name == installed_executable else name)
+    assert which("sousbot") is not None
+    replies[(installed_executable, "--version")] = (0, "sousbot 0.0.39\n")
+
+    assert execute("--plugin-root", str(plugin_root)) == (0 if installed else 1)
+    output = capsys.readouterr().out
+    if installed:
+        assert "Warning: sousbot CLI version 0.0.39 differs from plugin version 0.0.40" in output
+        assert f'fix: uv tool install --force "{plugin_root}"' in output
+        assert [installed_executable, "--version"] in calls
+        assert "sousbot setup: OK (1 warning above)" in output
+    else:
+        assert f'sousbot: missing; fix: uv tool install "{plugin_root}"\n' in output
+        assert not any(call[-1] == "--version" for call in calls)
 
 
 def test_matching_cli_plugin_versions(environment, capsys, plugin_root):
@@ -101,7 +142,7 @@ def test_unreadable_plugin_version_is_named(environment, capsys, plugin_root, bo
 
 def test_missing_codex_gives_stable_advice(environment, monkeypatch, capsys):
     setup, _, _ = environment
-    monkeypatch.setattr(setup.shutil, "which", lambda name: None if name == "codex" else name)
+    monkeypatch.setattr(setup.shutil, "which", lambda name, **kwargs: None if name == "codex" else name)
     assert execute() == 1
     output = capsys.readouterr().out
     assert "codex: missing; fix: npm install -g @openai/codex" in output
@@ -124,7 +165,7 @@ def test_all_present(environment, capsys):
     ("claude", "npm install -g @anthropic-ai/claude-code")])
 def test_missing_tool(environment, monkeypatch, capsys, tool, fix):
     setup, calls, _ = environment
-    monkeypatch.setattr(setup.shutil, "which", lambda name: None if name == tool else name)
+    monkeypatch.setattr(setup.shutil, "which", lambda name, **kwargs: None if name == tool else name)
     assert execute() == 1
     output = capsys.readouterr().out
     assert tool in output and fix in output
@@ -133,7 +174,7 @@ def test_missing_tool(environment, monkeypatch, capsys, tool, fix):
 
 def test_reports_all_missing(environment, monkeypatch, capsys):
     setup, calls, _ = environment
-    monkeypatch.setattr(setup.shutil, "which", lambda _: None)
+    monkeypatch.setattr(setup.shutil, "which", lambda _, **kwargs: None)
     assert execute() == 1
     output = capsys.readouterr().out
     assert all(f"{tool}: missing" in output for tool in ("uv", "gh", "codex", "claude", "sousbot"))
@@ -206,7 +247,7 @@ def test_plugin_install_failure(environment, monkeypatch, capsys):
 
 def test_commands_use_resolved_launcher(environment, monkeypatch):
     setup, calls, _ = environment
-    monkeypatch.setattr(setup.shutil, "which", lambda _: "tools with spaces/codex.cmd")
+    monkeypatch.setattr(setup.shutil, "which", lambda _, **kwargs: "tools with spaces/codex.cmd")
     setup.command("codex", "login", "status")
     assert calls[-1] == ["tools with spaces/codex.cmd", "login", "status"]
 
