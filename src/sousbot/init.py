@@ -24,23 +24,43 @@ while read local_ref local_sha remote_ref remote_sha; do
 done
 exit 0
 '''
-ALLOW = [f"Bash({tool} *)" for tool in ("sousbot", "git", "gh")]
-# In Claude Code rules * matches any characters, spaces included. A protected
+_TOOLS = ("Bash", "PowerShell")
+_ALLOW_BARE = (
+    "git status", "git diff", "git log", "git show", "git fetch", "git worktree list",
+    "gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh pr create",
+    "gh issue view", "gh issue list", "gh issue comment", "gh issue create", "gh issue edit",
+)
+ALLOW = [
+    f"{tool}({command})" for tool in _TOOLS for command in (
+        "sousbot *", "git rev-parse *", "git branch --show-current", "git switch -c *",
+        "git checkout -b *", "git add *", "git commit *", "git push origin *",
+        "git push -u origin *", "git worktree add *",
+        *(rule for command in _ALLOW_BARE for rule in (command, f"{command} *")),
+    )
+]
+# PowerShell rules are unconfirmed until brief 0002's R8 real-matcher check:
+# they assume * matches spaces as in Bash. Bash denies covering PowerShell is
+# also unconfirmed, so both tools get explicit rules.
+# In Claude Code Bash rules * matches any characters, spaces included. A protected
 # branch is blocked only as a whole push target ("origin main", "HEAD:main",
 # "refs/heads/main"), ending the command or followed by a space, so names such as
 # task/0001-t03-domain pass. --force, -f and a "+" refspec are blocked only as
 # whole arguments, so --force-with-lease passes. "git * push" covers git options
 # before push, such as "git -C ../app push".
 _PUSH = ("git push", "git * push")
+_PUSH_DENY = [
+    *(f"{push}{target}{end}" for push in _PUSH for branch in ("main", "master")
+      for target in (f" * {branch}", f" *:{branch}", f" *refs/heads/{branch}")
+      for end in ("", " *")),
+    *(f"{push}*{flag}{end}" for push in _PUSH for flag in (" --force", " -f")
+      for end in ("", " *")),
+    *(f"{push}* +*" for push in _PUSH),
+    *(f"{push}*{suffix}" for push in _PUSH for suffix in (" --delete*", " -d *", " :*")),
+]
 DENY = [
     "Read(.env)", "Read(.env.*)", "Read(**/.env)", "Read(**/.env.*)",
     "Read(~/.ssh/**)", "Read(**/.ssh/**)",
-    *(f"Bash({push}{target}{end})" for push in _PUSH for branch in ("main", "master")
-      for target in (f" * {branch}", f" *:{branch}", f" *refs/heads/{branch}")
-      for end in ("", " *")),
-    *(f"Bash({push}*{flag}{end})" for push in _PUSH for flag in (" --force", " -f")
-      for end in ("", " *")),
-    *(f"Bash({push}* +*)" for push in _PUSH),
+    *(f"{tool}({command})" for tool in _TOOLS for command in _PUSH_DENY),
 ]
 
 
