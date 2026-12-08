@@ -23,6 +23,11 @@ add `phtviet/sousbot` on Marketplaces, then install `sousbot`):
 /plugin install sousbot@phtviet
 ```
 
+The plugin runs its three hooks through `uvx` from its own folder, so they do
+not need the sousbot CLI on PATH. The first hook run after a plugin update
+builds once and needs network access. Later runs reuse the cached build.
+Without uv, the hooks guard nothing.
+
 From the app's git repository, initialize its files and check prerequisites:
 
 ```powershell

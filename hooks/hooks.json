@@ -4,9 +4,9 @@
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          {"type": "command", "command": "sousbot hook protected-push"},
-          {"type": "command", "command": "sousbot hook secrets"},
-          {"type": "command", "command": "sousbot hook stop-commands"}
+          {"type": "command", "command": "uvx --from \"${CLAUDE_PLUGIN_ROOT}\" sousbot hook protected-push"},
+          {"type": "command", "command": "uvx --from \"${CLAUDE_PLUGIN_ROOT}\" sousbot hook secrets"},
+          {"type": "command", "command": "uvx --from \"${CLAUDE_PLUGIN_ROOT}\" sousbot hook stop-commands"}
         ]
       }
     ]

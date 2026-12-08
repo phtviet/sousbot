@@ -1,6 +1,6 @@
 {
   "name": "sousbot",
-  "version": "0.0.37",
+  "version": "0.0.38",
   "description": "Plan products and features with an owner and run the sousbot build loop.",
   "author": {"name": "Viet Pham"},
   "repository": "https://github.com/phtviet/sousbot",

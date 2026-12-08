@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.38 - 2026-12-08
+
+- Run all three plugin hooks through uvx from the plugin folder, without
+  requiring the sousbot CLI on PATH.
+- Document the CLI install command, the first hook build after a plugin update
+  and its network need, and that without uv the hooks guard nothing.
+
 ## 0.0.37 - 2026-12-08
 
 - Narrow init's allow rules to the planner commands in Bash and PowerShell.
