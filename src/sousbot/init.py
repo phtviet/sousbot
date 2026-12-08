@@ -39,11 +39,8 @@ ALLOW = [
         *(rule for command in _ALLOW_BARE for rule in (command, f"{command} *")),
     )
 ]
-# PowerShell rules are unconfirmed until brief 0002's R8 real-matcher check:
-# they assume * matches spaces as in Bash. Bash denies covering PowerShell is
-# also unconfirmed, so both tools get explicit rules.
-# In Claude Code Bash rules * matches any characters, spaces included. A protected
-# branch is blocked only as a whole push target ("origin main", "HEAD:main",
+# Both tools get explicit rules, with * matching spaces as well as other characters.
+# A protected branch is blocked only as a whole push target ("origin main", "HEAD:main",
 # "refs/heads/main"), ending the command or followed by a space, so names such as
 # task/0001-t03-domain pass. --force, -f and a "+" refspec are blocked only as
 # whole arguments, so --force-with-lease passes. "git * push" covers git options

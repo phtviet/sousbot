@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.41 - 2026-12-08
+
+- Remove the PowerShell rules' unconfirmed marks from init's comment and the
+  README. Merge requires the planner's R8 real-matcher table, R10 Windows timing
+  and cache results, and R12 setup expansion result in one PR comment, with
+  every must line passing.
+
 ## 0.0.40 - 2026-12-08
 
 - Run plugin setup through uvx, check for the sousbot CLI, and report install
