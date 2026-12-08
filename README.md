@@ -38,6 +38,12 @@ It installs a pre-push guard for `main` and `master` and enables it with
 folders. Review the printed change before accepting, since switching folders
 disables hooks in the old folder. A second run leaves matching files alone.
 
+The PowerShell permission rules are unconfirmed until brief 0002's R8 check
+with Claude Code's real matcher. They assume `*` matches spaces as in Bash;
+whether Bash deny rules also cover PowerShell is unconfirmed. Offline tests use
+a stand-in matcher. Existing rules, including older broad git and gh allow
+rules, are kept when you run `init` again.
+
 `init` ends by telling you to commit the files it created (`AGENTS.md`,
 `.gitignore`, `.claude/settings.json`, `.githooks/pre-push`) and merge them to
 `main` before starting tasks. Each task runs in a worktree created from

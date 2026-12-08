@@ -10,6 +10,69 @@ from conftest import git
 from sousbot.cli import main
 
 
+# Contract lists are independent of init's constants, so extra rules fail too.
+TOOLS = ("Bash", "PowerShell")
+BARE_ALLOW = (
+    "git status", "git diff", "git log", "git show", "git fetch", "git worktree list",
+    "gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh pr create",
+    "gh issue view", "gh issue list", "gh issue comment", "gh issue create", "gh issue edit",
+)
+EXPECTED_ALLOW = {
+    f"{tool}({command})" for tool in TOOLS for command in (
+        "sousbot *", "git rev-parse *", "git branch --show-current", "git switch -c *",
+        "git checkout -b *", "git add *", "git commit *", "git push origin *",
+        "git push -u origin *", "git worktree add *", *BARE_ALLOW,
+        *(f"{command} *" for command in BARE_ALLOW),
+    )
+}
+EXPECTED_DENY = {
+    "Read(.env)", "Read(.env.*)", "Read(**/.env)", "Read(**/.env.*)",
+    "Read(~/.ssh/**)", "Read(**/.ssh/**)",
+}
+for tool in TOOLS:
+    for push in ("git push", "git * push"):
+        EXPECTED_DENY.update(
+            f"{tool}({push}{target}{end})"
+            for branch in ("main", "master")
+            for target in (f" * {branch}", f" *:{branch}", f" *refs/heads/{branch}")
+            for end in ("", " *")
+        )
+        EXPECTED_DENY.update(
+            f"{tool}({push}*{flag}{end})"
+            for flag in (" --force", " -f") for end in ("", " *")
+        )
+        EXPECTED_DENY.update(
+            f"{tool}({push}*{suffix})" for suffix in (" +*", " --delete*", " -d *", " :*")
+        )
+
+
+def test_init_empty_repo_writes_exact_contract_rules(repo, monkeypatch):
+    from sousbot.init import ALLOW, DENY
+
+    assert invoke(monkeypatch, repo, "init") == 0
+    settings = repo / ".claude/settings.json"
+    permissions = json.loads(settings.read_text())["permissions"]
+    for key, required, constant in (
+        ("allow", EXPECTED_ALLOW, ALLOW), ("deny", EXPECTED_DENY, DENY),
+    ):
+        assert set(permissions[key]) == required
+        assert len(permissions[key]) == len(required)
+        assert permissions[key] == constant
+    before = settings.read_bytes(), settings.stat().st_mtime_ns
+    assert invoke(monkeypatch, repo, "init") == 0
+    assert (settings.read_bytes(), settings.stat().st_mtime_ns) == before
+
+
+def test_repository_settings_equal_init_plus_local_cli_rules():
+    from sousbot.init import ALLOW, DENY
+
+    settings = Path(__file__).resolve().parents[1] / ".claude/settings.json"
+    assert json.loads(settings.read_text())["permissions"] == {
+        "allow": [*ALLOW, "Bash(uv run sousbot *)", "PowerShell(uv run sousbot *)"],
+        "deny": DENY,
+    }
+
+
 def invoke(monkeypatch, root, *args):
     monkeypatch.chdir(root)
     with pytest.raises(SystemExit) as exc:
@@ -29,7 +92,7 @@ def test_init_preserves_and_is_idempotent(repo, monkeypatch):
     settings = repo / ".claude/settings.json"
     settings.parent.mkdir()
     settings.write_text(json.dumps({"permissions": {"deny": ["Read(private/**)"],
-        "allow": ["Read(public/**)"]}, "other": True}))
+        "allow": ["Read(public/**)", "Bash(git *)", "Bash(gh *)"]}, "other": True}))
     assert invoke(monkeypatch, repo, "init") == 0
     assert (repo / "AGENTS.md").read_text().startswith("# Existing instructions\n")
     assert "stop-files:" in (repo / "AGENTS.md").read_text()
@@ -40,6 +103,10 @@ def test_init_preserves_and_is_idempotent(repo, monkeypatch):
     assert "Read(private/**)" in data["permissions"]["deny"]
     assert "Read(public/**)" in data["permissions"]["allow"]
     assert all(f"Bash({tool} *)" in data["permissions"]["allow"] for tool in ("git", "gh", "sousbot"))
+    assert set(data["permissions"]["allow"]) == EXPECTED_ALLOW | {
+        "Read(public/**)", "Bash(git *)", "Bash(gh *)",
+    }
+    assert set(data["permissions"]["deny"]) == EXPECTED_DENY | {"Read(private/**)"}
     assert any(".env" in rule for rule in data["permissions"]["deny"])
     assert any(".ssh" in rule for rule in data["permissions"]["deny"])
     assert all(any(word in rule for rule in data["permissions"]["deny"])
@@ -219,6 +286,9 @@ BLOCKED = [
     "git -C ../app push origin main", "git -C ../app push origin HEAD:refs/heads/master",
     "git -c core.sshCommand=ssh push --force origin task/0001-t02-api",
     "git -C ../app push -f", "git -C ../app push origin +task/0001-t02-api",
+    "git push origin --delete x", "git push -u origin -d x", "git push origin :x",
+    "git -C ../app push origin --delete x", "git -C ../app push -u origin -d x",
+    "git -C ../app push origin :x",
 ]
 ALLOWED = [
     "git push origin task/0001-t03-domain", "git push origin task/0001-t05-fetch-prices",
@@ -229,15 +299,18 @@ ALLOWED = [
     "git push --force-with-lease=task/0001-t02-api origin task/0001-t02-api",
     "git -C ../app push --force-with-lease origin task/0001-t05-fetch-prices",
     "git status", "git commit -m 'fix -f flag on main'",
+    "git push origin HEAD:task/x", "git push -u origin task/x",
 ]
 
 
-def test_push_deny_rules_match_whole_targets_and_flags():
+@pytest.mark.parametrize("tool", TOOLS)
+def test_stand_in_push_deny_rules_match_whole_targets_and_flags(tool):
     import fnmatch
     from sousbot.init import DENY
-    # fnmatch stands in for Claude Code's matcher, where * also matches spaces.
+    # Stand-in only: fnmatch is not Claude Code's real matcher. In particular,
+    # PowerShell wildcard matching across spaces is unconfirmed until R8.
     # Rules must not use ? or [ ], which fnmatch treats specially and Claude Code does not.
-    patterns = [rule[5:-1] for rule in DENY if rule.startswith("Bash(")]
+    patterns = [rule[len(tool) + 1:-1] for rule in DENY if rule.startswith(f"{tool}(")]
     assert patterns and not any(char in rule for rule in patterns for char in "?[]")
     def blocked(command):
         return any(fnmatch.fnmatchcase(command, pattern) for pattern in patterns)

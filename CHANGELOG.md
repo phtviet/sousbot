@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.37 - 2026-12-08
+
+- Narrow init's allow rules to the planner commands in Bash and PowerShell.
+  Add PowerShell push deny rules and remote branch-delete denies in both tools,
+  keeping existing settings on repeat runs. Match this repo's settings to init
+  plus the two `uv run sousbot *` rules.
+- Mark PowerShell matching unconfirmed until brief 0002's R8 real-matcher check.
+
 ## 0.0.36 - 2026-12-08
 
 - End exit-time notice retries immediately on HTTP 4xx errors, except rate limits.
