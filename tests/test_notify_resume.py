@@ -22,6 +22,74 @@ def offline(*args, **kwargs):
     raise github.GitHubError("offline")
 
 
+@pytest.mark.parametrize("operation", ["comment_bodies", "comment"])
+@pytest.mark.parametrize("status", [401, 403, 404, 422])
+def test_exit_retry_stops_on_client_error(tmp_path, monkeypatch, capsys, operation, status):
+    from sousbot import taskcmd
+
+    store, posts = notifications(tmp_path, monkeypatch)
+    (tmp_path / "AGENTS.md").write_text("## sousbot\nmap-issue: 73\n")
+    store.replace_task("a", {"status": "stopped", "step": "review", "reason": "STOP"})
+    store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
+    attempts = []
+    error = f"HTTP {status}: request refused"
+
+    def refuse(*args, **kwargs):
+        attempts.append(args)
+        raise github.GitHubError(error)
+
+    monkeypatch.setattr(github, operation, refuse)
+    left = notify.retry_before_exit(
+        store, sleep=lambda seconds: pytest.fail("client error must not sleep"))
+    assert left == ["brake-0"]
+    assert len(attempts) == 1
+    output = capsys.readouterr()
+    assert "map issue #73" in output.err
+    assert f"HTTP {status}" in output.err
+    records = store.read_log()
+    errors = [r for r in records if r["type"] == "notification_error"]
+    assert len(errors) == 1 and errors[0]["error"] == error
+    assert not any(r["type"] == "notification" for r in records)
+    assert posts == []
+
+    monkeypatch.setattr(taskcmd, "find_store_for_task", lambda *args: store)
+    result = taskcmd.wait_task(tmp_path, "a", timeout_s=1)
+    assert result["undelivered"] == ["brake-0"]
+    assert "not yet posted on the map issue: brake-0" in taskcmd.format_report(result)
+
+
+@pytest.mark.parametrize("operation", ["comment_bodies", "comment"])
+@pytest.mark.parametrize("error", [
+    github.GitHubError("HTTP 429: Too Many Requests"),
+    github.GitHubError("HTTP 403: API rate limit exceeded"),
+    github.GitHubError("HTTP 502: Bad Gateway"),
+    github.GitHubError("timed out"),
+    OSError("connection reset"),
+])
+def test_exit_retry_keeps_retrying_temporary_errors(tmp_path, monkeypatch, operation, error):
+    store, posts = notifications(tmp_path, monkeypatch)
+    store.append_log({"type": "brake", "task": "a", "reason": "STOP"})
+    attempts = []
+    gaps = []
+    elapsed = 0.0
+
+    def fail(*args, **kwargs):
+        attempts.append(args)
+        raise error
+
+    def sleep(seconds):
+        nonlocal elapsed
+        gaps.append(seconds)
+        elapsed += seconds
+
+    monkeypatch.setattr(github, operation, fail)
+    assert notify.retry_before_exit(store, max_s=30, clock=lambda: elapsed, sleep=sleep) == ["brake-0"]
+    assert gaps == [5, 10, 10]
+    assert len(attempts) == 4
+    assert len([r for r in store.read_log() if r["type"] == "notification_error"]) == 4
+    assert posts == []
+
+
 @pytest.mark.parametrize("kind", ["brake", "stop", "failed"])
 def test_separate_stores_use_different_notice_markers(tmp_path, monkeypatch, kind):
     store_a, posts = notifications(tmp_path, monkeypatch)
