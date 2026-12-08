@@ -103,7 +103,8 @@ def test_plugin_registers_three_pretool_guards():
     manifest = Path(__file__).resolve().parents[1] / "hooks" / "hooks.json"
     entries = json.loads(manifest.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     commands = [hook["command"] for entry in entries for hook in entry["hooks"]]
-    assert set(commands) == {f"sousbot hook {name}" for name in
+    assert len(commands) == 3
+    assert set(commands) == {f'uvx --from "${{CLAUDE_PLUGIN_ROOT}}" sousbot hook {name}' for name in
                              ("protected-push", "secrets", "stop-commands")}
     assert all(entry["matcher"] == "Bash|PowerShell" for entry in entries)
 

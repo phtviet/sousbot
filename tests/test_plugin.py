@@ -52,8 +52,10 @@ def test_manifest_paths_version_and_default_hooks():
     hooks = json.loads(read("hooks/hooks.json"))["hooks"]["PreToolUse"]
     assert len(hooks) == 1
     assert hooks[0]["matcher"] == "Bash|PowerShell"
+    assert len(hooks[0]["hooks"]) == 3
     assert {h["command"] for h in hooks[0]["hooks"]} == {
-        "sousbot hook protected-push", "sousbot hook secrets", "sousbot hook stop-commands",
+        f'uvx --from "${{CLAUDE_PLUGIN_ROOT}}" sousbot hook {name}'
+        for name in ("protected-push", "secrets", "stop-commands")
     }
 
 
