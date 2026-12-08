@@ -316,7 +316,7 @@ def test_paused_runner_posts_waiting_for_the_planner_at_thirty_minutes(tmp_path,
     assert store.task_state("a") == state, "the waiting runner never changes the task"
 
 
-@pytest.mark.parametrize("ending", ["decision", "owner_question", "other_change"])
+@pytest.mark.parametrize("ending", ["decision", "other_change"])
 def test_paused_runner_exits_quietly_when_the_pause_ends(tmp_path, monkeypatch, ending):
     store, posts = notifications(tmp_path, monkeypatch)
     start = (now() - timedelta(minutes=5)).replace(microsecond=0)
@@ -330,9 +330,6 @@ def test_paused_runner_exits_quietly_when_the_pause_ends(tmp_path, monkeypatch, 
         if not after and clock["now"] - start >= timedelta(minutes=10):
             if ending == "decision":
                 apply_decision(store, "a", {"decision": "retry"})
-            elif ending == "owner_question":
-                apply_decision(store, "a", {"decision": "owner", "question": "Keep exports?",
-                                          "options": ["Keep", "Remove"], "recommended": "Keep"})
             else:
                 store.update_task("a", status="stopped", reason="STOP")
             after.update(store.task_state("a"))
@@ -343,6 +340,77 @@ def test_paused_runner_exits_quietly_when_the_pause_ends(tmp_path, monkeypatch, 
     assert not any("waiting for the planner" in body for body in posts)
     assert not any(r["type"] == "planner_reminder" for r in store.read_log())
     assert store.task_state("a") == after, "the waiting runner leaves the task to the new owner"
+
+
+@pytest.mark.parametrize("changes", [1, 2])
+def test_paused_runner_restarts_for_owner_question(tmp_path, monkeypatch, changes):
+    from sousbot import engine
+
+    store, posts = notifications(tmp_path, monkeypatch)
+    start = now().replace(microsecond=0)
+    clock, _ = virtual_clock(monkeypatch, start)
+    monkeypatch.setattr(engine, "now", lambda: clock["now"])
+    store.replace_task("a", {"status": "needs_planner", "step": "review",
+        "needs": {"kind": "ruling", "detail": "Choose scope", "since": iso(start)}})
+    pauses = []
+
+    def ask_owner(seconds):
+        clock["now"] += timedelta(seconds=seconds)
+        if len(pauses) < changes and clock["now"] >= start + timedelta(minutes=10 * (len(pauses) + 1)):
+            state = apply_decision(store, "a", {"decision": "owner", "question": "Keep exports?",
+                                              "options": ["Keep", "Remove"], "recommended": "Keep"})
+            pauses.append(state["needs"]["since"])
+        assert not any("waiting for the planner" in body for body in posts)
+
+    assert notify.wait_for_planner(store, "a", sleep=ask_owner) is True
+    assert len(pauses) == changes
+    assert clock["now"] == start + timedelta(minutes=10 * changes + 30)
+    reminders = [r for r in store.read_log() if r["type"] == "planner_reminder"]
+    assert reminders == [{"type": "planner_reminder", "task": "a", "since": pauses[-1],
+                          "at": iso(clock["now"])}]
+    assert sum("waiting for the planner" in body for body in posts) == 1
+    assert any(r.get("key") == f"waiting-a-{pauses[-1]}" for r in store.read_log())
+    assert notify.pending_keys(store, moment=clock["now"]) == []
+
+
+def test_paused_runner_exits_on_third_pause_change(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    start = now().replace(microsecond=0)
+    clock, _ = virtual_clock(monkeypatch, start)
+    store.replace_task("a", {"status": "needs_planner", "needs": {"since": iso(start)}})
+    changes = []
+
+    def change_pause(seconds):
+        clock["now"] += timedelta(seconds=seconds)
+        changes.append(iso(clock["now"]))
+        store.update_task("a", needs={"since": changes[-1]})
+
+    assert notify.wait_for_planner(store, "a", sleep=change_pause) is False
+    assert len(changes) == 3
+    assert clock["now"] == start + timedelta(seconds=3 * notify.PAUSE_POLL_S)
+    assert posts == []
+    assert store.read_log() == []
+
+
+def test_paused_runner_restarts_wait_cap(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    start = now().replace(microsecond=0)
+    clock, _ = virtual_clock(monkeypatch, start)
+    monkeypatch.setenv(notify.PLANNER_WAIT_ENV, "60")
+    store.replace_task("a", {"status": "needs_planner", "needs": {"since": iso(start)}})
+    changed = False
+
+    def change_pause(seconds):
+        nonlocal changed
+        clock["now"] += timedelta(seconds=seconds)
+        if not changed and clock["now"] >= start + timedelta(seconds=50):
+            store.update_task("a", needs={"since": iso(clock["now"])})
+            changed = True
+
+    assert notify.wait_for_planner(store, "a", sleep=change_pause) is False
+    assert clock["now"] == start + timedelta(seconds=110)
+    assert posts == []
+    assert store.read_log() == []
 
 
 def test_reminder_the_runner_could_not_post_stays_in_the_outbox(tmp_path, monkeypatch):

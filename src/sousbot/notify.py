@@ -14,9 +14,10 @@ still undelivered stays pending in the log, and `task wait` lists it.
 
 A runner whose task paused for the planner stays until the pause is REMINDER_S
 old, only reading whether it is still open (`wait_for_planner`). If the pause
-ends first it exits quietly; otherwise it records the reminder in the log and
-delivers it with the same retries. So the reminder is posted even when no
-planner session is left to run a task command.
+changes while the task stays needs_planner, it restarts the clock at most twice.
+If the task leaves needs_planner it exits quietly; otherwise it records the
+reminder in the log and delivers it with the same retries. So the reminder is
+posted even when no planner session is left to run a task command.
 """
 
 import hashlib
@@ -118,9 +119,10 @@ def wait_for_planner(
     """The runner's wait for a paused task (R15). Returns True if it recorded the reminder.
 
     It stays until the pause is REMINDER_S old, checking only whether the pause is
-    still open: it never applies decisions or changes the task. If the pause ends
-    (a decision or any other change), it returns at once. At REMINDER_S it records
-    the reminder in the log and delivers it with `retry_before_exit`. The clock is
+    still open: it never applies decisions or changes the task. A new pause since
+    restarts the reminder clock and wait cap, at most twice. A third change or a
+    task leaving needs_planner returns at once. At REMINDER_S it records the
+    reminder in the log and delivers it with `retry_before_exit`. The clock is
     `now()`, so tests can make it virtual.
     """
     sleep = sleep or time.sleep
@@ -130,9 +132,16 @@ def wait_for_planner(
         return False
     due = parse_iso(since).timestamp() + REMINDER_S
     give_up = now().timestamp() + planner_wait_cap()
+    restarts = 0
     while True:
-        if _open_pause(store, task_id) != since:
-            return False  # the pause ended; whoever ended it carries on
+        current = _open_pause(store, task_id)
+        if current != since:
+            if current is None or restarts >= 2:
+                return False
+            since = current
+            restarts += 1
+            due = parse_iso(since).timestamp() + REMINDER_S
+            give_up = now().timestamp() + planner_wait_cap()
         moment = now().timestamp()
         if moment >= due:
             break
