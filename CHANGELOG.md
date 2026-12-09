@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.48 - 2026-12-09
+
+- Plan brief 0003, the planning flow: `docs/briefs/0003-planning-flow.md` and its
+  9-task list `docs/briefs/0003-tasks.json` (budget 36). Covers #47, #49, #50 items
+  1 to 6 and #66; #50 item 7 moves to brief 0004.
+
 ## 0.0.47 - 2026-12-09
 
 - AGENTS.md: `src/sousbot/init.py` and `src/sousbot/hooks.py` become stop-files.
