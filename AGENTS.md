@@ -42,6 +42,8 @@ stop-files:
 - `AGENTS.md`
 - `VISION.md`
 - `docs/briefs/**`
+- `docs/decisions/**`
+- `CONTEXT.md`
 - `.claude/settings.json`
 - `.github/workflows/**`
 - `src/sousbot/stoplist.py`
