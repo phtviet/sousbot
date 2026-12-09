@@ -83,9 +83,39 @@ def test_skills_are_discoverable_and_short(name):
 def test_interview_decisions_and_real_use():
     _, body = frontmatter(read("skills/interview/SKILL.md"))
     for requirement in ["request", "existing files", "round", "BUSINESS", "TECHNICAL",
-                        "recommended answer", "no decision", "Real-use check"]:
+                        "no decision", "Real-use check"]:
         assert requirement in body
     assert "BUSINESS" in next(line for line in body.splitlines() if "Real-use check" in line)
+
+
+@pytest.mark.parametrize("requirements", [
+    ["options and trade-offs without a pick", "owner's answer first",
+     "then give your own view", "push back", "what would you pick?", "answer at once"],
+    ["TECHNICAL questions", "recommendation first", "reason grounded in the code"],
+    ["files or earlier answers settle", "draft an answer", "confirm or correct",
+     "outcome", "real-use check", "serious harm", "not in scope", "task split", "levels",
+     "open questions only", "you decide", "pick", "reason", "agent default"],
+    ["With no request", "suggestion mode", "open issues", "map issue's follow-ups and Fog",
+     "VISION", "last close-out's retro", "app's own map issue",
+     "two or three candidate briefs", "what it is", "why now", "rough size",
+     "which you would start with", "owner picks one or says none"],
+    ["Before drafting the brief", "one outcome", "single real-use check",
+     "propose a split into two briefs", "which to do first"],
+    ["Read CONTEXT.md and docs/decisions/ before asking anything",
+     "new or changed", "ambiguous or missing", "ask for a definition",
+     "definition", "synonyms across systems", "link to the decision"],
+    ["docs/decisions/NNNN-slug.md", "Decision:", "Reason:", "Date:", "YYYY-MM-DD",
+     "Decided by: owner", "Decided by: agent default", "Source:", "brief and section",
+     "interview's planning PR", "Supersedes:", "Superseded by:", "otherwise keep it"],
+    ["memory only in the planning PR", "never in a task or a direct commit",
+     "answer the owner gave", "draft the owner confirmed", "Silence is not agreement",
+     "Never show or record an agent default as an owner decision"],
+])
+def test_interview_planning_contract(requirements):
+    # The contract requires offline phrase checks for instructions, not model execution.
+    body = " ".join(frontmatter(read("skills/interview/SKILL.md"))[1].split())
+    for requirement in requirements:
+        assert requirement in body
 
 
 def test_brief_template_matches_contract_sections():
