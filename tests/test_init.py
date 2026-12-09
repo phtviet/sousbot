@@ -12,6 +12,10 @@ from sousbot.cli import main
 
 # Contract lists are independent of init's constants, so extra rules fail too.
 TOOLS = ("Bash", "PowerShell")
+DEFAULT_STOP_FILES = [
+    "AGENTS.md", "VISION.md", ".claude/settings.json", ".githooks/**",
+    "docs/briefs/**", "docs/decisions/**", "CONTEXT.md",
+]
 
 
 @pytest.mark.parametrize("path", ["src/sousbot/init.py", "README.md"])
@@ -25,6 +29,7 @@ BARE_ALLOW = (
     "gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh pr create",
     "gh pr comment", "gh run view", "gh run list",
     "gh issue view", "gh issue list", "gh issue comment", "gh issue create", "gh issue edit",
+    "gh issue close",
 )
 EXPECTED_ALLOW = {
     f"{tool}({command})" for tool in TOOLS for command in (
@@ -181,10 +186,9 @@ def test_init_preserves_and_is_idempotent(repo, monkeypatch):
     assert before == [(p.read_bytes(), p.stat().st_mtime_ns) for p in files]
 
 
-@pytest.mark.parametrize("kind", ["agents", "settings", "hook"])
+@pytest.mark.parametrize("kind", ["settings", "hook"])
 def test_conflicts_print_difference_without_overwrite(repo, monkeypatch, capsys, kind):
-    name, content = {"agents": ("AGENTS.md", "## sousbot\nstop-files:\n- private/**\n"),
-        "settings": (".claude/settings.json", '{"permissions": "custom"}\n'),
+    name, content = {"settings": (".claude/settings.json", '{"permissions": "custom"}\n'),
         "hook": (".githooks/pre-push", "#!/bin/sh\nexit 0\n")}[kind]
     path = repo / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -400,6 +404,57 @@ def test_init_from_subdirectory(repo, monkeypatch):
 def test_existing_heading_without_newline_is_not_duplicated(repo, monkeypatch, capsys):
     path = repo / "AGENTS.md"
     path.write_text("# App\n\n## sousbot")
-    assert invoke(monkeypatch, repo, "init") == 1
+    assert invoke(monkeypatch, repo, "init") == 0
     assert path.read_text() == "# App\n\n## sousbot"
-    assert "---" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "note:" in output
+    assert all(name in output for name in DEFAULT_STOP_FILES)
+
+
+def test_init_writes_default_stop_files_and_empty_commands(repo, monkeypatch):
+    from sousbot.stoplist import read_config
+
+    assert invoke(monkeypatch, repo, "init") == 0
+    agents = repo / "AGENTS.md"
+    expected = ("## sousbot\n\nstop-files:\n"
+                + "".join(f"- `{name}`\n" for name in DEFAULT_STOP_FILES)
+                + "\nstop-commands:\n")
+    assert agents.read_text() == expected
+    config = read_config(repo)
+    assert config.present
+    assert config.stop_files == DEFAULT_STOP_FILES
+    assert config.stop_commands == []
+    before = agents.read_bytes(), agents.stat().st_mtime_ns
+    assert invoke(monkeypatch, repo, "init") == 0
+    assert (agents.read_bytes(), agents.stat().st_mtime_ns) == before
+
+
+@pytest.mark.parametrize("included", [[], DEFAULT_STOP_FILES[:3], DEFAULT_STOP_FILES])
+def test_existing_section_reports_only_missing_defaults(repo, monkeypatch, capsys, included):
+    agents = repo / "AGENTS.md"
+    content = ("# App\n\n## sousbot\n\nmap-issue: 7\n\nstop-files:\n"
+               + "".join(f"- `{name}`\n" for name in [*included, "custom/**"])
+               + "\nstop-commands:\n- `custom write`\n\n## Other\nKeep this.\n")
+    agents.write_text(content)
+    before = agents.read_bytes(), agents.stat().st_mtime_ns
+    assert invoke(monkeypatch, repo, "init") == 0
+    assert (agents.read_bytes(), agents.stat().st_mtime_ns) == before
+    output = capsys.readouterr().out
+    notes = [line for line in output.splitlines() if line.startswith("note:")]
+    missing = [name for name in DEFAULT_STOP_FILES if name not in included]
+    assert notes == (["note: AGENTS.md: existing sousbot section lacks default stop-files: "
+                      + ", ".join(missing) + "; kept existing section"] if missing else [])
+    assert "---" not in output
+
+
+@pytest.mark.parametrize("failure", ["settings", "hook"])
+def test_missing_defaults_do_not_hide_other_init_failures(repo, monkeypatch, capsys, failure):
+    agents = repo / "AGENTS.md"
+    agents.write_text("## sousbot\nstop-files:\n\nstop-commands:\n")
+    path = repo / {"settings": ".claude/settings.json", "hook": ".githooks/pre-push"}[failure]
+    path.parent.mkdir(parents=True)
+    path.write_text("custom content\n")
+    assert invoke(monkeypatch, repo, "init") == 1
+    output = capsys.readouterr().out
+    assert "note:" in output and "---" in output
+    assert path.read_text() == "custom content\n"

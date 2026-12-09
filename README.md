@@ -43,6 +43,14 @@ It installs a pre-push guard for `main` and `master` and enables it with
 folders. Review the printed change before accepting, since switching folders
 disables hooks in the old folder. A second run leaves matching files alone.
 
+When it creates the `## sousbot` section in `AGENTS.md`, `init` sets these
+default stop-files: `AGENTS.md`, `VISION.md`, `.claude/settings.json`,
+`.githooks/**`, `docs/briefs/**`, `docs/decisions/**` and `CONTEXT.md`.
+These protect safety rules, product direction, approved briefs and planning
+memory from changes by go tasks. The `stop-commands:` list starts empty.
+An existing section stays unchanged. If it lacks defaults, `init` names the
+missing ones in a note; this alone does not make init fail.
+
 Permission rules explicitly cover both Bash and PowerShell, with `*` matching
 spaces. Offline tests use a stand-in matcher. Existing rules, including older
 broad git and gh allow rules, are kept when you run `init` again.
