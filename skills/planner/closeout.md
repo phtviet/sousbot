@@ -1,5 +1,10 @@
 ## Close out after the last merge
 
+Before the close-out, tell the owner to update the plugin and restart the planner session
+with `/sousbot:run <brief>`, so the close-out runs on the new skills. Wait for the
+restart; on resume, confirm it happened before continuing. Do not repeat completed
+tasks or duplicate issues, comments or PRs when resuming.
+
 Confirm on GitHub that every task in the approved list has a merged PR from this
 repository's task branch into main, then run:
 `sousbot closeout <tasks-file> --version <delivered-version>`.
@@ -23,11 +28,31 @@ Keep VISION and AGENTS.md unchanged. Put the following proposals in the PR descr
   or rule for each. VISION and AGENTS.md changes wait for owner approval and a person
   to merge. Never change hooks or stop rules yourself.
 - A Follow-ups section with every later finding, merged duplicates, sources and
-  a reasoned issue-or-skip proposal. Ask for owner approval before creating GitHub
-  issues. Create approved issues only; keep the skip reason for each skipped item
-  and link approved issues in the close-out. Do not silently discard findings.
+  a recommendation (keep, drop or fold into a brief, with a reason). Create or link
+  issues as below, including findings recommended for dropping. Do not silently
+  discard findings. The close-out PR links every issue created or linked.
+- Map issue edits: list each edit (old line, new line) in both the close-out summary
+  and the close-out PR description.
 - Door, Blast radius and Suggested follow-ups as required by AGENTS.md.
 - The owner's estimate of hands-on minutes, marked pending until answered.
+
+Use `gh issue list --state open --limit 1000` to check for an existing open issue
+tracking each follow-up. If the number returned equals the limit, tell the owner
+the list may be incomplete. Do not present it as complete or conclude that no
+duplicate exists until all open issues are retrieved. Link that issue with all
+sources instead of creating a duplicate. Create each other follow-up with
+`gh issue create`, labelled `proposed` plus its kind (`technical` or `business`),
+with the finding, sources and recommendation in the body. Do not ask for owner approval per issue.
+Create any missing `proposed`, `technical` or `business` label with `gh label create`.
+For each label command, the description starts with `LABELS: answer Yes` because
+the owner must answer its permission prompt. Create labels before the issues that
+need them. VISION and AGENTS.md changes still wait for owner approval.
+
+Read the map issue's current body, then use `gh issue edit` to tick completed
+Sequence steps, mark answered Fog questions with a link to the answer, and correct
+lines the brief made out of date. Change only those lines; keep every other line of the owner's text
+as it was. Preserve unrelated edits if the body changed since you read it. Record
+each old line, new line as described above.
 
 Commit these changes, push the close-out branch and open the PR. The close-out PR
 is stop-level: only a person merges it. It consumes no worker-run budget.
@@ -36,4 +61,7 @@ Ask the owner for that estimate once, and record the answer in the close-out and
 run-log notes. Post a map-issue
 `- [ ] in real use? <the brief's exact real-use check>` checkbox, avoiding duplicates
 on resume. Leave it unchecked until the owner confirms. The next feature waits for
-that confirmation. Do not auto-merge the stop-level close-out PR.
+that confirmation, except when the next brief's run is the real-use check.
+For any earlier brief whose real-use check was this run, ask the owner to
+tick the earlier brief's box; never tick it yourself.
+Do not auto-merge the stop-level close-out PR.

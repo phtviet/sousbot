@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.55 - 2026-12-10
+
+- Change course at task boundaries through an owner-merged docs PR, preserving
+  merged work. Put expected permission answers at the start of command descriptions.
+- Review proposed issues in one line before planning work, sync confirmed real-use
+  status in the planning PR, and allow runs that supply an earlier brief's check.
+- At close-out, create labelled proposed follow-ups without per-issue approval,
+  link existing issues, and record exact map issue edits. Require a plugin update
+  and planner restart first, and remind the owner about earlier real-use checks.
+- Add offline phrase checks for these rules and remove obsolete issue approval checks.
+
 ## 0.0.54 - 2026-12-10
 
 - Draft the brief and tasks together for one explicit approval and one planning PR,
