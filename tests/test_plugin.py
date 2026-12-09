@@ -70,7 +70,7 @@ def test_setup_delegates_to_cli_without_installing():
     assert "permission-mode" not in body
 
 
-@pytest.mark.parametrize("name", ["interview", "to-brief", "to-tasks"])
+@pytest.mark.parametrize("name", ["interview", "to-brief", "to-tasks", "planner"])
 def test_skills_are_discoverable_and_short(name):
     text = read(f"skills/{name}/SKILL.md")
     metadata, body = frontmatter(text)
@@ -163,17 +163,33 @@ def test_to_tasks_shows_size_warning_and_suggests_a_cut_point():
         assert requirement in body
 
 
-def test_planner_loop_and_closeout_contract():
-    text = read("skills/planner/SKILL.md")
-    metadata, body = frontmatter(text)
-    assert metadata["name"] == "planner"
+@pytest.mark.parametrize(("filename", "requirements"), [
+    ("SKILL.md", [
+        "sousbot task start", "sousbot task wait", "--timeout 540 --json",
+        "running", "never end your turn", "needs_planner", "sousbot task decide",
+        "stopped", "failed", "high effort", "auto mode", "never edits code",
+        "VISION", "AGENTS.md", "PR", "merged",
+    ]),
+    ("start.md", ["to-tasks", "explicit approval", "PR", "merged"]),
+    ("closeout.md", [
+        "sousbot closeout", "duplicates", "hands-on minutes", "VISION", "AGENTS.md",
+        "owner approval", "in real use?", "skip reason", "PR", "merged",
+    ]),
+])
+def test_planner_loop_and_closeout_contract(filename, requirements):
+    text = read(f"skills/planner/{filename}")
+    if filename == "SKILL.md":
+        metadata, body = frontmatter(text)
+        assert metadata["name"] == "planner"
+    else:
+        body = text
     assert len(text.splitlines()) < 150
     assert "one-task" not in body and "runner list" not in body
-    for requirement in ["to-tasks", "explicit approval", "PR", "merged",
-                        "sousbot task start", "sousbot task wait", "--timeout 540 --json",
-                        "running", "never end your turn", "needs_planner",
-                        "sousbot task decide", "stopped", "failed", "high effort", "auto mode",
-                        "never edits code", "sousbot closeout", "duplicates",
-                        "hands-on minutes", "VISION", "AGENTS.md", "owner approval",
-                        "in real use?", "skip reason"]:
+    for requirement in requirements:
         assert requirement in body
+
+
+def test_planner_reads_step_files_from_its_own_folder_when_needed():
+    _, body = frontmatter(read("skills/planner/SKILL.md"))
+    assert "Before planning a brief, read `start.md` from this skill's own folder." in body
+    assert "After the last merge, read `closeout.md` from this skill's own folder." in body
