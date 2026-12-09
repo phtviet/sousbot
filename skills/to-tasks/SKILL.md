@@ -54,7 +54,12 @@ sousbot tasks check docs/briefs/NNNN-tasks.json
 ```
 
 Read the output. Fix errors and rerun until exit 0; show any warnings and their
-reasons. If the checker is unavailable or fails, report that and do not claim the
+reasons. For more than 6 tasks, the checker prints:
+`warning: N tasks (more than 6); consider splitting into two briefs with real use in between`.
+Show the warning and suggest a cut point into two briefs with real use in between.
+Explain what usable outcome the first brief delivers and how to check it in real use
+before starting the second brief.
+If the checker is unavailable or fails, report that and do not claim the
 list is validated. Then show the checked list and wait for the owner's explicit
 approval before execution or committing the approved list by PR. Validation is
 not approval. Hand the approved list to the planner; do not start tasks yourself.

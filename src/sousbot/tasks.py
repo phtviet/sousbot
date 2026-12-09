@@ -120,6 +120,12 @@ def check_task_list(
         errors.append("list, field tasks: missing or empty")
         return errors
 
+    if len(tasks) > 6 and warnings is not None:
+        warnings.append(
+            f"warning: {len(tasks)} tasks (more than 6); consider splitting into two briefs "
+            "with real use in between"
+        )
+
     names: list[str] = []
     ids: set[str] = set()
     for index, task in enumerate(tasks, start=1):
