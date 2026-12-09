@@ -1,11 +1,28 @@
 # Changelog
 
-## 0.0.41 - 2026-12-08
+## 0.0.43 - 2026-12-09
 
-- Remove the PowerShell rules' unconfirmed marks from init's comment and the
-  README. Merge requires the planner's R8 real-matcher table, R10 Windows timing
-  and cache results, and R12 setup expansion result in one PR comment, with
-  every must line passing.
+- Remove the unconfirmed marks from init's comment and the README: the R8
+  real-matcher check on #62 confirmed the PowerShell rules, and its recheck after
+  t08 confirmed the colon branch-delete rules, including `:**`, in both tools.
+
+## 0.0.42 - 2026-12-09
+
+- Replace branch-delete deny rules ending in `:*` with colon rules for `task/*`,
+  `plan/*`, `closeout/*` and `refs/heads/*`, plus the unconfirmed `:**` candidate,
+  in Bash and PowerShell. Narrow push allows to `task/*`, `plan/*` and `closeout/*`
+  and update this repo's settings to match init.
+- Test the rule lists, reject `:*` endings and check push cases with a stand-in
+  matcher. Claude Code's `:**` behavior still needs the R8 recheck.
+
+## 0.0.41 - 2026-12-09
+
+- Brief 0002: add t08 after the R8 check on #62 found that the branch-delete rules
+  ending in `:*` never match (Claude Code reads a final `:*` as a trailing wildcard).
+  t08 replaces them with `:task/*`, `:plan/*`, `:closeout/*`, `:refs/heads/*` and a
+  candidate `:**`, narrows the push allow rules to `task/*`, `plan/*` and
+  `closeout/*`, and adds a test that no rule ends in `:*`. The R8 recheck of the
+  branch-delete and push lines follows t08's merge.
 
 ## 0.0.40 - 2026-12-08
 

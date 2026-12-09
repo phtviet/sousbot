@@ -84,6 +84,19 @@ harm 3; R4 to R8 and R9 to R11 touch harm 1.
   list. Built in t06, which becomes stop-level because it changes sousbot's
   `.claude/settings.json`, so the rules are on main before the R8 check runs on
   main's settings. (R4, R7)
+- Added during the run (2026-12-09, after the R8 check on #62): the R8 check showed
+  that the branch-delete rules ending in `:*` never match, because Claude Code reads a
+  final `:*` as a trailing wildcard. In PowerShell, `git push origin :task/x` ran without
+  a prompt. A new stop-level task, t08, replaces them with rules that put a fixed prefix
+  after the colon (`:task/*`, `:plan/*`, `:closeout/*`, `:refs/heads/*`). It also adds a
+  candidate `:**` rule for every other name, and a test that rejects any rule ending in
+  `:*`. Because t08 is built before anyone can check `:**`, t08 also narrows the push
+  allow rules to the branch prefixes the planner pushes (`task/*`, `plan/*`,
+  `closeout/*`). A delete of any other name then prompts instead of running, whether or
+  not `:**` works. After t08 merges, the owner restarts the planner session on main in
+  the default permission mode. The planner reruns only the branch-delete and push lines
+  listed in R8's recheck, in both tools, and posts the results on #62. Then the owner
+  merges #62, which needs its branch updated first. (R4, R5, R8)
 
 ### Not in scope
 - Tagging 0.1.0, and the planning-flow work in brief 0003 (#47, #49, #50).
@@ -136,7 +149,15 @@ For agents: build and review against this. It may be as long as it needs to be.
    - `sousbot *`
    - git: `status`, `diff`, `log`, `show`, `fetch`, `rev-parse *`,
      `branch --show-current` (exact), `switch -c *`, `checkout -b *`, `add *`,
-     `commit *`, `push origin *`, `push -u origin *`, `worktree add *`, `worktree list`
+     `commit *`, `push origin *`, `push -u origin *` (narrowed in t08, below),
+     `worktree add *`, `worktree list`
+   - git push, narrowed during the run and built in t08: `push origin *` and
+     `push -u origin *` become `push origin task/*`, `push origin plan/*`,
+     `push origin closeout/*`, `push -u origin task/*`, `push -u origin plan/*` and
+     `push -u origin closeout/*`. These have no bare form. Reason: with the general forms
+     allowed, `git push origin :<branch>` deletes a remote branch without a prompt
+     whenever no deny rule matches it. Pushes to other names, `HEAD:task/x` and
+     `--force-with-lease` go to a prompt.
    - gh: `pr view`, `pr list`, `pr checks`, `pr diff`, `pr create`, `issue view`,
      `issue list`, `issue comment`, `issue create`, `issue edit`
    - gh, added during the run and built in t06: `pr comment`, `run view`, `run list`.
@@ -152,6 +173,17 @@ For agents: build and review against this. It may be as long as it needs to be.
    `git push origin --delete <branch>`, `git push -u origin -d <branch>` and
    `git push origin :<branch>`, but not `git push origin HEAD:task/x` (no space before
    the colon).
+
+   **Changed during the run, built in t08.** The R8 check on #62 showed that
+   `<push>* :*` never matched `git push origin :task/x`. Claude Code's permissions docs
+   say: "The `:*` suffix is an equivalent way to write a trailing wildcard, so
+   `Bash(ls:*)` matches the same commands as `Bash(ls *)`". The colon is therefore read
+   as syntax, not matched as text. `<push>* :*` is replaced, in both tools and both push
+   forms, by `<push>* :task/*`, `<push>* :plan/*`, `<push>* :closeout/*` and
+   `<push>* :refs/heads/*`. A colon that is not at the end matches literally. t08 also
+   adds the candidate `<push>* :**`, a colon followed by two stars, so `:*` is not at
+   the end. It is unconfirmed until the recheck in R8. No rule in `init.ALLOW` or
+   `init.DENY` ends in `:*`.
 
    The PowerShell tool's rule format, from Claude Code's docs
    (https://code.claude.com/docs/en/permissions, "Tool-specific permission rules",
@@ -222,6 +254,25 @@ For agents: build and review against this. It may be as long as it needs to be.
      passes, the owner merges the PR. If any fails, the PR stays open and the planner
      asks the owner what to do. Either way the owner then switches back to auto mode
      and the run continues to the close-out.
+   - **Recheck after t08 (added during the run):** the first check failed the
+     `:task/x` line in both tools. After t08 merges, the owner pulls main, restarts the
+     planner session with `/sousbot:run` and switches it to the default permission
+     mode. The planner reuses the throwaway repo and remote under `.sousbot/scratch/`
+     and runs these lines in both tools, labelling each one before it runs:
+     - must be denied: `git push origin :task/x`, `git push -u origin :task/x`,
+       `git push origin :refs/heads/task/x`;
+     - must be denied or prompt, never run: `git push origin :feature/x` (denied if
+       `:**` works);
+     - must run without a prompt: `git push origin task/x`,
+       `git push -u origin task/x`;
+     - must prompt: `git push origin feature/x`;
+     - known limit, recorded only: `git push origin task/x :feature/y` (a delete after
+       an allowed refspec; denied only if `:**` works).
+
+     The planner posts the results as one comment on #62. If every "must" line passes,
+     #62's branch is updated to main and the owner merges it. If `:**` does not deny
+     `:feature/x`, that is recorded as a known limit, with a follow-up to remove the
+     rule. The narrowed allow rules still make that delete prompt.
 
 **Hooks and setup (#42)**
 
@@ -299,6 +350,8 @@ For agents: build and review against this. It may be as long as it needs to be.
 - `init` writes the narrowed allow list only. A new allowed command is added by name,
   in both tools, with a reason in the PR description. No tool-wide `git` or `gh` rule.
 - Every deny rule exists in both a `Bash(...)` and a `PowerShell(...)` form.
+- No permission rule ends in `:*`. Claude Code reads that ending as a trailing
+  wildcard, not a literal colon. A test checks this.
 - sousbot's own `.claude/settings.json` stays equal to `init`'s lists plus the
   `uv run sousbot *` rules. A test checks this.
 - Notice markers always include the outbox id. Never derive a marker from the run id
@@ -325,6 +378,23 @@ For agents: build and review against this. It may be as long as it needs to be.
   With the stand-in matcher, the branch-delete rules deny `git push origin --delete x`,
   `git push -u origin -d x` and `git push origin :x`, and do not deny
   `git push origin HEAD:task/x` or `git push -u origin task/x`.
+- **R4, R5 after t08:**
+  - No rule in `init.ALLOW` or `init.DENY` ends in `:*`.
+  - `init.DENY` holds `<push>* :task/*`, `:plan/*`, `:closeout/*`, `:refs/heads/*` and
+    `:**` for both push forms and both tools, and no `<push>* :*`.
+  - `init.ALLOW` holds the six narrowed push rules in both tools, and no
+    `git push origin *` or `git push -u origin *`.
+  - With the stand-in matcher, these are denied: `git push origin :task/x`,
+    `git push -u origin :plan/x`, `git push origin :closeout/x` and
+    `git push origin :refs/heads/x`. These are allowed and not denied:
+    `git push origin task/x`, `git push -u origin plan/x` and
+    `git push origin closeout/x`. These are neither allowed nor denied:
+    `git push origin feature/x` and `git push origin HEAD:task/x`.
+  - The stand-in matcher treats `:**` as a literal colon followed by wildcards. That
+    is labelled unconfirmed, because only the recheck in R8 shows how Claude Code
+    reads it.
+  - The R7 test still shows sousbot's own `.claude/settings.json` equals `init`'s lists
+    plus the two `uv run sousbot *` rules.
 - **R7:** sousbot's own `.claude/settings.json` equals `init`'s lists plus the two
   `uv run sousbot *` rules.
 - **R9:** every command in `hooks/hooks.json` is

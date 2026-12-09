@@ -29,8 +29,10 @@ BARE_ALLOW = (
 EXPECTED_ALLOW = {
     f"{tool}({command})" for tool in TOOLS for command in (
         "sousbot *", "git rev-parse *", "git branch --show-current", "git switch -c *",
-        "git checkout -b *", "git add *", "git commit *", "git push origin *",
-        "git push -u origin *", "git worktree add *", *BARE_ALLOW,
+        "git checkout -b *", "git add *", "git commit *",
+        "git push origin task/*", "git push origin plan/*", "git push origin closeout/*",
+        "git push -u origin task/*", "git push -u origin plan/*", "git push -u origin closeout/*",
+        "git worktree add *", *BARE_ALLOW,
         *(f"{command} *" for command in BARE_ALLOW),
     )
 }
@@ -51,8 +53,59 @@ for tool in TOOLS:
             for flag in (" --force", " -f") for end in ("", " *")
         )
         EXPECTED_DENY.update(
-            f"{tool}({push}*{suffix})" for suffix in (" +*", " --delete*", " -d *", " :*")
+            f"{tool}({push}*{suffix})" for suffix in (
+                " +*", " --delete*", " -d *", " :task/*", " :plan/*",
+                " :closeout/*", " :refs/heads/*", " :**",
+            )
         )
+
+
+def test_no_permission_rule_ends_in_colon_star():
+    from sousbot.init import ALLOW, DENY
+
+    # Ignore the tool wrapper's closing parenthesis when checking the suffix.
+    assert [rule for rule in [*ALLOW, *DENY] if rule[:-1].endswith(":*")] == []
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("command,allowed,denied", [
+    ("git push origin :task/x", False, True),
+    ("git push -u origin :plan/x", False, True),
+    ("git push origin :closeout/x", False, True),
+    ("git push origin :refs/heads/x", False, True),
+    ("git push origin task/x", True, False),
+    ("git push -u origin plan/x", True, False),
+    ("git push origin closeout/x", True, False),
+    ("git push origin feature/x", False, False),
+    ("git push origin HEAD:task/x", False, False),
+])
+def test_stand_in_push_allow_and_deny_rules(tool, command, allowed, denied):
+    import fnmatch
+    from sousbot.init import ALLOW, DENY
+
+    # Stand-in only; Claude Code's matcher is checked separately in R8.
+    def matches(rules):
+        return any(fnmatch.fnmatchcase(command, rule[len(tool) + 1:-1])
+                   for rule in rules if rule.startswith(f"{tool}("))
+
+    assert matches(ALLOW) == allowed
+    assert matches(DENY) == denied
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("push", ["git push", "git -C ../app push"])
+def test_stand_in_double_star_colon_rule(tool, push):
+    import fnmatch
+    from sousbot.init import ALLOW, DENY
+
+    # fnmatch treats :** as a literal colon and wildcards. The R8 recheck on #62
+    # confirmed that Claude Code reads it the same way, in both tools.
+    command = f"{push} origin :feature/x"
+    candidates = [rule[len(tool) + 1:-1] for rule in DENY
+                  if rule.startswith(f"{tool}(") and rule.endswith(" :**)")]
+    assert any(fnmatch.fnmatchcase(command, pattern) for pattern in candidates)
+    assert not any(fnmatch.fnmatchcase(command, rule[len(tool) + 1:-1])
+                   for rule in ALLOW if rule.startswith(f"{tool}("))
 
 
 def test_init_empty_repo_writes_exact_contract_rules(repo, monkeypatch):
