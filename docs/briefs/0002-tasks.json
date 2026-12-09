@@ -121,6 +121,23 @@
       "depends_on": ["t04-permission-rules", "t05-hooks-uvx", "t06-setup-checks"],
       "level": "stop",
       "test_command": "uv run pytest"
+    },
+    {
+      "id": "t08-colon-rules",
+      "goal": "Replace the branch-delete deny rules that end in `:*` (`git push* :*` and `git * push* :*`, in Bash and PowerShell), which Claude Code reads as a trailing wildcard, with `<push>* :task/*`, `:plan/*`, `:closeout/*`, `:refs/heads/*` and the unconfirmed candidate `:**`, for both push forms and both tools; narrow the push allow rules `git push origin *` and `git push -u origin *` to `task/*`, `plan/*` and `closeout/*` in both tools; add a test that no rule ends in `:*`; set sousbot's own .claude/settings.json to the new lists (R4, R5, R7, owner decision 2026-12-09).",
+      "done_when": "No rule in init.ALLOW or init.DENY ends in `:*`, checked by a test; init.DENY holds the five colon rules for `git push` and `git * push` in both tools and no `<push>* :*`; init.ALLOW holds `git push origin task/*`, `plan/*`, `closeout/*` and the same three with `-u`, in both tools, and no `git push origin *` or `git push -u origin *`; the stand-in (fnmatch) matcher tests deny `git push origin :task/x`, `git push -u origin :plan/x`, `git push origin :closeout/x` and `git push origin :refs/heads/x`, allow and do not deny `git push origin task/x`, `git push -u origin plan/x` and `git push origin closeout/x`, neither allow nor deny `git push origin feature/x` and `git push origin HEAD:task/x`, and label the `:**` result unconfirmed; the init.py comment says why no rule ends in `:*`; the R7 test shows sousbot's own .claude/settings.json equals init's lists plus `Bash(uv run sousbot *)` and `PowerShell(uv run sousbot *)`; the other existing init tests still pass.",
+      "files": [
+        "src/sousbot/init.py",
+        "tests/test_init.py",
+        ".claude/settings.json",
+        ".claude-plugin/plugin.json",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": ["t06-setup-checks"],
+      "level": "stop",
+      "test_command": "uv run pytest"
     }
   ]
 }
