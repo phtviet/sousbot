@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.46 - 2026-12-09
+
+- AGENTS.md: `docs/decisions/**` and `CONTEXT.md` become stop-files. Later interviews
+  read them as the owner's answers, so only a person merges changes to them
+  (brief 0003, Q6).
+
 ## 0.0.45 - 2026-12-09
 
 - Branch cleanup after a merge treats GitHub's 422 "Reference does not exist"
