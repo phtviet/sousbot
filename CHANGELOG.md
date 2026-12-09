@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.54 - 2026-12-10
+
+- Draft the brief and tasks together for one explicit approval and one planning PR,
+  including memory and real-use status updates. Require the owner to merge it before
+  the first task starts.
+- Route run arguments to suggestion mode, an existing brief, or an interview request
+  as data. Stop standalone interviews after the planning PR and name the run command.
+- Ask about effort once per session instead of assuming settings. Add offline phrase
+  checks for the flow and the length limit on every skill and planner file.
+
 ## 0.0.53 - 2026-12-10
 
 - Split the planner skill into the core task loop, plan approval in `start.md`,

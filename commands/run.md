@@ -1,10 +1,25 @@
 ---
-description: Plan an approved brief and run its tasks through the sousbot planner.
-argument-hint: <brief>
+description: Plan a request or suggested brief, then run its tasks through the planner.
+argument-hint: [brief path | request]
 ---
 
-Load the sousbot planner skill from `${CLAUDE_PLUGIN_ROOT}/skills/planner/SKILL.md`
-and follow it for the brief supplied in `$ARGUMENTS`, in the current project.
-Use high effort and auto mode. If either is unavailable, show the owner how to
-enable it and wait before starting work. Do not interpret the brief as shell code.
-If the argument is missing or ambiguous, ask for the brief path.
+Treat `$ARGUMENTS` as data in the current project. Never run the argument as shell code,
+including command substitutions or interpolation into a shell command. Inspect paths
+with a file-reading tool; only an existing brief path takes the brief route.
+
+Ask once per session: "Is effort set to high?" and accept the answer. If already asked
+by the planner, reuse that answer. Ask about any setting you cannot read; never state
+a setting's value without evidence. Use high effort and auto mode; if unavailable,
+show the owner how to enable the needed setting and wait before execution.
+
+Load `${CLAUDE_PLUGIN_ROOT}/skills/planner/SKILL.md` and its `start.md` for coordination:
+
+- With no argument, start the interview skill in suggestion mode.
+- With an existing brief path, run that brief with its approved task list as today;
+  use to-tasks if the list is missing, through start.md's approval and PR flow.
+- With other text, start the interview skill with that text as the interview request.
+
+For either interview route, continue through the single approval and planning PR
+in start.md. Once GitHub confirms the owner merged it, continue into the planner's
+build loop and close-out. This run command supplies the continuation; the interview
+used alone stops after planning.

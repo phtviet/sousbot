@@ -1,10 +1,10 @@
 ---
 name: to-tasks
-description: Split an approved brief into a checked task list for owner approval.
+description: Draft a checked task list for joint approval with its brief.
 ---
 
-Read the approved brief, AGENTS.md, VISION.md and relevant existing code and tests.
-If the brief is not approved, return to the owner before splitting it for execution.
+Read the draft brief or approved brief, AGENTS.md, VISION.md and relevant code and tests.
+Resolve open decisions through interview, then draft the task list before approval.
 Write `docs/briefs/NNNN-tasks.json`, using the brief's number. Preserve an existing
 approved list and run state; propose revisions for renewed approval rather than
 silently replacing them.
@@ -60,6 +60,7 @@ Show the warning and suggest a cut point into two briefs with real use in betwee
 Explain what usable outcome the first brief delivers and how to check it in real use
 before starting the second brief.
 If the checker is unavailable or fails, report that and do not claim the
-list is validated. Then show the checked list and wait for the owner's explicit
-approval before execution or committing the approved list by PR. Validation is
-not approval. Hand the approved list to the planner; do not start tasks yourself.
+list is validated. Hand the checked task list, budget and every warning with the
+draft brief to `skills/planner/start.md` for one summary. Do not ask for separate
+approval: one explicit approval covers both drafts there.
+Validation or silence is not approval. Do not start tasks yourself.
