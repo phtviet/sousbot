@@ -34,8 +34,10 @@ _ALLOW_BARE = (
 ALLOW = [
     f"{tool}({command})" for tool in _TOOLS for command in (
         "sousbot *", "git rev-parse *", "git branch --show-current", "git switch -c *",
-        "git checkout -b *", "git add *", "git commit *", "git push origin *",
-        "git push -u origin *", "git worktree add *",
+        "git checkout -b *", "git add *", "git commit *",
+        *(f"git push{upstream} origin {prefix}/*" for upstream in ("", " -u")
+          for prefix in ("task", "plan", "closeout")),
+        "git worktree add *",
         *(rule for command in _ALLOW_BARE for rule in (command, f"{command} *")),
     )
 ]
@@ -48,6 +50,9 @@ ALLOW = [
 # task/0001-t03-domain pass. --force, -f and a "+" refspec are blocked only as
 # whole arguments, so --force-with-lease passes. "git * push" covers git options
 # before push, such as "git -C ../app push".
+# No rule ends in :*: Claude Code reads that suffix as a trailing wildcard,
+# not a literal colon. Use fixed prefixes after the colon; the :** candidate
+# for other branch names is unconfirmed until the R8 real-matcher recheck.
 _PUSH = ("git push", "git * push")
 _PUSH_DENY = [
     *(f"{push}{target}{end}" for push in _PUSH for branch in ("main", "master")
@@ -56,7 +61,9 @@ _PUSH_DENY = [
     *(f"{push}*{flag}{end}" for push in _PUSH for flag in (" --force", " -f")
       for end in ("", " *")),
     *(f"{push}* +*" for push in _PUSH),
-    *(f"{push}*{suffix}" for push in _PUSH for suffix in (" --delete*", " -d *", " :*")),
+    *(f"{push}*{suffix}" for push in _PUSH for suffix in (
+        " --delete*", " -d *", " :task/*", " :plan/*", " :closeout/*", " :refs/heads/*", " :**",
+    )),
 ]
 DENY = [
     "Read(.env)", "Read(.env.*)", "Read(**/.env)", "Read(**/.env.*)",
