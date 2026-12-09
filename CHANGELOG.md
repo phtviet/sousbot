@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.45 - 2026-12-09
+
+- Branch cleanup after a merge treats GitHub's 422 "Reference does not exist"
+  as already deleted, like a 404. When the owner merges a stop task and deletes
+  its branch, the runner's cleanup no longer fails (#36).
+
 ## 0.0.44 - 2026-12-09
 
 - Close out brief 0002, safety for the first app (#55, #56, #57, #58, #60, #61,

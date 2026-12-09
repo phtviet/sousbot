@@ -341,6 +341,10 @@ def delete_branch(slug: str, branch: str) -> None:
     try:
         gh_api(f"repos/{slug}/git/refs/heads/{quote(branch, safe='/')}", method="DELETE")
     except GitHubError as exc:
-        # Cleanup can resume after GitHub deleted the ref but the runner crashed.
-        if "HTTP 404" not in str(exc):
-            raise
+        # The branch is already gone: GitHub deleted it on merge (the owner's
+        # "Delete branch" button or auto-delete), or cleanup resumed after a crash.
+        # GitHub answers 404, or 422 "Reference does not exist".
+        message = str(exc)
+        if "HTTP 404" in message or ("HTTP 422" in message and "reference does not exist" in message.lower()):
+            return
+        raise

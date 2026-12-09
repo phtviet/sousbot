@@ -155,3 +155,19 @@ def test_gh_api_ends_by_its_deadline(monkeypatch) -> None:
     with pytest.raises(GitHubError, match="no time left"):
         github.gh_api("repos/acme/app/issues/1/comments", deadline=time.monotonic() - 1)
     assert len(timeouts) == 1, "gh is not started once the deadline has passed"
+
+
+@pytest.mark.parametrize("message", ["HTTP 404: Not Found", "HTTP 422: Reference does not exist"])
+def test_delete_branch_treats_a_missing_branch_as_deleted(fake_gh, message):
+    state = fake_gh.state()
+    state["fail"] = [{"method": "DELETE", "path": "git/refs", "times": 1, "message": message}]
+    fake_gh.set(state)
+    github.delete_branch("acme/app", "task/0001-a")
+
+
+def test_delete_branch_raises_on_other_422(fake_gh):
+    state = fake_gh.state()
+    state["fail"] = [{"method": "DELETE", "path": "git/refs", "times": 1, "message": "HTTP 422: Validation Failed"}]
+    fake_gh.set(state)
+    with pytest.raises(GitHubError, match="Validation Failed"):
+        github.delete_branch("acme/app", "task/0001-a")
