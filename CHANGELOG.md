@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.43 - 2026-12-09
+
+- Remove the unconfirmed marks from init's comment and the README: the R8
+  real-matcher check on #62 confirmed the PowerShell rules, and its recheck after
+  t08 confirmed the colon branch-delete rules, including `:**`, in both tools.
+
 ## 0.0.42 - 2026-12-09
 
 - Replace branch-delete deny rules ending in `:*` with colon rules for `task/*`,

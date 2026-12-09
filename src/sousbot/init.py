@@ -41,18 +41,16 @@ ALLOW = [
         *(rule for command in _ALLOW_BARE for rule in (command, f"{command} *")),
     )
 ]
-# PowerShell rules are unconfirmed until brief 0002's R8 real-matcher check:
-# they assume * matches spaces as in Bash. Bash denies covering PowerShell is
-# also unconfirmed, so both tools get explicit rules.
-# In Claude Code Bash rules * matches any characters, spaces included. A protected
-# branch is blocked only as a whole push target ("origin main", "HEAD:main",
+# Both tools get explicit rules, with * matching spaces as well as other characters.
+# A protected branch is blocked only as a whole push target ("origin main", "HEAD:main",
 # "refs/heads/main"), ending the command or followed by a space, so names such as
 # task/0001-t03-domain pass. --force, -f and a "+" refspec are blocked only as
 # whole arguments, so --force-with-lease passes. "git * push" covers git options
 # before push, such as "git -C ../app push".
 # No rule ends in :*: Claude Code reads that suffix as a trailing wildcard,
-# not a literal colon. Use fixed prefixes after the colon; the :** candidate
-# for other branch names is unconfirmed until the R8 real-matcher recheck.
+# not a literal colon. Use fixed prefixes after the colon, plus :** for other
+# branch names; the R8 real-matcher recheck on #62 confirmed both in Bash and
+# PowerShell (a colon not at the end is matched literally).
 _PUSH = ("git push", "git * push")
 _PUSH_DENY = [
     *(f"{push}{target}{end}" for push in _PUSH for branch in ("main", "master")

@@ -12,6 +12,14 @@ from sousbot.cli import main
 
 # Contract lists are independent of init's constants, so extra rules fail too.
 TOOLS = ("Bash", "PowerShell")
+
+
+@pytest.mark.parametrize("path", ["src/sousbot/init.py", "README.md"])
+def test_powershell_rules_no_longer_marked_unconfirmed(path):
+    root = Path(__file__).resolve().parents[1]
+    assert "unconfirmed" not in (root / path).read_text(encoding="utf-8").lower()
+
+
 BARE_ALLOW = (
     "git status", "git diff", "git log", "git show", "git fetch", "git worktree list",
     "gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh pr create",
@@ -86,12 +94,12 @@ def test_stand_in_push_allow_and_deny_rules(tool, command, allowed, denied):
 
 @pytest.mark.parametrize("tool", TOOLS)
 @pytest.mark.parametrize("push", ["git push", "git -C ../app push"])
-def test_stand_in_double_star_colon_candidate_unconfirmed(tool, push):
+def test_stand_in_double_star_colon_rule(tool, push):
     import fnmatch
     from sousbot.init import ALLOW, DENY
 
-    # Unconfirmed: fnmatch treats :** as a literal colon and wildcards. Only
-    # the R8 recheck can establish whether Claude Code reads it the same way.
+    # fnmatch treats :** as a literal colon and wildcards. The R8 recheck on #62
+    # confirmed that Claude Code reads it the same way, in both tools.
     command = f"{push} origin :feature/x"
     candidates = [rule[len(tool) + 1:-1] for rule in DENY
                   if rule.startswith(f"{tool}(") and rule.endswith(" :**)")]
@@ -361,8 +369,8 @@ ALLOWED = [
 def test_stand_in_push_deny_rules_match_whole_targets_and_flags(tool):
     import fnmatch
     from sousbot.init import DENY
-    # Stand-in only: fnmatch is not Claude Code's real matcher. In particular,
-    # PowerShell wildcard matching across spaces is unconfirmed until R8.
+    # Stand-in only: fnmatch is not Claude Code's real matcher.
+    # The real-matcher check is manual (brief 0002, R8).
     # Rules must not use ? or [ ], which fnmatch treats specially and Claude Code does not.
     patterns = [rule[len(tool) + 1:-1] for rule in DENY if rule.startswith(f"{tool}(")]
     assert patterns and not any(char in rule for rule in patterns for char in "?[]")
