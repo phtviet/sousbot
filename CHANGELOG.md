@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.52 - 2026-12-10
+
+- Make interview BUSINESS questions owner-first and keep TECHNICAL recommendations
+  first. Draft settled answers for confirmation and record delegated choices as
+  agent defaults.
+- Add suggestion mode, a one-outcome size check, and planning-PR-only memory with
+  decision sources and supersession records. Add offline checks for these rules.
+
 ## 0.0.51 - 2026-12-10
 
 - Draft every close-out finding as an issue labelled `proposed` plus its kind,

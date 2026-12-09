@@ -3,17 +3,28 @@ name: interview
 description: Resolve product and feature decisions with the owner before writing a brief.
 ---
 
-Read the request and existing files first: AGENTS.md, VISION.md, the map issue if
-available, relevant briefs, task lists and the code needed to understand current
-behavior. Say when a source is unavailable. Reuse settled decisions and do not
-ask the owner for facts the files already answer.
+Read CONTEXT.md and docs/decisions/ before asking anything. Read the request and
+existing files: AGENTS.md, VISION.md, the map issue, relevant briefs, task lists
+and the code needed to understand current behavior. Say when a source is
+unavailable. Reuse settled decisions; ask only about what is new or changed.
+When an owner's term is ambiguous or missing from CONTEXT.md, ask for a definition.
+
+## Suggestion mode
+
+With no request, enter suggestion mode. Read open issues, the map issue's follow-ups
+and Fog, VISION and the last close-out's retro. In an app repo, read the app's own
+map issue too. Propose two or three candidate briefs, each with what it is, why now
+and its rough size. You may say which you would start with. The owner picks one or
+says none; continue the interview from that answer, or wait for a new direction.
+
+## Questions
 
 Ask in rounds. In each round ask only the decisions that the rest depend on;
 defer dependent questions until their prerequisites are settled. Keep each round
 small enough to answer together. For every question include:
 
 - BUSINESS or TECHNICAL, so the owner knows what kind of decision it is.
-- The decision, practical options and a recommended answer with a short reason.
+- The decision and practical options, following the rules below.
 - What the answer changes about scope, behavior, risk or acceptance.
 
 BUSINESS covers the problem, intended users, outcome, scope, serious harm and
@@ -21,11 +32,50 @@ anything only the owner's domain knowledge can decide. TECHNICAL covers design,
 interfaces, dependencies and verification; ground recommendations in existing code.
 Use plain words and explain technical tradeoffs in terms of their effect on users.
 
+For open BUSINESS questions, show options and trade-offs without a pick. Take the
+owner's answer first, then give your own view and push back if it differs. When
+the owner asks "what would you pick?", answer at once. TECHNICAL questions keep the
+recommendation first, with a short reason grounded in the code. Suggestion mode
+and the size check may say which option you would start with.
+
+For anything the files or earlier answers settle (outcome, real-use check, serious
+harm, not in scope, task split, levels), draft an answer with its source and ask the
+owner to confirm or correct it. Ask open questions only for what you cannot infer.
+When the owner says "you decide", pick, give your reason and record an agent default.
+
 Always ask the Real-use check as a BUSINESS question: what observable use by a
-real person will show this feature is working, and who will check it? Give a
-recommended answer, but let the owner decide. Tests alone are not real use.
+real person will show this feature is working, and who will check it? If settled by
+the files, draft it for confirmation; otherwise use the owner-first rule above.
+Tests alone are not real use.
+
+Before drafting the brief, check for one outcome covered by a single real-use check.
+If it does not fit, propose a split into two briefs and say which to do first.
+
+## Memory
+
+Write new or changed durable answers (users, usual real-use check, risk appetite,
+brief size and terms) as memory only in the planning PR, never in a task or a direct
+commit. CONTEXT.md lists each term with its definition, synonyms across systems and
+a link to the decision behind it where there is one.
+
+Use docs/decisions/NNNN-slug.md for each decision record with these lines:
+
+```text
+Decision: the choice
+Reason: why
+Date: YYYY-MM-DD
+Decided by: owner
+Source: the brief and section, or the interview's planning PR
+```
+
+Use `Decided by: owner` only for an answer the owner gave, including an inferred
+draft the owner confirmed. For "you decide", use `Decided by: agent default`.
+A changed decision gets a new record with `Supersedes:` naming the old record.
+Add `Superseded by:` to the old record and otherwise keep it.
+
+Silence is not agreement. Never show or record an agent default as an owner decision.
 
 After each round, record settled answers and remaining decisions. Revisit an
-answer only if new evidence changes it. Do not invent the owner's answers or
-treat silence as agreement. Stop when no decision is left open, including the
+answer only if new evidence changes it. Do not invent the owner's answers.
+Stop when no decision is left open, including the
 real-use check. Summarize the decisions for to-brief; do not implement code.
