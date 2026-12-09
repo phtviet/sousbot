@@ -1,0 +1,167 @@
+{
+  "brief": "docs/briefs/0003-planning-flow.md",
+  "worker_run_budget": 36,
+  "tasks": [
+    {
+      "id": "t01-stall-race",
+      "goal": "Find why tests/test_stall.py::test_stall_yields_and_retry_starts_a_fresh_worker fails intermittently (step 'build' where 'push' was expected; 3 builder calls where 2 were expected), name the cause with evidence as a test timing race or a race in the stall retry, and fix that cause without reruns, retries or wider timeouts (R1, #66).",
+      "done_when": "The handoff names the cause with evidence; a new test that forces that timing deterministically fails before the fix and passes after it; the existing stall test passes unchanged in intent; if the cause is in the runner, a stalled worker is still stopped and the planner still told (brief 0001 stall behavior); `uv run pytest tests/test_stall.py` passes 50 times in a row on the builder's machine, reported in the handoff; no test adds reruns, retries or longer timeouts; if no deterministic cause is found, the task stops for the planner instead.",
+      "files": [
+        "src/sousbot/stall.py",
+        "src/sousbot/engine.py",
+        "tests/test_stall.py",
+        "tests/conftest.py",
+        "tests/test_engine.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t02-size-warning",
+      "goal": "Make `sousbot tasks check` warn, without failing, when a task list has more than 6 tasks, and have the to-tasks skill show that warning and suggest where to cut the list into two briefs with real use in between (R21).",
+      "done_when": "A valid 7-task list prints `warning: 7 tasks (more than 6); consider splitting into two briefs with real use in between` and exits 0; a valid 6-task list prints no such warning; a list with errors still exits non-zero; skills/to-tasks/SKILL.md tells the agent to show the warning and suggest a cut point into two briefs, checked in tests/test_plugin.py; the to-tasks skill stays under 150 lines.",
+      "files": [
+        "src/sousbot/tasks.py",
+        "src/sousbot/cli.py",
+        "tests/test_tasks_check.py",
+        "skills/to-tasks/SKILL.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t01-stall-race"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-closeout-draft",
+      "goal": "Change `sousbot closeout`'s draft so its Follow-ups section lists each merged finding as a proposed issue to create, with kind and recommendation placeholders, drops the 'issues wait for owner approval' wording, and adds a 'Map issue edits' section and a reminder line for an earlier brief whose real-use check is this brief's run; the command stays read-only (R18).",
+      "done_when": "With fake GitHub data, the draft lists every finding with its sources plus placeholders for kind (`technical` or `business`) and recommendation (`keep`, `drop` or `fold into a brief`); it says to create each as an issue labelled `proposed` plus its kind; it no longer says issues wait for owner approval or proposes 'issue or skip'; it has a 'Map issue edits' section with placeholders for Sequence ticks, Fog answers and corrected lines, and a line reminding the planner to ask the owner to tick any earlier brief's box whose real-use check is this brief's run; a test shows no write call (no POST, PATCH, PUT or DELETE) is made; the existing closeout tests still pass.",
+      "files": [
+        "src/sousbot/closeout.py",
+        "tests/test_closeout.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t02-size-warning"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-interview-skill",
+      "goal": "Rewrite skills/interview/SKILL.md for owner-first BUSINESS questions with TECHNICAL recommendations first (R2), propose-don't-ask with 'you decide' as an agent default (R3), suggestion mode with no request (R4), the one-outcome size check (R5), reading and writing CONTEXT.md and docs/decisions/ records in the R6 format (R6), and no invented answers (R7).",
+      "done_when": "tests/test_plugin.py checks that the interview skill: shows BUSINESS options without a pick, takes the owner's answer first and answers 'what would you pick?'; keeps the recommendation first for TECHNICAL questions; drafts answers the files settle and asks for confirmation; records 'you decide' as an agent default; with no request reads open issues, the map issue's follow-ups and Fog, VISION and the last retro and proposes two or three candidate briefs with what, why now and rough size; checks one outcome per real-use check and proposes a split; reads CONTEXT.md and docs/decisions/ first and names the record lines `Decision:`, `Reason:`, `Date:`, `Decided by:` (owner or agent default), `Source:`, `Supersedes:` and `Superseded by:`; writes memory only in the planning PR; never treats silence as agreement; still asks the real-use check as a BUSINESS question; and stays under 150 lines. The old 'recommended answer' requirement for every question is replaced in the test.",
+      "files": [
+        "skills/interview/SKILL.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t03-closeout-draft"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t05-planner-split",
+      "goal": "Split skills/planner/SKILL.md, with no change in behavior, into SKILL.md (core task loop), start.md (approving and recording the plan) and closeout.md (close-out), with SKILL.md saying when to read each file from the skill's own folder (R23).",
+      "done_when": "skills/planner/SKILL.md, skills/planner/start.md and skills/planner/closeout.md each exist and are under 150 lines; SKILL.md names when to read start.md (before planning a brief) and closeout.md (after the last merge); every requirement phrase in today's test_planner_loop_and_closeout_contract is found in one of the three files, and the test checks each file; no rule from today's SKILL.md is dropped or reworded beyond moving it; the existing plugin tests still pass.",
+      "files": [
+        "skills/planner/SKILL.md",
+        "skills/planner/start.md",
+        "skills/planner/closeout.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t04-interview-skill"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t06-one-approval",
+      "goal": "Draft the brief and task list together for one owner approval and one planning PR (R9), make `/sousbot:run` handle no argument, a brief path or other text and `/sousbot:interview` stop after the planning PR (R10), and have the planner ask about effort instead of claiming it (R16).",
+      "done_when": "tests/test_plugin.py checks that: to-brief and to-tasks no longer ask for separate approvals but feed one summary (outcome, real-use check, agent defaults listed apart from owner decisions, task list with levels and dependencies, budget, checker warnings) with one explicit approval, where validation or silence is not approval; planner start.md commits brief, task list, decision records, CONTEXT.md changes and real-use status updates in one planning PR on a `plan/NNNN` branch from origin/main, never merges it, and confirms the owner merged it before the first task start; commands/run.md starts the interview in suggestion mode with no argument, runs an existing brief path as today, treats other text as the interview request, and never runs the argument as shell code; the interview skill, used alone, stops after the planning PR and names `/sousbot:run <brief>`; run.md and start.md ask once per session whether effort is high and never state a setting's value without evidence; every skill and planner file stays under 150 lines.",
+      "files": [
+        "commands/run.md",
+        "skills/planner/start.md",
+        "skills/to-brief/SKILL.md",
+        "skills/to-tasks/SKILL.md",
+        "skills/interview/SKILL.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t05-planner-split"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t07-planner-rules",
+      "goal": "Add the run-start, mid-brief and close-out planner rules: change course at a task boundary (R11), the proposed-issues table and one-line answer (R12), proposed issues are not work (R13), real-use status sync (R14), not blocking on the next brief (R15), expected answers in prompt descriptions (R17), proposed issues and labels at close-out (R19), map-issue upkeep (R20), and the plugin update and restart before the close-out.",
+      "done_when": "tests/test_plugin.py checks that: SKILL.md lets the running task reach its next stop point, starts no new task, updates the brief and unstarted tasks by a docs PR the owner merges, never redoes merged tasks, and puts a tag such as `CHECK: answer No` at the start of a command description when the owner must answer a prompt a set way; start.md lists open `proposed` issues as a table (number, kind, title, recommendation), takes a one-line answer, removes `proposed` from kept and folded issues, closes dropped ones with `gh issue close` and a reason, never builds from an unreviewed `proposed` issue, updates ticked briefs' Status to `Real use: confirmed <date>` in the planning PR, and starts a brief whose predecessor's real-use check is this run; closeout.md creates missing labels with `gh label create` using a `LABELS: answer Yes` tag, creates follow-ups with `gh issue create` labelled `proposed` plus `technical` or `business` with sources and recommendation, links an existing open issue instead of duplicating it, no longer asks approval per issue, edits the map issue with `gh issue edit` (Sequence ticks, Fog answers, corrected lines only) and lists each old and new line, asks the owner to tick an earlier brief's box when its check was this run, and, before the close-out, tells the owner to update the plugin and restart the planner session; each planner file stays under 150 lines.",
+      "files": [
+        "skills/planner/SKILL.md",
+        "skills/planner/start.md",
+        "skills/planner/closeout.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t06-one-approval"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t08-init-defaults",
+      "goal": "Have `sousbot init` write the seven default stop-files when it creates the `## sousbot` section, leave an existing section unchanged with a note naming missing defaults and no failure, document the defaults in the README, and add `gh issue close` (bare and ` *`, Bash and PowerShell) to init.ALLOW and sousbot's own .claude/settings.json (R22).",
+      "done_when": "init in an empty repo writes the section with `AGENTS.md`, `VISION.md`, `.claude/settings.json`, `.githooks/**`, `docs/briefs/**`, `docs/decisions/**` and `CONTEXT.md` as stop-files and an empty stop-commands list, and stoplist.py reads all seven back; a second run changes nothing; an existing section lacking some defaults is not changed, the note names the missing ones, and init exits 0 when nothing else fails; a section with every default gives no note; other init failures keep exit 1; init.ALLOW holds `Bash(gh issue close)`, `Bash(gh issue close *)`, `PowerShell(gh issue close)` and `PowerShell(gh issue close *)`; no rule ends in `:*`; the R7 test still shows .claude/settings.json equals init's lists plus `Bash(uv run sousbot *)` and `PowerShell(uv run sousbot *)`; the README names the default stop-files and why; the PR description gives the reason for the allow rule (R12 closes dropped proposed issues at every brief start).",
+      "files": [
+        "src/sousbot/init.py",
+        "tests/test_init.py",
+        ".claude/settings.json",
+        "README.md",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t07-planner-rules"],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t09-seed-memory",
+      "goal": "Seed sousbot's docs/decisions/ with one record per durable owner decision in briefs 0001 to 0003, in the R6 format, and a CONTEXT.md glossary of sousbot's terms, with a test that checks both (R8).",
+      "done_when": "docs/decisions/ holds records covering at least versioning, the shape of the real-use check, brief size, BUSINESS questions answered first, the go/stop levels and the PowerShell rule format; a new test checks every record has `Decision:`, `Reason:`, a valid YYYY-MM-DD `Date:`, `Decided by: owner` or `Decided by: agent default`, and `Source:`; every `Decided by: owner` record's Source names a brief's Owner decisions section; CONTEXT.md defines brief, task, go/stop level, stop file, real-use check, planner, runner, worker, handoff, brake, map issue and proposed issue, each with the document that defines it; no record or term names a person other than the owner's GitHub handle, a company, a private path or business data.",
+      "files": [
+        "docs/decisions/*.md",
+        "CONTEXT.md",
+        "tests/test_decisions.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t04-interview-skill", "t08-init-defaults"],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    }
+  ]
+}
