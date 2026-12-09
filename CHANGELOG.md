@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.42 - 2026-12-09
+
+- Replace branch-delete deny rules ending in `:*` with colon rules for `task/*`,
+  `plan/*`, `closeout/*` and `refs/heads/*`, plus the unconfirmed `:**` candidate,
+  in Bash and PowerShell. Narrow push allows to `task/*`, `plan/*` and `closeout/*`
+  and update this repo's settings to match init.
+- Test the rule lists, reject `:*` endings and check push cases with a stand-in
+  matcher. Claude Code's `:**` behavior still needs the R8 recheck.
+
 ## 0.0.41 - 2026-12-09
 
 - Brief 0002: add t08 after the R8 check on #62 found that the branch-delete rules
