@@ -215,6 +215,15 @@ def test_drafting_skills_feed_joint_approval(skill):
         assert obsolete not in body
 
 
+@pytest.mark.parametrize("skill", ["interview", "to-brief", "to-tasks"])
+def test_planning_handoff_is_relative_to_skill_base_directory(skill):
+    skill_dir = ROOT / "skills" / skill
+    body = " ".join(read(f"skills/{skill}/SKILL.md").split())
+    assert "`../planner/start.md` relative to this skill's base directory" in body
+    assert "skills/planner/start.md" not in body
+    assert (skill_dir / "../planner/start.md").resolve().is_file()
+
+
 def test_planner_one_approval_and_owner_merged_planning_pr():
     body = " ".join(read("skills/planner/start.md").split())
     for phrase in ["to-brief", "to-tasks", "drafted together", "sousbot tasks check",

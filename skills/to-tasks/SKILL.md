@@ -61,6 +61,6 @@ Explain what usable outcome the first brief delivers and how to check it in real
 before starting the second brief.
 If the checker is unavailable or fails, report that and do not claim the
 list is validated. Hand the checked task list, budget and every warning with the
-draft brief to `skills/planner/start.md` for one summary. Do not ask for separate
-approval: one explicit approval covers both drafts there.
+draft brief to `../planner/start.md` relative to this skill's base directory for
+one summary. Do not ask for separate approval: one explicit approval covers both drafts there.
 Validation or silence is not approval. Do not start tasks yourself.

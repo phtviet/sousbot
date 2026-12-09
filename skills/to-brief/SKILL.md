@@ -62,7 +62,8 @@ Real-use check: <Owner-decided real use, who checks it and what evidence counts.
 
 Check the draft brief against the settled answers and product vision. Pass it to
 to-tasks to draft the task list before approval. Feed both into one summary through
-`skills/planner/start.md`. Do not ask for separate approval: one explicit approval
+`../planner/start.md` relative to this skill's base directory.
+Do not ask for separate approval: one explicit approval
 covers both drafts there. Validation or silence is not approval. Leave both as drafts
 until approved; open questions and proposed choices are not approval.
 Do not start implementation.
