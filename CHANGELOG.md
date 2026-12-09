@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.49 - 2026-12-09
+
+- Fix the stall test's fake-worker timing race (#66): reserve its response
+  before logging the call that lets the test stop it. A deterministic test
+  interrupts at that boundary and checks that the next worker gets the next
+  response. The stall integration test also checks that the first worker is
+  stopped and the retry has a fresh process.
+
 ## 0.0.48 - 2026-12-09
 
 - Plan brief 0003, the planning flow: `docs/briefs/0003-planning-flow.md` and its
