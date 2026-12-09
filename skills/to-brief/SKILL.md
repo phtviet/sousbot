@@ -4,7 +4,7 @@ description: Write an owner-readable brief and testable contract from settled de
 ---
 
 Read AGENTS.md, VISION.md, the request, interview answers and existing briefs first.
-If a decision remains open, use interview before treating the brief as approved.
+If a decision remains open, use interview before completing the draft brief.
 Reuse the project's numbering; write `docs/briefs/NNNN-name.md` without overwriting
 another brief. Keep an existing brief's number when revising it.
 
@@ -60,6 +60,10 @@ Real-use check: <Owner-decided real use, who checks it and what evidence counts.
 (Filled in when the brief is broken into tasks.)
 ```
 
-Check the draft against the settled answers and product vision. Show the owner
-the brief and ask them to approve it. Leave it as a draft until they do; open
-questions and proposed choices are not approval. Do not start implementation.
+Check the draft brief against the settled answers and product vision. Pass it to
+to-tasks to draft the task list before approval. Feed both into one summary through
+`../planner/start.md` relative to this skill's base directory.
+Do not ask for separate approval: one explicit approval
+covers both drafts there. Validation or silence is not approval. Leave both as drafts
+until approved; open questions and proposed choices are not approval.
+Do not start implementation.

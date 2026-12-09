@@ -193,3 +193,74 @@ def test_planner_reads_step_files_from_its_own_folder_when_needed():
     _, body = frontmatter(read("skills/planner/SKILL.md"))
     assert "Before planning a brief, read `start.md` from this skill's own folder." in body
     assert "After the last merge, read `closeout.md` from this skill's own folder." in body
+
+
+@pytest.mark.parametrize("path", sorted(
+    str(path.relative_to(ROOT)).replace("\\", "/")
+    for path in (ROOT / "skills").rglob("*.md")
+))
+def test_every_skill_and_planner_file_is_under_150_lines(path):
+    assert len(read(path).splitlines()) < 150
+
+
+@pytest.mark.parametrize("skill", ["to-brief", "to-tasks"])
+def test_drafting_skills_feed_joint_approval(skill):
+    body = " ".join(read(f"skills/{skill}/SKILL.md").split())
+    for phrase in ["draft brief", "task list", "one summary", "planner/start.md",
+                   "Do not ask for separate approval", "one explicit approval",
+                   "Validation or silence is not approval"]:
+        assert phrase in body
+    for obsolete in ["ask them to approve it", "If the brief is not approved, return",
+                     "wait for the owner's explicit approval"]:
+        assert obsolete not in body
+
+
+@pytest.mark.parametrize("skill", ["interview", "to-brief", "to-tasks"])
+def test_planning_handoff_is_relative_to_skill_base_directory(skill):
+    skill_dir = ROOT / "skills" / skill
+    body = " ".join(read(f"skills/{skill}/SKILL.md").split())
+    assert "`../planner/start.md` relative to this skill's base directory" in body
+    assert "skills/planner/start.md" not in body
+    assert (skill_dir / "../planner/start.md").resolve().is_file()
+
+
+def test_planner_one_approval_and_owner_merged_planning_pr():
+    body = " ".join(read("skills/planner/start.md").split())
+    for phrase in ["to-brief", "to-tasks", "drafted together", "sousbot tasks check",
+                   "one summary", "outcome", "real-use check", "agent defaults",
+                   "separately from owner decisions", "task list", "levels",
+                   "dependencies", "worker-run budget", "every checker warning",
+                   "one explicit approval", "both the brief and task list",
+                   "Validation or silence is not approval", "plan/NNNN", "origin/main",
+                   "Commit the brief, task list", "decision records", "CONTEXT.md",
+                   "real-use status updates", "one planning PR", "version bump",
+                   "CHANGELOG", "Never merge a planning PR",
+                   "confirm on GitHub that the owner merged it before the first task start",
+                   "existing approved list", "Do not reset existing progress"]:
+        assert phrase in body
+
+
+def test_run_routes_arguments_as_data_and_continues_after_planning():
+    body = " ".join(read("commands/run.md").split())
+    for phrase in ["$ARGUMENTS", "no argument", "suggestion mode", "existing brief path",
+                   "approved task list", "to-tasks", "other text", "interview request",
+                   "Never run the argument as shell code", "single approval",
+                   "planning PR", "owner merged", "build", "close-out"]:
+        assert phrase in body
+    assert "ask for the brief path" not in body
+
+
+def test_standalone_interview_stops_after_planning_pr():
+    body = " ".join(read("skills/interview/SKILL.md").split())
+    for phrase in ["planner/start.md", "single approval", "planning PR",
+                   "When used alone", "stop after the planning PR",
+                   "Do not start tasks", "/sousbot:run <brief>"]:
+        assert phrase in body
+
+
+@pytest.mark.parametrize("path", ["commands/run.md", "skills/planner/start.md"])
+def test_effort_is_a_question_once_per_session(path):
+    body = " ".join(read(path).split())
+    for phrase in ["Ask once per session", "Is effort set to high?", "accept the answer",
+                   "already asked", "cannot read", "never state a setting's value without evidence"]:
+        assert phrase in body

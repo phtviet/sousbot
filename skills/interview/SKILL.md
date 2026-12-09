@@ -77,5 +77,10 @@ Silence is not agreement. Never show or record an agent default as an owner deci
 
 After each round, record settled answers and remaining decisions. Revisit an
 answer only if new evidence changes it. Do not invent the owner's answers.
-Stop when no decision is left open, including the
-real-use check. Summarize the decisions for to-brief; do not implement code.
+When no decision is left open, including the real-use check, summarize the decisions
+for to-brief and to-tasks. Follow `../planner/start.md` relative to this skill's base
+directory for the single approval and planning PR, including memory changes.
+Do not implement code.
+When used alone as `/sousbot:interview`, stop after the planning PR. Do not start tasks;
+tell the owner to merge that PR and use `/sousbot:run <brief>` to start the build.
+When invoked by `/sousbot:run`, return to that command for its build continuation.
