@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.41 - 2026-12-09
+
+- Brief 0002: add t08 after the R8 check on #62 found that the branch-delete rules
+  ending in `:*` never match (Claude Code reads a final `:*` as a trailing wildcard).
+  t08 replaces them with `:task/*`, `:plan/*`, `:closeout/*`, `:refs/heads/*` and a
+  candidate `:**`, narrows the push allow rules to `task/*`, `plan/*` and
+  `closeout/*`, and adds a test that no rule ends in `:*`. The R8 recheck of the
+  branch-delete and push lines follows t08's merge.
+
 ## 0.0.40 - 2026-12-08
 
 - Run plugin setup through uvx, check for the sousbot CLI, and report install
