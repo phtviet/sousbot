@@ -1,8 +1,36 @@
 import json
 from datetime import timedelta
+from io import StringIO
+
+import pytest
 
 from sousbot.stall import StallWatch
 from sousbot.state import now
+
+
+def test_fake_codex_reserves_response_before_call_can_trigger_stall(fake_codex, monkeypatch):
+    from fakes import fake_codex as program
+    from test_engine import PASS
+
+    fake_codex.set({"builder": [{"silent": True, "sleep": 60}, PASS]})
+    monkeypatch.setattr(program.sys, "stdin", StringIO("Role: builder\n"))
+    log = program.log
+
+    class WorkerStopped(Exception):
+        pass
+
+    def stop_when_call_is_visible(entry):
+        log(entry)
+        # Force the earliest point at which the stall test can see the call
+        # and kill the worker, before run_exec can execute its next statement.
+        assert len(fake_codex.calls("builder")) == 1
+        raise WorkerStopped
+
+    monkeypatch.setattr(program, "log", stop_when_call_is_visible)
+    with pytest.raises(WorkerStopped):
+        program.run_exec([])
+
+    assert program.take_response("builder") == PASS
 
 
 def event(path, kind, command=None, item_id="c"):
@@ -44,6 +72,7 @@ def test_command_limit_survives_new_events_and_updates(tmp_path):
 
 
 def test_stall_yields_and_retry_starts_a_fresh_worker(repo, fake_codex, monkeypatch):
+    from sousbot.background import pid_alive
     from sousbot.engine import apply_decision
     from test_engine import make_engine, PASS
 
@@ -65,8 +94,11 @@ def test_stall_yields_and_retry_starts_a_fresh_worker(repo, fake_codex, monkeypa
     assert "likely stall" in state["needs"]["detail"]
     assert state["needs"]["elapsed_s"] >= 600 and state["worker_pid"] is None
     assert engine.store.worker_runs_used() == 1
+    first_pid = fake_codex.calls("builder")[0]["pid"]
+    assert not pid_alive(first_pid)
     monkeypatch.setattr(StallWatch, "check", check)
     apply_decision(engine.store, "t1", {"decision": "retry"})
     state = engine.run()
     assert state["step"] == "push"
     assert len(fake_codex.calls("builder")) == 2
+    assert fake_codex.calls("builder")[1]["pid"] != first_pid

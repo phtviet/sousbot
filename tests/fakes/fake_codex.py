@@ -90,10 +90,12 @@ def run_exec(args: list) -> int:
     first = prompt.splitlines()[0] if prompt else ""
     role = first.split(":", 1)[1].strip() if first.startswith("Role:") else "unknown"
     workdir = Path(option(args, "--cd", "-C") or ".")
+    # Tests may stop the worker as soon as its call is visible. Reserve the
+    # response first so a fresh worker cannot consume the stopped one's turn.
+    response = take_response(role)
     log({"argv": args, "cwd": os.getcwd(), "role": role, "prompt": prompt, "pid": os.getpid(),
          "env": {k: v for k, v in os.environ.items()
                  if k.startswith(("UV_", "SOUSBOT_")) or k in ("PATH", "TEMP", "TMP")}})
-    response = take_response(role)
     if response.get("silent"):
         time.sleep(response.get("sleep", 0))
         return response.get("exit_code", 0)
