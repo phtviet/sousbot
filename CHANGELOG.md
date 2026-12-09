@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.53 - 2026-12-10
+
+- Split the planner skill into the core task loop, plan approval in `start.md`,
+  and close-out in `closeout.md`, preserving the existing rules verbatim. Read
+  the step files from the skill's own folder when needed.
+- Check each planner file's requirement phrases and length in the plugin tests.
+
 ## 0.0.52 - 2026-12-10
 
 - Make interview BUSINESS questions owner-first and keep TECHNICAL recommendations
