@@ -120,15 +120,22 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
              "with its evidence and a suggested test or rule. Do not invent repetitions.",
              "", "## Follow-ups", "",
              "Merge semantic duplicates too, retaining every source and detail.",
-             "For each item propose issue or skip, with a reason. Issues wait for owner approval;",
-             "create only approved issues and retain each skip reason in this close-out.", ""]
+             "Create each as an issue labelled `proposed` plus its kind, with its sources",
+             "and recommendation with a reason. Fill in the placeholders below.", ""]
     for finding, sources in merged.values():
         lines.append(f"- {finding} (sources: {', '.join(f'#{n}' for n in sources)}). "
-                     "Proposal: issue, pending owner approval; confirm scope and reason.")
+                     "Kind: [technical or business]. "
+                     "Recommendation: [keep, drop or fold into a brief; reason].")
     if not merged:
         lines.append("- No bullet findings found. Check the full evidence for prose findings.")
     lines += ["", "## Owner questions", "", "What is your estimate of hands-on minutes?",
               "", "## Map issue proposal", "", f"- [ ] in real use? {real_use}", "",
+              "Ask the owner to tick any earlier brief's box whose real-use check "
+              "is this brief's run.",
+              "", "## Map issue edits", "",
+              "- Sequence ticks: [old line -> new line]",
+              "- Fog answers: [old line -> new line, with answer link]",
+              "- Corrected lines: [old line -> new line]", "",
               "Door: two-way", "Blast radius: Close-out documentation and proposed follow-up work.",
               "", "## Suggested follow-ups", "", "- Owner reviews the proposals and confirms real use.",
               "", "## Full PR evidence", "",
