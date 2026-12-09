@@ -14,6 +14,21 @@ if unavailable, explain the needed setting and wait. Never weaken guards to cont
 Before planning a brief, read `start.md` from this skill's own folder.
 After the last merge, read `closeout.md` from this skill's own folder.
 
+When a command needs the owner to answer a permission prompt a specific way, the
+command's description starts with a short tag and the expected answer, such as
+`CHECK: answer No` or `LABELS: answer Yes`.
+
+## Change course at a task boundary
+
+When the owner asks for a change, let the running task reach its next stop, done or
+needs_planner point, and start no new task. Update the brief with an
+"Added during the run (date)" owner decision and update the tasks not yet started;
+show only the change for approval. Record any durable decision using the interview's
+memory rules, in the same planning docs PR that the owner merges. Confirm that merge
+on GitHub before continuing. Never redo merged tasks; anything already built that
+must change becomes a new task. A budget change still needs the owner.
+After a brief is closed, changes go into the next brief or into issues.
+
 ## Run one task at a time
 
 Use dependency order from the approved list. GitHub owns whether a task is merged.

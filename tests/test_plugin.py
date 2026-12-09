@@ -173,7 +173,7 @@ def test_to_tasks_shows_size_warning_and_suggests_a_cut_point():
     ("start.md", ["to-tasks", "explicit approval", "PR", "merged"]),
     ("closeout.md", [
         "sousbot closeout", "duplicates", "hands-on minutes", "VISION", "AGENTS.md",
-        "owner approval", "in real use?", "skip reason", "PR", "merged",
+        "owner approval", "in real use?", "recommendation", "PR", "merged",
     ]),
 ])
 def test_planner_loop_and_closeout_contract(filename, requirements):
@@ -264,3 +264,53 @@ def test_effort_is_a_question_once_per_session(path):
     for phrase in ["Ask once per session", "Is effort set to high?", "accept the answer",
                    "already asked", "cannot read", "never state a setting's value without evidence"]:
         assert phrase in body
+
+
+@pytest.mark.parametrize(("filename", "requirements"), [
+    ("SKILL.md", [
+        "running task reach its next stop, done or needs_planner point",
+        "start no new task", "Added during the run (date)", "tasks not yet started",
+        "show only the change for approval", "durable decision", "docs PR",
+        "owner merges", "Never redo merged tasks", "becomes a new task",
+        "budget change still needs the owner", "After a brief is closed",
+        "command's description starts", "CHECK: answer No", "LABELS: answer Yes",
+    ]),
+    ("start.md", [
+        "open issues labelled `proposed`", "table", "number, kind, title, recommendation",
+        "one-line answer", "technical as recommended; #44 into this brief",
+        "gh issue edit", "--remove-label proposed", "kept", "folded",
+        "gh issue close", "--comment", "reason", "link to the brief",
+        "Report each change", "no open `proposed` issues", "one line",
+        "Never build a brief or task from an unreviewed `proposed` issue",
+        "folded into an approved brief", "in real use?", "ticked",
+        "Real use: pending owner confirmation", "Real use: confirmed <date>",
+        "date you saw the tick unless the owner gives one", "planning PR",
+        "real-use check is this brief's run", "start this brief anyway",
+        "close-out", "tick the earlier box",
+    ]),
+    ("closeout.md", [
+        "gh label create", "missing", "`proposed`, `technical` or `business`",
+        "LABELS: answer Yes", "description starts", "gh issue create",
+        "labelled `proposed` plus its kind", "sources", "recommendation",
+        "keep, drop or fold", "reason", "existing open issue", "instead of creating a duplicate",
+        "Do not ask for owner approval per issue", "links every issue created or linked",
+        "gh issue edit", "Sequence", "Fog", "link to the answer", "only those lines",
+        "every other line of the owner's text", "old line, new line",
+        "close-out summary", "close-out PR description", "earlier brief",
+        "real-use check was this run", "tick the earlier brief's box",
+        "Before the close-out", "update the plugin", "restart the planner session",
+        "/sousbot:run <brief>", "new skills",
+    ]),
+])
+def test_planner_run_boundaries_and_follow_up_rules(filename, requirements):
+    body = " ".join(read(f"skills/planner/{filename}").split())
+    for requirement in requirements:
+        assert requirement in body
+
+
+def test_closeout_removes_per_issue_approval_and_keeps_real_use_exception():
+    body = " ".join(read("skills/planner/closeout.md").split())
+    for obsolete in ["Ask for owner approval before creating GitHub issues",
+                     "Create approved issues only", "reasoned issue-or-skip proposal"]:
+        assert obsolete not in body
+    assert "except when the next brief's run is the real-use check" in body

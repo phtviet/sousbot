@@ -10,6 +10,31 @@ and inspect its PRs before resuming. Do not reset existing progress or silently
 revise approved scope. If its list is missing, draft it with to-tasks and use the
 joint approval below, keeping the brief's settled decisions.
 
+## Review proposals and real use at a new brief's start
+
+Before selecting or planning new work, list the open issues labelled `proposed`
+in chat as a table with columns: number, kind, title, recommendation. Use
+`gh issue list --state open --label proposed` to find them and read their bodies.
+Take a one-line answer, for example "technical as recommended; #44 into this brief".
+Wait for the owner's review; silence is not agreement. Apply the answer on GitHub:
+
+- For kept issues, use `gh issue edit <number> --remove-label proposed`.
+- For dropped issues, use `gh issue close <number> --comment "<reason>"`, giving
+  the reason for dropping each one.
+- For folded issues, remove the label with `gh issue edit <number> --remove-label proposed`
+  and use `gh issue comment <number> --body "<link to the brief>"` once the link exists.
+
+Report each change. With no open `proposed` issues, say so in one line.
+Never build a brief or task from an unreviewed `proposed` issue. An issue still
+labelled `proposed` cannot drive work unless folded into an approved brief.
+
+Read the map issue's `in real use?` checkboxes. For each ticked box whose brief's
+Status still says `Real use: pending owner confirmation`, change it to
+`Real use: confirmed <date>` in the planning PR. Use the date you saw the tick unless
+the owner gives one. Do not make these status edits in a task or direct commit.
+When an earlier brief's real-use check is this brief's run, start this brief anyway
+and say why. At this brief's close-out, ask the owner to tick the earlier box.
+
 ## Approve and record the plan
 
 1. After the interview settles the decisions, use to-brief then to-tasks so the brief
