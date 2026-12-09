@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.0.44 - 2026-12-09
+
+- Close out brief 0002, safety for the first app (#55, #56, #57, #58, #60, #61,
+  #62, #64). Delivered:
+  - Map-issue notices: each local run state has an outbox id in every notice
+    marker; a waiting runner restarts an owner question's 30-minute reminder up to
+    twice; a 4xx from the map issue, other than a rate limit, ends the exit retry at
+    once with the issue number and status.
+  - Permission rules: `init` writes a named allow list instead of `Bash(git *)` and
+    `Bash(gh *)`, pushes only to `task/*`, `plan/*` and `closeout/*`, and writes
+    every deny rule for both Bash and PowerShell, including branch deletes. The R8
+    check with Claude Code's real matcher, and its recheck after t08, confirmed the
+    rules in both tools.
+  - Hooks and setup: the plugin's hooks and `/sousbot:setup` run through
+    `uvx --from "${CLAUDE_PLUGIN_ROOT}"`, so they work without the sousbot command
+    installed. Setup names a missing CLI with its install command, warns on a
+    CLI/plugin version mismatch and gives stable Codex install advice.
+- Status Done records delivery. Real use waits for the owner's check on brief 0003.
+
 ## 0.0.43 - 2026-12-09
 
 - Remove the unconfirmed marks from init's comment and the README: the R8

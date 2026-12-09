@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.0.x (patch bumps only; 0.1.0 follows brief 0003)
+Status: Done | Version: 0.0.44 | Task PRs: #55, #56, #57, #58, #60, #61, #62, #64 | Real use: pending owner confirmation
 
 # Brief: make sousbot safe for the first app
 
