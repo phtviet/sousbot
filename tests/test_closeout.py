@@ -59,11 +59,43 @@ def test_draft_gathers_all_prs_merges_duplicates_and_keeps_sources(evidence):
     assert "Unrelated" not in draft and "Ignore this" not in proposals
     assert "repos/acme/app/issues/9/comments" in calls
     for text in ["CHANGELOG", "VISION", "retro", "suggested test or rule",
-                 "hands-on minutes", "owner approval", "skip reason",
+                 "hands-on minutes", "VISION and AGENTS.md changes wait for owner approval",
                  "- [ ] in real use? The owner uses the report each week.",
                  "Door: two-way", "Blast radius:", "## Suggested follow-ups"]:
         assert text in draft
     assert (root / "brief.md").read_text().startswith("Status: Planned")
+
+
+def test_draft_proposes_each_finding_and_map_edits(evidence):
+    from sousbot.closeout import draft_closeout
+
+    root, path, _ = evidence
+    draft = draft_closeout(root, path, "1.0.0")
+    followups = draft.split("## Follow-ups\n", 1)[1].split("\n## ", 1)[0]
+    assert "Create each as an issue labelled `proposed` plus its kind" in followups
+    for finding, sources in [
+        ("Add export.", "#1, #2"),
+        ("Check totals across currencies", "#2"),
+        ("Keep old attempt", "#9"),
+    ]:
+        assert (
+            f"- {finding} (sources: {sources}). "
+            "Kind: [technical or business]. "
+            "Recommendation: [keep, drop or fold into a brief; reason]."
+        ) in followups
+    proposals = draft.split("## Full PR evidence", 1)[0].lower()
+    for obsolete in ["issues wait for owner approval", "issue or skip",
+                     "pending owner approval", "create only approved issues"]:
+        assert obsolete not in proposals
+    edits = draft.split("## Map issue edits\n", 1)[1].split("\n## ", 1)[0]
+    for placeholder in ["Sequence ticks: [old line -> new line]",
+                        "Fog answers: [old line -> new line, with answer link]",
+                        "Corrected lines: [old line -> new line]"]:
+        assert placeholder in edits
+    assert (
+        "Ask the owner to tick any earlier brief's box whose real-use check "
+        "is this brief's run."
+    ) in draft
 
 
 def test_closeout_refuses_until_every_task_merged(evidence, monkeypatch):
@@ -117,11 +149,23 @@ def test_ignores_prs_from_forks_or_other_bases(evidence, monkeypatch, repo, base
 
 def test_cli_draft_is_read_only(evidence, monkeypatch, capsys):
     root, path, _ = evidence
+    fake_list = github.api_list
+    methods = []
+
+    def api(endpoint, *, method="GET", **kwargs):
+        methods.append(method)
+        assert method not in {"POST", "PATCH", "PUT", "DELETE"}
+        assert method == "GET"
+        return fake_list(endpoint)
+
+    monkeypatch.setattr(github, "api_list", API_LIST)
+    monkeypatch.setattr(github, "gh_api", api)
     monkeypatch.setattr(cli, "find_repo_root", lambda start: root)
     with pytest.raises(SystemExit) as exc:
         cli.main(["closeout", str(path), "--version", "1.0.0"])
     assert exc.value.code == 0
     assert "Status: Done" in capsys.readouterr().out
+    assert methods and set(methods) == {"GET"}
 
 
 def test_missing_real_use_check_refuses(evidence):

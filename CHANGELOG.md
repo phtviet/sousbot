@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.51 - 2026-12-10
+
+- Draft every close-out finding as an issue labelled `proposed` plus its kind,
+  with sources and kind and recommendation placeholders. Replace the separate
+  issue approval wording with instructions to create each issue.
+- Add map issue edit placeholders and a reminder to ask the owner to tick earlier
+  briefs whose real-use check is the current run. `sousbot closeout` stays read-only.
+
 ## 0.0.50 - 2026-12-09
 
 - Warn when `sousbot tasks check` sees more than 6 tasks, without failing an
