@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.47 - 2026-12-09
+
+- AGENTS.md: `src/sousbot/init.py` and `src/sousbot/hooks.py` become stop-files.
+  `init.py` writes every app repo's permission rules and stop-files, and `hooks.py`
+  is the plugin hooks' logic; a change to either now needs a person's merge.
+
 ## 0.0.46 - 2026-12-09
 
 - AGENTS.md: `docs/decisions/**` and `CONTEXT.md` become stop-files. Later interviews

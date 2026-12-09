@@ -51,5 +51,7 @@ stop-files:
 - `src/sousbot/brakes.py`
 - `src/sousbot/merge.py`
 - `src/sousbot/codex_review.py`
+- `src/sousbot/init.py`
+- `src/sousbot/hooks.py`
 
 stop-commands:
