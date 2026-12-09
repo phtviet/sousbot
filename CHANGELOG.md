@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.50 - 2026-12-09
+
+- Warn when `sousbot tasks check` sees more than 6 tasks, without failing an
+  otherwise valid list. The to-tasks skill shows the warning and suggests a cut
+  point into two briefs with real use in between.
+
 ## 0.0.49 - 2026-12-09
 
 - Fix the stall test's fake-worker timing race (#66): reserve its response

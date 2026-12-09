@@ -126,6 +126,13 @@ def test_run_loads_planner_with_brief_argument():
     assert "planner" in body and "high effort" in body and "auto mode" in body
 
 
+def test_to_tasks_shows_size_warning_and_suggests_a_cut_point():
+    body = read("skills/to-tasks/SKILL.md")
+    assert "warning: N tasks (more than 6); consider splitting into two briefs with real use in between" in body
+    for requirement in ["Show the warning", "suggest a cut point", "two briefs", "real use in between"]:
+        assert requirement in body
+
+
 def test_planner_loop_and_closeout_contract():
     text = read("skills/planner/SKILL.md")
     metadata, body = frontmatter(text)

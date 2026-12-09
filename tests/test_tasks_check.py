@@ -34,6 +34,19 @@ def test_valid_list_has_no_errors() -> None:
     assert check_task_list(data, STOP_FILES) == []
 
 
+@pytest.mark.parametrize("count", [6, 7, 8])
+def test_task_count_warning_is_not_an_error(count: int) -> None:
+    data = task_list(*(task(f"t{i}") for i in range(count)))
+    warnings: list[str] = []
+    assert check_task_list(data, STOP_FILES, warnings=warnings) == []
+    expected = (
+        f"warning: {count} tasks (more than 6); consider splitting into two briefs "
+        "with real use in between"
+    )
+    assert warnings == ([expected] if count > 6 else [])
+    assert check_task_list(data, STOP_FILES) == []
+
+
 @pytest.mark.parametrize("field", ["id", "goal", "done_when", "test_command", "level", "files"])
 @pytest.mark.parametrize("value", ["missing", "", "   ", []])
 def test_missing_or_empty_field(field: str, value: object) -> None:
@@ -189,6 +202,37 @@ def test_cli_valid_list(tmp_path: Path) -> None:
     result = run_check(path, repo)
     assert result.returncode == 0
     assert result.stdout == "2 tasks OK\n"
+
+
+@pytest.mark.parametrize("count", [6, 7])
+def test_cli_task_count_warning(tmp_path: Path, count: int) -> None:
+    repo = make_repo(tmp_path)
+    path = repo / "docs" / "briefs" / "0001-tasks.json"
+    path.write_text(
+        json.dumps(task_list(*(task(f"t{i}") for i in range(count)))), encoding="utf-8",
+    )
+    result = run_check(path, repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    warning = (
+        f"warning: {count} tasks (more than 6); consider splitting into two briefs "
+        "with real use in between\n"
+    )
+    assert result.stdout == (warning if count > 6 else "") + f"{count} tasks OK\n"
+
+
+def test_cli_task_count_warning_keeps_errors(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    path = repo / "docs" / "briefs" / "0001-tasks.json"
+    data = task_list(task("broken", goal=""), *(task(f"t{i}") for i in range(6)))
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = run_check(path, repo)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        "warning: 7 tasks (more than 6); consider splitting into two briefs "
+        "with real use in between\n"
+    ) in result.stdout
+    assert "task broken, field goal: missing or empty\n" in result.stdout
+    assert "tasks OK" not in result.stdout
 
 
 def test_cli_wide_task_warns_and_passes(tmp_path: Path) -> None:
