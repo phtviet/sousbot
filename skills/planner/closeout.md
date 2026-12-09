@@ -36,7 +36,10 @@ Keep VISION and AGENTS.md unchanged. Put the following proposals in the PR descr
 - Door, Blast radius and Suggested follow-ups as required by AGENTS.md.
 - The owner's estimate of hands-on minutes, marked pending until answered.
 
-Check for an existing open issue tracking each follow-up. Link that issue with all
+Use `gh issue list --state open --limit 1000` to check for an existing open issue
+tracking each follow-up. If the number returned equals the limit, tell the owner
+the list may be incomplete. Do not present it as complete or conclude that no
+duplicate exists until all open issues are retrieved. Link that issue with all
 sources instead of creating a duplicate. Create each other follow-up with
 `gh issue create`, labelled `proposed` plus its kind (`technical` or `business`),
 with the finding, sources and recommendation in the body. Do not ask for owner approval per issue.

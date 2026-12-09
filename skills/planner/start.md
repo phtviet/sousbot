@@ -14,7 +14,9 @@ joint approval below, keeping the brief's settled decisions.
 
 Before selecting or planning new work, list the open issues labelled `proposed`
 in chat as a table with columns: number, kind, title, recommendation. Use
-`gh issue list --state open --label proposed` to find them and read their bodies.
+`gh issue list --state open --label proposed --limit 1000` to find them and read their bodies.
+If the number returned equals the limit, tell the owner the list may be incomplete.
+Do not present it as complete or request review until all proposals are retrieved.
 Take a one-line answer, for example "technical as recommended; #44 into this brief".
 Wait for the owner's review; silence is not agreement. Apply the answer on GitHub:
 

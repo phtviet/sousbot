@@ -314,3 +314,23 @@ def test_closeout_removes_per_issue_approval_and_keeps_real_use_exception():
                      "Create approved issues only", "reasoned issue-or-skip proposal"]:
         assert obsolete not in body
     assert "except when the next brief's run is the real-use check" in body
+
+
+@pytest.mark.parametrize("filename", sorted(
+    path.name for path in (ROOT / "skills/planner").glob("*.md")
+))
+def test_planner_issue_lists_have_explicit_limits(filename):
+    body = " ".join(read(f"skills/planner/{filename}").split())
+    for command in re.findall(r"gh issue list\b[^`]*", body):
+        assert re.search(r"--limit\s+[1-9]\d*\b", command), command
+
+
+@pytest.mark.parametrize(("filename", "command"), [
+    ("start.md", "gh issue list --state open --label proposed --limit 1000"),
+    ("closeout.md", "gh issue list --state open --limit 1000"),
+])
+def test_planner_reports_issue_list_limit_before_claiming_completeness(filename, command):
+    body = " ".join(read(f"skills/planner/{filename}").split())
+    for phrase in [command, "number returned equals the limit", "tell the owner",
+                   "list may be incomplete", "Do not present it as complete"]:
+        assert phrase in body
