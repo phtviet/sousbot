@@ -8,8 +8,15 @@ import re
 from pathlib import Path
 
 from sousbot.gitops import git
+from sousbot.stoplist import parse_config
 
-SECTION = "## sousbot\n\nstop-files:\n\nstop-commands:\n"
+DEFAULT_STOP_FILES = (
+    "AGENTS.md", "VISION.md", ".claude/settings.json", ".githooks/**",
+    "docs/briefs/**", "docs/decisions/**", "CONTEXT.md",
+)
+SECTION = ("## sousbot\n\nstop-files:\n"
+           + "".join(f"- `{name}`\n" for name in DEFAULT_STOP_FILES)
+           + "\nstop-commands:\n")
 # Kept here so installed wheels can initialize other repositories too.
 PRE_PUSH = '''#!/bin/sh
 # Blocks pushes to main or master from this clone. Enabled with:
@@ -30,6 +37,7 @@ _ALLOW_BARE = (
     "gh pr view", "gh pr list", "gh pr checks", "gh pr diff", "gh pr create",
     "gh pr comment", "gh run view", "gh run list",
     "gh issue view", "gh issue list", "gh issue comment", "gh issue create", "gh issue edit",
+    "gh issue close",
 )
 ALLOW = [
     f"{tool}({command})" for tool in _TOOLS for command in (
@@ -161,10 +169,13 @@ def initialize(root: Path) -> int:
     agents = root / "AGENTS.md"
     old = agents.read_text(encoding="utf-8") if agents.exists() else ""
     section = re.search(r"^## sousbot[ \t]*(?:\n|\Z).*?(?=^## |\Z)", old, re.M | re.S)
-    if section and section.group().strip() != SECTION.strip():
-        difference(agents, old, old[:section.start()] + SECTION + old[section.end():])
-        ok = False
-    elif not section:
+    if section:
+        existing = parse_config(section.group()).stop_files
+        missing = [name for name in DEFAULT_STOP_FILES if name not in existing]
+        if missing:
+            print("note: AGENTS.md: existing sousbot section lacks default stop-files: "
+                  + ", ".join(missing) + "; kept existing section")
+    else:
         write_changed(agents, old + ("\n\n" if old and not old.endswith("\n\n") else "") + SECTION)
     ignore = root / ".gitignore"
     old = ignore.read_text(encoding="utf-8") if ignore.exists() else ""

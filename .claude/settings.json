@@ -157,6 +157,8 @@
       "Bash(gh issue create *)",
       "Bash(gh issue edit)",
       "Bash(gh issue edit *)",
+      "Bash(gh issue close)",
+      "Bash(gh issue close *)",
       "PowerShell(sousbot *)",
       "PowerShell(git rev-parse *)",
       "PowerShell(git branch --show-current)",
@@ -209,6 +211,8 @@
       "PowerShell(gh issue create *)",
       "PowerShell(gh issue edit)",
       "PowerShell(gh issue edit *)",
+      "PowerShell(gh issue close)",
+      "PowerShell(gh issue close *)",
       "Bash(uv run sousbot *)",
       "PowerShell(uv run sousbot *)"
     ]

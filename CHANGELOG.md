@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.56 - 2026-12-10
+
+- Give new sousbot sections seven default stop-files protecting safety and
+  planning files. Keep existing sections unchanged and note missing defaults
+  without failing init.
+- Allow bare and argument forms of `gh issue close` in Bash and PowerShell,
+  because brief starts close dropped proposed issues (R12).
+
 ## 0.0.55 - 2026-12-10
 
 - Change course at task boundaries through an owner-merged docs PR, preserving
