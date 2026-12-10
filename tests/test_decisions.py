@@ -6,6 +6,10 @@ import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Records 0001 to SEED_LAST were seeded from briefs 0001 to 0003 (brief 0003, R8).
+SEED_LAST = 60
+BRIEF_OWNER_DECISIONS = r"\.\./briefs/(\d{4})-[a-z0-9-]+\.md#owner-decisions"
+PLANNING_PR = r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+"
 TERMS = (
     "brief", "task", "go/stop level", "stop file", "real-use check",
     "planner", "runner", "worker", "handoff", "brake", "map issue",
@@ -23,6 +27,8 @@ def links(text, parent):
     targets = re.findall(r"\]\(([^)]+)\)", text)
     assert targets, "A document source link is required"
     for target in targets:
+        if re.fullmatch(PLANNING_PR, target):
+            continue  # a planning PR on GitHub; nothing local to check
         filename, _, anchor = target.partition("#")
         path = (parent / filename).resolve()
         assert path.is_relative_to(ROOT), target
@@ -48,9 +54,15 @@ def test_decision_records_have_fields_and_sources():
         assert fields["Decided by"] in {"owner", "agent default"}, path
         sources = links(fields["Source"], path.parent)
         if fields["Decided by"] == "owner":
-            assert "Owner decisions" in fields["Source"], path
-            assert any(re.fullmatch(r"../briefs/000[123]-[a-z-]+\.md#owner-decisions", s)
-                       for s in sources), path
+            if int(path.name[:4]) <= SEED_LAST:
+                # Seeded records: only briefs 0001 to 0003's Owner decisions count.
+                assert any((m := re.fullmatch(BRIEF_OWNER_DECISIONS, s))
+                           and 1 <= int(m[1]) <= 3 for s in sources), path
+            else:
+                # Later records: any brief's Owner decisions, or the planning PR
+                # where the owner answered (skills/interview/SKILL.md).
+                assert any(re.fullmatch(BRIEF_OWNER_DECISIONS, s) or re.fullmatch(PLANNING_PR, s)
+                           for s in sources), path
         for name, reverse in (("Supersedes", "Superseded by"),
                               ("Superseded by", "Supersedes")):
             for value in re.findall(rf"^{name}: (.+)$", text, re.M):
@@ -79,3 +91,14 @@ def test_context_defines_terms_with_document_sources():
         assert source, term
         links(source[1], ROOT)
         links(definition, ROOT)
+
+
+def test_later_owner_records_may_cite_any_brief_or_a_planning_pr():
+    later = (r"[0004-x.md: Owner decisions](../briefs/0004-x.md#owner-decisions)",
+             r"[planning PR](https://github.com/acme/app/pull/90)")
+    for source in later:
+        targets = re.findall(r"\]\(([^)]+)\)", source)
+        assert any(re.fullmatch(BRIEF_OWNER_DECISIONS, t) or re.fullmatch(PLANNING_PR, t)
+                   for t in targets), source
+    seeded_only = re.fullmatch(BRIEF_OWNER_DECISIONS, "../briefs/0004-x.md#owner-decisions")
+    assert seeded_only and int(seeded_only[1]) > 3  # allowed later, refused for seeded records

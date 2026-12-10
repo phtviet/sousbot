@@ -7,6 +7,9 @@
   and preserve the replaced follow-up policy with supersession links.
 - Check decision fields, dates, owner source sections, document links and required
   glossary terms offline.
+- Decision-record test: the briefs 0001 to 0003 rule applies only to the seeded
+  records (0001 to 0060); later owner records may cite any brief's Owner decisions or
+  the planning PR. Records 0036 and 0038 no longer carry reasons the owner did not give.
 
 ## 0.0.56 - 2026-12-10
 
