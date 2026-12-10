@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.57 - 2026-12-10
+
+- Seed sourced decision records from briefs 0001 to 0003 and a glossary of planning
+  and runner terms. Distinguish owner answers from contract-derived agent defaults
+  and preserve the replaced follow-up policy with supersession links.
+- Check decision fields, dates, owner source sections, document links and required
+  glossary terms offline.
+
 ## 0.0.56 - 2026-12-10
 
 - Give new sousbot sections seven default stop-files protecting safety and
