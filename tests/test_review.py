@@ -61,7 +61,9 @@ def report(priorities=()):
 
 
 @pytest.mark.parametrize("text", [None, "No verdict", "## Planner verdict\n\n## Next\nProceed", "## Planner verdict\n   \n",
-                                  "```md\n## Planner verdict\nProceed\n```", "## Planner verdict\n<!-- pending -->"])
+                                  "```md\n## Planner verdict\nProceed\n```", "## Planner verdict\n<!-- pending -->",
+                                  "## Planner verdict\n<!--\n## Example\n-->",
+                                  "<!--\n## Planner verdict\n-->\nProceed."])
 def test_refuses_before_external_calls(checkpoint, review_gh, fake_codex, text, capsys):
     if text is None:
         checkpoint.unlink()

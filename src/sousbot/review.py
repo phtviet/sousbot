@@ -36,13 +36,13 @@ Checkpoint file: {checkpoint}
 
 def has_verdict(text: str) -> bool:
     """Only content inside the named level-two section counts as a verdict."""
-    # Code fences cannot supply a heading or a verdict outside their section.
+    # Comments and code fences cannot supply headings or verdict content.
     text = re.sub(r"(?ms)^\s*(`{3,}|~{3,})[^\n]*\n.*?^\s*\1\s*$", "", text)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     match = re.search(r"(?m)^## Planner verdict\s*$", text)
     if match is None:
         return False
     section = re.split(r"(?m)^#{1,2}(?:\s|$)", text[match.end():], maxsplit=1)[0]
-    section = re.sub(r"<!--.*?-->", "", section, flags=re.S)
     return bool(section.strip())
 
 
