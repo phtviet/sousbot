@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.0.48 for the planning PR, then a patch bump per task
+Status: Done | Version: 0.0.58 | Task PRs: #75, #76, #77, #78, #79, #80, #81, #82, #83 | Real use: pending owner confirmation
 
 # Brief: the planning flow
 
