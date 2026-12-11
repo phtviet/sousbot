@@ -75,6 +75,39 @@ def test_refuses_before_external_calls(checkpoint, review_gh, fake_codex, text, 
     assert "missing checkpoint file" in output if text is None else "Planner verdict" in output
 
 
+@pytest.mark.parametrize("text", [
+    "<!--\n## Planner verdict\n-->\nProceed.\n",
+    "```markdown\n## Planner verdict\nProceed\n````\n",
+    "```markdown\n## Planner verdict\nProceed\n",
+    "~~~markdown\n## Planner verdict\nProceed\n~~~\n",
+    "Example checkpoint:\n\n```markdown\n## Planner verdict\n```\n",
+    "## Planner verdict\n```markdown\nProceed\n````\n",
+    "## Planner verdict\n~~~\nProceed\n",
+], ids=["commented-heading", "longer-closing-fence", "unclosed-fence",
+        "tilde-fence", "quoted-heading-only", "fenced-content", "unclosed-content"])
+def test_refuses_hidden_verdict(checkpoint, review_gh, fake_codex, text):
+    checkpoint.write_text(text)
+    assert invoke(checkpoint) == 2
+    assert not review_gh.exists()
+    assert fake_codex.calls() == []
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("## Planner verdict\nProceed.\n", True),
+    ("```\n## Planner verdict\nExample\n````\n## Planner verdict\nProceed.", True),
+    ("~~~~\n~~~\n## Planner verdict\nExample\n~~~~\n", False),
+    ("```\n~~~\n## Planner verdict\nExample\n```\n", False),
+    ("## Planner verdict\n```\n## Example\n```\nProceed.", True),
+    ("## Planner verdict\n<!--\npending\n-->\nProceed.", True),
+    ("## Planner verdict\n## Next\nProceed.", False),
+    ("## Planner verdict\n# Next\nProceed.", False),
+])
+def test_verdict_section_boundaries(text, expected):
+    from sousbot.review import has_verdict
+
+    assert has_verdict(text) is expected
+
+
 def test_prepare_copies_map_citations_and_all_comments(checkpoint, review_gh, fake_codex, capsys):
     assert invoke(checkpoint, "--prepare-only") == 0
     output = capsys.readouterr().out

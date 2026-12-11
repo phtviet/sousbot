@@ -36,14 +36,27 @@ Checkpoint file: {checkpoint}
 
 def has_verdict(text: str) -> bool:
     """Only content inside the named level-two section counts as a verdict."""
-    # Comments and code fences cannot supply headings or verdict content.
-    text = re.sub(r"(?ms)^\s*(`{3,}|~{3,})[^\n]*\n.*?^\s*\1\s*$", "", text)
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
-    match = re.search(r"(?m)^## Planner verdict\s*$", text)
-    if match is None:
-        return False
-    section = re.split(r"(?m)^#{1,2}(?:\s|$)", text[match.end():], maxsplit=1)[0]
-    return bool(section.strip())
+    text = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.S)
+    fence = ""
+    in_verdict = False
+    for line in text.splitlines():
+        if fence:
+            # A shorter run or the other fence character cannot close a block.
+            if re.fullmatch(r" {0,3}" + re.escape(fence[0]) +
+                            r"{" + str(len(fence)) + r",}[ \t]*", line):
+                fence = ""
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening.group(1)
+            continue
+        if not in_verdict:
+            in_verdict = bool(re.fullmatch(r"## Planner verdict\s*", line))
+        elif re.match(r"#{1,2}(?:\s|$)", line):
+            return False
+        elif line.strip():
+            return True
+    return False
 
 
 def _entry(item: dict) -> str:
