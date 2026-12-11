@@ -93,6 +93,12 @@ R4 and R5 touch harm 5 (a reviewer changes a file). R8 to R11 touch harm 5.
   agent. Codex's GitHub review raised it as a P1 on #95 after the runner had stopped
   t02; the owner fixed it by hand on #95's branch (758a74e), and
   `claude plugin validate .` passed. R5 and its test now say so. (R5)
+- Added during the run (2026-12-12): `docs/brief-review.md` gains a check: "A
+  requirement that relies on an outside tool's format or behavior (a manifest key, a
+  CLI flag, a permission rule syntax) cites the documentation it comes from, or is
+  marked unverified with a manual check." Reason: two requirements were wrong about an
+  outside tool and passed review, brief 0002's permission rules ending in `:*` and
+  this brief's `agents` folder entry. t03 adds it. (R6)
 
 ### Agent defaults
 These were chosen by the planner, not the owner; the owner may change any of them.
@@ -192,8 +198,11 @@ For agents: build and review against this. It may be as long as it needs to be.
    repo, real data, a live write); does anything in the checkpoint text or the planning
    PR's title, description and files name a private person, company, project, path or
    business detail (the repo is public); are the brief's Owner decisions written out in
-   full rather than as issue pointers; are BUSINESS questions shown without a pick. It
-   says that it grows from each close-out's retro, through the close-out PR.
+   full rather than as issue pointers; are BUSINESS questions shown without a pick;
+   does every requirement that relies on an outside tool's format or behavior (a
+   manifest key, a CLI flag, a permission rule syntax) cite the documentation it comes
+   from, or is it marked unverified with a manual check. It says that it grows from
+   each close-out's retro, through the close-out PR.
 7. The to-brief template's Owner decisions placeholder says to write each decision out
    in full; an issue number may be cited as the source but never stands in for the
    decision, because workers cannot read issues.
@@ -270,7 +279,9 @@ For agents: build and review against this. It may be as long as it needs to be.
   "no findings", no edits, and nothing else under `.sousbot/`; the manifest's `agents`
   key is a list of existing `./agents/*.md` files that includes every agent file.
 - **R6, R7:** phrase checks on `docs/brief-review.md` (each checklist item, the
-  public-repo naming check, owner decisions in full) and on the to-brief template.
+  public-repo naming check, owner decisions in full, outside-tool requirements cite
+  their documentation or are marked unverified with a manual check) and on the to-brief
+  template.
 - **R1 to R3, R8 to R12:** phrase checks on `skills/planner/review.md` and the files
   that point to it: the checkpoint list, the folder layout, the verdict written first,
   both commands, the subagent name, the triage table rows, the business-dispute rule,

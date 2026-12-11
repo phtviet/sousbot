@@ -6,6 +6,9 @@
   manifest lists the agent file (`"agents": ["./agents/plan-reviewer.md"]`), not its
   folder, since the key accepts only `.md` files. Added during the run as an owner
   decision, after Codex's review on #95 and the owner's fix in 758a74e.
+- Brief 0004 R6 and t03: `docs/brief-review.md` also checks that a requirement relying
+  on an outside tool's format or behavior cites its documentation, or is marked
+  unverified with a manual check. New decision record 0064.
 
 ## 0.0.61 - 2026-12-12
 
