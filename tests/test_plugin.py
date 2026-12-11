@@ -42,11 +42,18 @@ def test_manifest_paths_version_and_default_hooks():
     assert plugin["version"] == project["version"]
     locked = tomllib.loads(read("uv.lock"))["package"]
     assert next(p for p in locked if p["name"] == "sousbot")["version"] == project["version"]
-    for key, expected in [("commands", "commands"), ("skills", "skills"),
-                          ("agents", "agents")]:
+    for key, expected in [("commands", "commands"), ("skills", "skills")]:
         assert plugin[key].startswith("./")
         assert (ROOT / plugin[key]).resolve() == ROOT / expected
         assert (ROOT / plugin[key]).is_dir()
+    # The manifest's agents key replaces the default agents/ scan and accepts only
+    # .md files, not directories (Claude Code plugin manifest reference).
+    agents = plugin["agents"]
+    assert isinstance(agents, list) and agents
+    for entry in agents:
+        assert entry.startswith("./agents/") and entry.endswith(".md")
+        assert (ROOT / entry).is_file()
+    assert sorted(agents) == sorted(f"./agents/{p.name}" for p in (ROOT / "agents").glob("*.md"))
     # Claude loads this conventional location automatically. Declaring it again
     # in plugin.json would register the same guards twice.
     assert "hooks" not in plugin

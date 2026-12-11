@@ -5,8 +5,9 @@
 - Add the `plan-reviewer` plugin agent with only Read, Grep and Glob. Review
   checkpoint scope and feasibility using the allowed files, report priorities
   with evidence or "no findings", and edit nothing.
-- Register the agents folder in the plugin manifest and check the agent's tools,
-  reading limits, focus questions and reporting rules offline.
+- Register the plan-reviewer agent file in the plugin manifest (agents entries
+  must be .md files) and check the agent's tools, reading limits, focus
+  questions and reporting rules offline.
 
 ## 0.0.60 - 2026-12-12
 
