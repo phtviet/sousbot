@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.60 - 2026-12-12
+
+- Add `sousbot review` for planner checkpoints: require a verdict first, copy the
+  map issue and cited issues or PRs with comments, then run Codex read-only with
+  no network and high effort. Support preparation without a review and a
+  configurable timeout (540 seconds by default).
+- Validate findings before saving reports, refuse existing reports, keep failure
+  logs, and print counts by priority. Reviews do not use the worker-run budget.
+- Document checkpoint reviews and test the command offline with fake tools.
+
 ## 0.0.59 - 2026-12-11
 
 - Plan brief 0004, independent review at every owner checkpoint

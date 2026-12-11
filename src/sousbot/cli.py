@@ -170,12 +170,24 @@ def cmd_closeout(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_review(args: argparse.Namespace) -> int:
+    from sousbot.review import review_checkpoint
+
+    return review_checkpoint(args.checkpoint, prepare_only=args.prepare_only, timeout=args.timeout)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sousbot")
     parser.add_argument(
         "--version", action="version", version=f"sousbot {version('sousbot')}"
     )
     commands = parser.add_subparsers(dest="command")
+
+    review = commands.add_parser("review", help="review a planner checkpoint (R4)")
+    review.add_argument("checkpoint", type=Path)
+    review.add_argument("--prepare-only", action="store_true", help="copy issues without running Codex")
+    review.add_argument("--timeout", type=float, default=540, help="seconds (default 540)")
+    review.set_defaults(func=cmd_review)
 
     closeout = commands.add_parser("closeout", help="draft close-out proposals from GitHub (R23)")
     closeout.add_argument("tasks_file", type=Path)
