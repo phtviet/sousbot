@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.0.58 - 2026-12-11
+
+- Close out brief 0003, the planning flow (#75, #76, #77, #78, #79, #80, #81, #82,
+  #83). Delivered:
+  - Entry and approval: `/sousbot:run` with no argument suggests what to build, with
+    a request starts the interview, and with a brief path runs that brief. The brief
+    and its task list get one approval and one owner-merged planning PR.
+  - Interview: BUSINESS questions come without a pick until the owner answers;
+    TECHNICAL questions keep the recommendation first. It drafts what the files
+    settle, checks one outcome per brief, and keeps `CONTEXT.md` and
+    `docs/decisions/` (seeded with 60 records from briefs 0001 to 0003).
+  - Planner: split into `SKILL.md`, `start.md` and `closeout.md`. Run start reviews
+    `proposed` issues in one line and syncs real-use status; close-out creates
+    follow-ups as `proposed` issues and keeps the map issue current. It asks about
+    effort instead of claiming it, and tags commands whose prompt needs a set answer.
+  - Code: `sousbot tasks check` warns above 6 tasks; `sousbot closeout` drafts
+    proposed issues and map-issue edits; `sousbot init` writes seven default
+    stop-files for a new section and allows `gh issue close`.
+  - The flaky stall test (#66) is fixed at its cause, a timing race in the fake worker.
+- Status Done records delivery. Real use waits for the owner's check on brief 0003's
+  close-out and brief 0004's planning.
+
 ## 0.0.57 - 2026-12-10
 
 - Seed sourced decision records from briefs 0001 to 0003 and a glossary of planning
