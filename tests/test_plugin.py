@@ -42,7 +42,8 @@ def test_manifest_paths_version_and_default_hooks():
     assert plugin["version"] == project["version"]
     locked = tomllib.loads(read("uv.lock"))["package"]
     assert next(p for p in locked if p["name"] == "sousbot")["version"] == project["version"]
-    for key, expected in [("commands", "commands"), ("skills", "skills")]:
+    for key, expected in [("commands", "commands"), ("skills", "skills"),
+                          ("agents", "agents")]:
         assert plugin[key].startswith("./")
         assert (ROOT / plugin[key]).resolve() == ROOT / expected
         assert (ROOT / plugin[key]).is_dir()
@@ -57,6 +58,29 @@ def test_manifest_paths_version_and_default_hooks():
         f'uvx --from "${{CLAUDE_PLUGIN_ROOT}}" sousbot hook {name}'
         for name in ("protected-push", "secrets", "stop-commands")
     }
+
+
+def test_plan_reviewer_tools_and_review_contract():
+    metadata, body = frontmatter(read("agents/plan-reviewer.md"))
+    assert metadata["name"] == "plan-reviewer"
+    assert metadata["description"]
+    tools = [tool.strip() for tool in metadata["tools"].split(",")]
+    assert sorted(tools) == ["Glob", "Grep", "Read"]
+    body = " ".join(body.split())
+    for requirement in [
+        "scope and feasibility",
+        "Can every step be done by whoever it names?",
+        "workers have no network", "the planner cannot open sessions",
+        "Does every check have a pass and fail rule?",
+        "Does anything leave the repo dirty?",
+        "Read only", "checkpoint folder", ".sousbot/planner/checkpoints/",
+        "AGENTS.md", "VISION.md", "docs/decisions/", "docs/brief-review.md",
+        "the code", "Read nothing else under `.sousbot/`",
+        "no interview transcript or planner notes",
+        "P0", "P1", "P2", "P3", "each with evidence",
+        "file and line, or quoted text", "no findings", "Edit nothing",
+    ]:
+        assert requirement in body, requirement
 
 
 def test_setup_delegates_to_cli_without_installing():
