@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.63 - 2026-12-12
+
+- Add the checkpoint checklist both reviewers apply, including feasibility,
+  pass and fail rules, repo cleanup, real external effects, public-repo privacy,
+  owner decisions in full, BUSINESS questions without a pick, and documentation
+  or an unverified manual check for requirements that depend on outside tools.
+  Grow the checklist from each close-out's retro through the close-out PR.
+- Require owner decisions in full in the to-brief template; issue numbers may
+  cite sources but cannot replace decisions. Add offline checks for both files.
+
 ## 0.0.62 - 2026-12-12
 
 - Brief 0004: correct R5, its test line and t02's goal and done_when. The plugin

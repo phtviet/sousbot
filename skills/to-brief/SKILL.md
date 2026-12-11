@@ -34,7 +34,9 @@ Real-use check: <Owner-decided real use, who checks it and what evidence counts.
 <What must not happen; use this to triage findings.>
 
 ### Owner decisions
-<Settled choices and the requirements they affect.>
+<Write each owner decision out in full, including the requirements it affects.
+An issue number may be cited as a source but never stands in for the decision,
+because workers cannot read issues.>
 
 ### Not in scope
 <Explicit boundaries.>
