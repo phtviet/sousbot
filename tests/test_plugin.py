@@ -90,6 +90,40 @@ def test_plan_reviewer_tools_and_review_contract():
         assert requirement in body, requirement
 
 
+@pytest.mark.parametrize("requirements", [
+    ["Can every step be done by whoever it names?", "workers have no network",
+     "the planner cannot open sessions"],
+    ["Does every check have a pass and fail rule?"],
+    ["Does anything leave the repo dirty?"],
+    ["Can any step touch real external things", "a real repo, real data, a live write"],
+    ["checkpoint text", "planning PR's title, description and files",
+     "private person, company, project, path or business detail", "repo is public"],
+    ["brief's Owner decisions", "written out in full", "rather than as issue pointers"],
+    ["BUSINESS questions", "without a pick"],
+    ["every requirement that relies on an outside tool's format or behavior",
+     "a manifest key, a CLI flag, a permission rule syntax",
+     "cites the documentation it comes from", "unverified with a manual check"],
+    ["grows from each close-out's retro", "through the close-out PR"],
+])
+def test_brief_review_checklist_covers_r6(requirements):
+    body = " ".join(read("docs/brief-review.md").split())
+    assert "both reviewers apply" in body
+    for requirement in requirements:
+        assert requirement in body, requirement
+
+
+def test_brief_template_writes_owner_decisions_in_full():
+    text = read("skills/to-brief/SKILL.md")
+    template = re.search(r"```markdown\n(.*?)\n```", text, re.S).group(1)
+    decisions = template.split("### Owner decisions\n", 1)[1].split("\n### ", 1)[0]
+    decisions = " ".join(decisions.split())
+    for requirement in ["Write each owner decision out in full",
+                        "issue number may be cited as a source",
+                        "never stands in for the decision", "workers cannot read issues"]:
+        assert requirement in decisions, requirement
+    assert len(text.splitlines()) < 150
+
+
 def test_setup_delegates_to_cli_without_installing():
     metadata, body = frontmatter(read("commands/setup.md"))
     assert metadata["description"]
