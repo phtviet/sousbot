@@ -86,6 +86,19 @@ R4 and R5 touch harm 5 (a reviewer changes a file). R8 to R11 touch harm 5.
   #68, #84 and the notice-marker collision from PR #21) comes after this brief and
   before the 0.1.0 tag; first-app readiness (#38, #43, #54, #69) comes after the tag.
 - Versions stay on 0.0.x patch bumps.
+- Added during the run (2026-12-12): the plugin manifest lists the agent file, not
+  its folder: `"agents": ["./agents/plan-reviewer.md"]`. The manifest's `agents` key
+  accepts only `.md` files ("Directories aren't accepted") and replaces the default
+  `agents/` scan, so the folder entry this brief first asked for would not load the
+  agent. Codex's GitHub review raised it as a P1 on #95 after the runner had stopped
+  t02; the owner fixed it by hand on #95's branch (758a74e), and
+  `claude plugin validate .` passed. R5 and its test now say so. (R5)
+- Added during the run (2026-12-12): `docs/brief-review.md` gains a check: "A
+  requirement that relies on an outside tool's format or behavior (a manifest key, a
+  CLI flag, a permission rule syntax) cites the documentation it comes from, or is
+  marked unverified with a manual check." Reason: two requirements were wrong about an
+  outside tool and passed review, brief 0002's permission rules ending in `:*` and
+  this brief's `agents` folder entry. t03 adds it. (R6)
 
 ### Agent defaults
 These were chosen by the planner, not the owner; the owner may change any of them.
@@ -167,7 +180,9 @@ For agents: build and review against this. It may be as long as it needs to be.
 **Subagent reviewer**
 
 5. `agents/plan-reviewer.md` is a plugin agent whose tools are exactly Read, Grep and
-   Glob, and the plugin manifest lists the `agents` folder. Its focus is scope and
+   Glob, and the plugin manifest lists that file (`"agents":
+   ["./agents/plan-reviewer.md"]`; the key accepts only `.md` files, not a folder, and
+   replaces the default `agents/` scan). Its focus is scope and
    feasibility: can every step be done by whoever it names (workers have no network;
    the planner cannot open sessions)? Does every check have a pass and fail rule? Does
    anything leave the repo dirty? It reads the checkpoint folder, AGENTS.md, VISION.md,
@@ -183,8 +198,11 @@ For agents: build and review against this. It may be as long as it needs to be.
    repo, real data, a live write); does anything in the checkpoint text or the planning
    PR's title, description and files name a private person, company, project, path or
    business detail (the repo is public); are the brief's Owner decisions written out in
-   full rather than as issue pointers; are BUSINESS questions shown without a pick. It
-   says that it grows from each close-out's retro, through the close-out PR.
+   full rather than as issue pointers; are BUSINESS questions shown without a pick;
+   does every requirement that relies on an outside tool's format or behavior (a
+   manifest key, a CLI flag, a permission rule syntax) cite the documentation it comes
+   from, or is it marked unverified with a manual check. It says that it grows from
+   each close-out's retro, through the close-out PR.
 7. The to-brief template's Owner decisions placeholder says to write each decision out
    in full; an issue number may be cited as the source but never stands in for the
    decision, because workers cannot read issues.
@@ -258,10 +276,12 @@ For agents: build and review against this. It may be as long as it needs to be.
   writes `review-codex.md`.
 - **R5:** `tests/test_plugin.py` reads the agent file's front matter: tools are exactly
   Read, Grep and Glob; the body names the focus questions, P0 to P3 with evidence,
-  "no findings", no edits, and nothing else under `.sousbot/`; the manifest lists the
-  agents folder.
+  "no findings", no edits, and nothing else under `.sousbot/`; the manifest's `agents`
+  key is a list of existing `./agents/*.md` files that includes every agent file.
 - **R6, R7:** phrase checks on `docs/brief-review.md` (each checklist item, the
-  public-repo naming check, owner decisions in full) and on the to-brief template.
+  public-repo naming check, owner decisions in full, outside-tool requirements cite
+  their documentation or are marked unverified with a manual check) and on the to-brief
+  template.
 - **R1 to R3, R8 to R12:** phrase checks on `skills/planner/review.md` and the files
   that point to it: the checkpoint list, the folder layout, the verdict written first,
   both commands, the subagent name, the triage table rows, the business-dispute rule,
