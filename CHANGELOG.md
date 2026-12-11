@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.59 - 2026-12-11
+
+- Plan brief 0004, independent review at every owner checkpoint
+  (`docs/briefs/0004-checkpoint-review.md`), and its four-task list (budget 16).
+- Stop-files gain `docs/brief-review.md`, `agents/**`, `src/sousbot/review.py` and
+  `skills/planner/review.md`.
+- Decision records: seeded records 0001 to 0060 are re-dated by their source brief's
+  planning PR, or by the day the owner wrote the decision in an issue (#85); records
+  0051 to 0054 and 0056 to 0059 are owner decisions (#86), and 0053 supersedes 0002;
+  0061 supersedes 0034, as PowerShell rules and `:**` are confirmed (#87); new records
+  0062 (owner decisions in full) and 0063 (checkpoint reviews). `CONTEXT.md` adds
+  "checkpoint".
+- Brief 0002's real use is confirmed (map issue box ticked).
+
 ## 0.0.58 - 2026-12-11
 
 - Close out brief 0003, the planning flow (#75, #76, #77, #78, #79, #80, #81, #82,
