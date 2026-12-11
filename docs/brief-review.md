@@ -24,7 +24,9 @@ This is the checklist both reviewers apply to each checkpoint.
    workers cannot read issues.
 7. **Are BUSINESS questions shown without a pick?** Pass when options and
    trade-offs leave the choice to the owner; fail when a recommendation, default
-   or selected option supplies a pick before the owner answers.
+   or selected option supplies a pick before the owner answers. Exceptions, as in
+   the interview skill: suggestion mode and the size check may say which option
+   the planner would start with, and a pick is fine once the owner asks for one.
 8. **Does every requirement that relies on an outside tool's format or behavior
    (a manifest key, a CLI flag, a permission rule syntax) cite its source?** Pass
    when it cites the documentation it comes from, or is marked unverified with a
