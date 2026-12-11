@@ -86,6 +86,31 @@ After cloning sousbot itself, enable its existing hooks once per clone:
 git config core.hooksPath .githooks
 ```
 
+## Checkpoint reviews
+
+Write the checkpoint text and a non-empty `## Planner verdict` section before
+requesting a review. From the repository, run:
+
+```powershell
+sousbot review .sousbot/planner/checkpoints/01-plan/checkpoint.md
+sousbot review .sousbot/planner/checkpoints/02-question/checkpoint.md --prepare-only
+```
+
+The command copies the map issue configured in `AGENTS.md` and every cited `#N`
+issue or PR, including bodies and comments, into the checkpoint folder as
+`issue-N.md`. A failed fetch stops the review. `--prepare-only` lists those
+copies without starting Codex.
+
+Codex runs through the worker launcher with `--sandbox read-only`, network off,
+and high reasoning effort. `--timeout SECONDS` changes the default 540-second
+limit. Validated findings are saved as `review-codex.json` and `review-codex.md`,
+followed by one summary line with counts by priority. Failures keep events and
+stderr for diagnosis and do not produce a report. Existing reports are refused;
+use a new checkpoint folder for a new review.
+
+Review runs are not counted in the worker-run budget. They do not start task
+workers or update task-run state.
+
 ## Honesty ledger
 
 - The runner rechecks tests after each build and fix. These tests execute code

@@ -46,6 +46,7 @@ class WorkerRequest:
     env: dict[str, str] = field(default_factory=dict)
     timeout_s: float | None = None
     on_start: Callable[[int], None] | None = None  # gets the worker's pid
+    sandbox: str = SANDBOX
 
     @property
     def events_path(self) -> Path:
@@ -112,12 +113,14 @@ class CodexWorker:
     def command(self, request: WorkerRequest) -> list[str]:
         if request.role not in ROLES:
             raise WorkerError(f"unknown worker role {request.role!r}")
+        if request.sandbox not in ("workspace-write", "read-only"):
+            raise WorkerError(f"unknown sandbox {request.sandbox!r}")
         return [
             find_executable(self.executable),
             "exec",
             "--json",
             "--sandbox",
-            SANDBOX,
+            request.sandbox,
             "-c",
             "sandbox_workspace_write.network_access=false",
             "-c",

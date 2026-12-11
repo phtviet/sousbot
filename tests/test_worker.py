@@ -52,6 +52,7 @@ def test_reasoning_effort_by_role(tmp_path: Path, fake_codex, role: str, effort:
     (call,) = fake_codex.calls()
     assert call["role"] == role
     assert f"model_reasoning_effort={effort}" in call["argv"]
+    assert call["argv"][call["argv"].index("--sandbox") + 1] == "workspace-write"
 
 
 def test_events_are_saved_and_read(tmp_path: Path, fake_codex) -> None:
