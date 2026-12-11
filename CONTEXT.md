@@ -1,0 +1,126 @@
+# sousbot terms
+
+Definitions for planning and building. Decision dates record memory seeding on
+2026-12-10, not reconstructed interview dates. Agent-default records sourced from
+the contract are not claims that the owner gave those answers. Supersession links
+mark historical choices; read the replacement for current policy.
+
+## brief
+
+Definition: One approved outcome, its real-use check, serious harm and build contract.
+
+Synonyms: feature brief; product increment.
+
+Source: [0003-planning-flow.md](docs/briefs/0003-planning-flow.md#required-behavior).
+
+Decision: [brief-size](docs/decisions/0052-brief-size.md).
+
+## task
+
+Definition: A bounded build unit with goal, done conditions, expected files, dependencies, level and test command, executed in its own worktree.
+
+Synonyms: work item; task-list entry.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+
+Decision: [serial-worktrees](docs/decisions/0003-serial-worktrees.md).
+
+## go/stop level
+
+Definition: A task merge boundary: go allows runner merge after checks; stop leaves the PR for the owner. Matching a stop file raises the level to stop and it cannot be lowered.
+
+Synonyms: risk level; merge level.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+
+Decision: [go-stop-levels](docs/decisions/0007-go-stop-levels.md).
+
+## stop file
+
+Definition: A path matching an app stop-files glob in AGENTS.md; changing it requires owner review.
+
+Synonyms: protected file; stop-files entry.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+
+Decision: [stop-list](docs/decisions/0012-stop-list.md).
+
+## real-use check
+
+Definition: The owner-decided observable check that an outcome is being used for real; merging alone does not meet it.
+
+Synonyms: real-use gate; in real use checkbox.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#owner-decisions).
+
+Decision: [real-use-check](docs/decisions/0022-real-use-check.md).
+
+## planner
+
+Definition: The conversational agent that plans, reads handoffs, triages findings and talks to the owner, while the runner executes.
+
+Synonyms: planning session; orchestrator.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+
+Decision: [planner-runner](docs/decisions/0001-planner-runner.md).
+
+## runner
+
+Definition: The sousbot command and background process that starts workers, rechecks work, saves state, enforces brakes and handles task PRs.
+
+Synonyms: mechanical loop; task executor.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+
+Decision: [planner-runner](docs/decisions/0001-planner-runner.md).
+
+## worker
+
+Definition: A fresh sandboxed agent session acting as builder, reviewer or fixer for one task.
+
+Synonyms: build agent; review agent; fix agent.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+
+Decision: [worker-isolation](docs/decisions/0008-worker-isolation.md).
+
+## handoff
+
+Definition: Schema-checked JSON reporting a worker role, status, changed files, claims, questions and follow-ups, augmented with event-derived command evidence and runner verification.
+
+Synonyms: worker output; handoff record.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+
+Decision: [handoff-schema](docs/decisions/0011-handoff-schema.md).
+
+## brake
+
+Definition: A runner-enforced boundary that halts work: the fix-round limit, worker-run budget or a root STOP file; the reason is posted to the map issue.
+
+Synonyms: run limit; stop condition.
+
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+
+Decision: [worker-budget](docs/decisions/0004-worker-budget.md).
+
+## map issue
+
+Definition: The repository issue holding the current plan and open questions, including Sequence, Fog, follow-ups and real-use checkboxes; AGENTS.md identifies its number.
+
+Synonyms: roadmap issue; plan issue.
+
+Source: [0003-planning-flow.md](docs/briefs/0003-planning-flow.md#required-behavior).
+
+Decision: [map-upkeep](docs/decisions/0056-map-upkeep.md).
+
+## proposed issue
+
+Definition: A captured follow-up labelled proposed, with kind, sources and recommendation, awaiting owner review before it can drive work.
+
+Synonyms: proposed follow-up; candidate work.
+
+Source: [0003-planning-flow.md](docs/briefs/0003-planning-flow.md#required-behavior).
+
+Decision: [proposed-issues](docs/decisions/0054-proposed-issues.md).
