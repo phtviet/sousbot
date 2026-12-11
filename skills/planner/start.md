@@ -1,5 +1,9 @@
 ## Session setup and entry
 
+At each checkpoint, read `review.md` relative to this skill's base directory.
+Review before showing any question needing an answer, including proposal choices,
+interview rounds and the approval summary. The approval summary needs both reviewers.
+
 Ask once per session: "Is effort set to high?" and accept the answer. If run.md or
 another planning step already asked, reuse the answer instead of asking again.
 Ask about any setting you cannot read; never state a setting's value without evidence.

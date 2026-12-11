@@ -1,0 +1,82 @@
+## Checkpoints
+
+Before showing the owner anything that needs an answer, hold a checkpoint:
+- Each interview question round.
+- The approval summary (brief and task list).
+- Each owner question during a build: a triage decision, a stall or brake the
+  owner must resolve, or a risk dispute.
+- A change-course approval.
+- The close-out summary.
+
+Runner stops that the planner settles itself are not checkpoints.
+Read this file at each checkpoint, including questions not named above.
+
+## Prepare and review
+
+1. Create a new numbered folder `.sousbot/planner/checkpoints/NN-slug/`
+   (git-ignored). It holds:
+   - `checkpoint.md`: exactly what the owner will be shown, followed by a
+     `## Planner verdict` section.
+   - `issue-N.md`: the map issue and each cited issue or PR, body and every comment.
+   - Reports: `review-subagent.md`, and at two-reviewer checkpoints
+     `review-codex.json` and `review-codex.md`.
+2. Write `checkpoint.md` and your own non-empty recommendation under
+   `## Planner verdict` before running any review or reading any report.
+   Do not edit the verdict afterward.
+3. For subagent-only checkpoints (interview rounds, build questions and
+   change-course approvals), use `sousbot review --prepare-only`, with the file:
+   `sousbot review <checkpoint.md> --prepare-only`.
+   For the approval summary and close-out, use `sousbot review <checkpoint.md>`
+   to prepare the issue copies and run Codex too. Replace `<checkpoint.md>` with
+   the checkpoint file's path. In the sousbot repo use `uv run sousbot`.
+   Read the command's output and exit code. If preparation fails, resolve the
+   missing evidence before starting a reviewer; report failure as below.
+4. Start a fresh `plan-reviewer` subagent with only the checkpoint folder's path.
+   Its agent instructions define its read-only tools, focus and allowed sources;
+   do not pass interview transcripts, planner notes or an extra briefing.
+   Save its full report as `review-subagent.md` before triage.
+
+## Triage: evidence before argument
+
+Before disputing a finding, try to settle it by reading code, running a check or
+reading docs. Keep the evidence and reason with the finding. Apply every row:
+
+| Subagent | Codex | Planner | Result |
+|---|---|---|---|
+| raises | raises | agrees | Fixed |
+| raises | raises | disputes | Asked explicitly, never defaulted |
+| raises (either one) | | agrees | Fixed |
+| raises (either one) | | disputes | Disputed: technical P2 or lower defaults to the planner's side; P0 and P1 are asked explicitly |
+| says X | says not-X | picks | The planner decides with a reason; the owner decides if it is a business question |
+| nothing | nothing | | "Review: no findings" |
+
+At subagent-only checkpoints apply the either-one rows; the nothing row still
+requires every report needed for that checkpoint. A missing reviewer is not a
+reviewer with no findings. A business dispute always goes to the owner with no default.
+Show BUSINESS options without a pick; take the owner's answer first, following
+the interview rules. Do not silently drop findings.
+
+## What the owner sees
+
+Show the checkpoint plus one Review line, for example:
+`Review: 4 findings: fixed 3 (list); 1 disputed (both views and options)`.
+Fixes are listed so the owner can undo them. Include both views, evidence and
+options for disputes, and identify defaults and questions needing explicit answers.
+One reply covers everything: "as recommended" accepts the planner's side on
+defaulted disputes, and nothing is decided by silence. It does not default a
+business dispute or replace an explicit answer required by the table.
+"Show me the full review" shows the saved reports.
+
+Show `Review: no findings` only when every review the checkpoint needs has a saved report
+and none has a finding. A review that failed or did not run is shown as
+`Review: <reviewer> failed: <reason>` instead. The planner may retry a failed review once,
+in a new checkpoint folder, writing the checkpoint and blind verdict there first.
+Keep the old folder and reports; the planner never shows a checkpoint as reviewed
+without the reports. If the retry fails, show the failure and what is needed to resume.
+
+## Close-out
+
+The close-out's retro proposes additions to `docs/brief-review.md` in the
+close-out PR, which a person merges. Tie each proposal to repeated mistakes and
+PR/run-log evidence, with a suggested check or rule. Keep each skill and planner
+file under 150 lines.

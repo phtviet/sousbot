@@ -1,5 +1,9 @@
 ## Close out after the last merge
 
+At each checkpoint, read `review.md` relative to this skill's base directory.
+Apply it before close-out questions and the close-out summary; the summary needs
+both reviewers before the owner sees it.
+
 Before the close-out, tell the owner to update the plugin and restart the planner session
 with `/sousbot:run <brief>`, so the close-out runs on the new skills. Wait for the
 restart; on resume, confirm it happened before continuing. Do not repeat completed
@@ -25,7 +29,8 @@ Keep VISION and AGENTS.md unchanged. Put the following proposals in the PR descr
 
 - Exact proposed VISION updates, or a reason none are needed.
 - Retro proposals: repeated mistakes with PR/run-log evidence and a suggested test
-  or rule for each. VISION and AGENTS.md changes wait for owner approval and a person
+  or rule for each, including additions to `docs/brief-review.md` in the close-out PR.
+  VISION and AGENTS.md changes wait for owner approval and a person
   to merge. Never change hooks or stop rules yourself.
 - A Follow-ups section with every later finding, merged duplicates, sources and
   a recommendation (keep, drop or fold into a brief, with a reason). Create or link

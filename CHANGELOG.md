@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.64 - 2026-12-12
+
+- Add planner checkpoint rules for blind verdicts, saved review reports, evidence
+  before disputes, explicit owner decisions and review failure reporting.
+- Route interview rounds, approval summaries, build questions, change-course
+  approvals and close-out through the review rules. Include review checklist
+  proposals in the close-out PR and check the skill contracts offline.
+
 ## 0.0.63 - 2026-12-12
 
 - Add the checkpoint checklist both reviewers apply, including feasibility,
