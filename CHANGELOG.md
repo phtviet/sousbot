@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.62 - 2026-12-12
+
+- Brief 0004: correct R5, its test line and t02's goal and done_when. The plugin
+  manifest lists the agent file (`"agents": ["./agents/plan-reviewer.md"]`), not its
+  folder, since the key accepts only `.md` files. Added during the run as an owner
+  decision, after Codex's review on #95 and the owner's fix in 758a74e.
+
 ## 0.0.61 - 2026-12-12
 
 - Add the `plan-reviewer` plugin agent with only Read, Grep and Glob. Review
