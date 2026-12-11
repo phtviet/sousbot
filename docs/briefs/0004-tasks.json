@@ -1,0 +1,83 @@
+{
+  "brief": "docs/briefs/0004-checkpoint-review.md",
+  "worker_run_budget": 16,
+  "tasks": [
+    {
+      "id": "t01-review-command",
+      "goal": "Add `sousbot review <checkpoint.md> [--prepare-only] [--timeout SECONDS]` (R4): refuse without a non-empty `## Planner verdict` section, copy the map issue and every cited issue or PR (body and comments) into the checkpoint folder with `gh`, then run Codex through the existing worker launch with `--sandbox read-only`, network off and high effort, save and validate the findings report, never overwrite a report, and print one summary line. Document it in the README.",
+      "done_when": "tests/test_review.py, with a fake codex and fake gh, shows: the Codex command line has `--sandbox` followed by `read-only` and never `workspace-write`; a missing file or an empty verdict exits 2 with no gh or Codex call; the map issue (from AGENTS.md `map-issue:`) and every `#N` in the checkpoint are written to `issue-N.md` with body and comments; a failed fetch exits nonzero naming the number and runs no Codex; `--prepare-only` makes no Codex call; an existing `review-codex.json` exits 2 and is unchanged; a Codex failure, a timeout (default 540 seconds) and schema-invalid output each exit nonzero, keep events and stderr, write no report and print no 'no findings' line; a valid report writes `review-codex.md` and prints `Codex review: N findings (P0 a, P1 b, P2 c, P3 d): <path>`. The existing worker tests still show builders, reviewers and fixers use `workspace-write`. The README documents the command, its read-only sandbox, and that review runs are not counted in the worker-run budget.",
+      "files": [
+        "src/sousbot/review.py",
+        "src/sousbot/cli.py",
+        "src/sousbot/worker.py",
+        "src/sousbot/schemas/plan-review.v1.json",
+        "tests/test_review.py",
+        "README.md",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t02-plan-reviewer-agent",
+      "goal": "Add the `plan-reviewer` plugin agent (R5): tools exactly Read, Grep and Glob; focus on scope and feasibility; reads only the checkpoint folder, AGENTS.md, VISION.md, docs/decisions/, docs/brief-review.md and the code, nothing else under .sousbot/; reports P0 to P3 findings with evidence or 'no findings'; edits nothing. The plugin manifest lists the agents folder.",
+      "done_when": "tests/test_plugin.py reads agents/plan-reviewer.md's front matter and checks its name is plan-reviewer and its tools are exactly Read, Grep and Glob; checks the body names the three focus questions (can every step be done by whoever it names, with workers having no network and the planner unable to open sessions; does every check have a pass and fail rule; does anything leave the repo dirty), the files it reads, that it reads nothing else under `.sousbot/`, P0 to P3 with evidence, the words 'no findings', and that it edits nothing; and checks that .claude-plugin/plugin.json lists the agents folder.",
+      "files": [
+        "agents/plan-reviewer.md",
+        ".claude-plugin/plugin.json",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-review-checklist",
+      "goal": "Write docs/brief-review.md, the checklist both reviewers apply (R6), and make the to-brief template require owner decisions written out in full, with an issue number only as a source (R7).",
+      "done_when": "tests/test_plugin.py checks that docs/brief-review.md contains each R6 item: every step can be done by whoever it names; every check has a pass and fail rule; nothing leaves the repo dirty; whether any step can touch real external things (a real repo, real data, a live write); no private person, company, project, path or business detail in the checkpoint text or the planning PR's title, description and files; the brief's Owner decisions written out in full, not as issue pointers; BUSINESS questions shown without a pick; and that the checklist grows from each close-out's retro through the close-out PR. It also checks that skills/to-brief/SKILL.md says to write each owner decision out in full and that an issue number may be cited as a source but never stands in for the decision, because workers cannot read issues; the skill stays under 150 lines.",
+      "files": [
+        "docs/brief-review.md",
+        "skills/to-brief/SKILL.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-planner-checkpoints",
+      "goal": "Add skills/planner/review.md with the checkpoint rules (R1 to R3, R8 to R12) and point SKILL.md, start.md, closeout.md and the interview skill to it at each checkpoint: the checkpoint list, folder layout, verdict written first, `sousbot review --prepare-only` or `sousbot review`, the plan-reviewer subagent, triage with evidence before argument, the Review line, and the close-out's checklist proposals.",
+      "done_when": "tests/test_plugin.py checks that skills/planner/review.md names: each checkpoint (interview question round, approval summary, owner question during a build, change-course approval, close-out) and that runner stops the planner settles itself are not checkpoints; `.sousbot/planner/checkpoints/`, `checkpoint.md` and `## Planner verdict` written before any review is run or read; `sousbot review --prepare-only` for subagent-only checkpoints and `sousbot review` for the approval summary and the close-out; the `plan-reviewer` subagent started with only the checkpoint folder's path and its report saved as `review-subagent.md`; evidence before argument; each row of the triage table, including P0 and P1 asked explicitly and technical P2 or lower defaulting to the planner's side; a business dispute always goes to the owner with no default; the Review line with fixes listed; 'as recommended'; nothing decided by silence; 'Show me the full review'; 'Review: no findings' only with saved reports and `Review: <reviewer> failed: <reason>` otherwise, with one retry in a new folder; and close-out retro proposals for docs/brief-review.md in the close-out PR. It also checks that SKILL.md, start.md, closeout.md and skills/interview/SKILL.md each tell the planner to read review.md at their checkpoints, and that every skill and planner file stays under 150 lines.",
+      "files": [
+        "skills/planner/review.md",
+        "skills/planner/SKILL.md",
+        "skills/planner/start.md",
+        "skills/planner/closeout.md",
+        "skills/interview/SKILL.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t01-review-command",
+        "t02-plan-reviewer-agent",
+        "t03-review-checklist"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    }
+  ]
+}

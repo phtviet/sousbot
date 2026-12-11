@@ -42,7 +42,9 @@ stop-files:
 - `AGENTS.md`
 - `VISION.md`
 - `docs/briefs/**`
+- `docs/brief-review.md`
 - `docs/decisions/**`
+- `agents/**`
 - `CONTEXT.md`
 - `.claude/settings.json`
 - `.github/workflows/**`
@@ -53,5 +55,7 @@ stop-files:
 - `src/sousbot/codex_review.py`
 - `src/sousbot/init.py`
 - `src/sousbot/hooks.py`
+- `src/sousbot/review.py`
+- `skills/planner/review.md`
 
 stop-commands:

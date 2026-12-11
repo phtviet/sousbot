@@ -1,7 +1,8 @@
 # sousbot terms
 
-Definitions for planning and building. Decision dates record memory seeding on
-2026-12-10, not reconstructed interview dates. Agent-default records sourced from
+Definitions for planning and building. A seeded record (0001 to 0060) is dated by
+the merge of its source brief's planning PR, or by the day the owner wrote the
+decision in an issue when the record names one. Agent-default records sourced from
 the contract are not claims that the owner gave those answers. Supersession links
 mark historical choices; read the replacement for current policy.
 
@@ -124,3 +125,13 @@ Synonyms: proposed follow-up; candidate work.
 Source: [0003-planning-flow.md](docs/briefs/0003-planning-flow.md#required-behavior).
 
 Decision: [proposed-issues](docs/decisions/0054-proposed-issues.md).
+
+## checkpoint
+
+Definition: A point where the planner shows the owner something that needs an answer; the plan is reviewed by read-only reviewers first, after the planner writes its own verdict.
+
+Synonyms: owner checkpoint; review point.
+
+Source: [0004-checkpoint-review.md](docs/briefs/0004-checkpoint-review.md#required-behavior).
+
+Decision: [checkpoint-reviews](docs/decisions/0063-checkpoint-reviews.md).

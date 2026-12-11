@@ -1,4 +1,4 @@
-Status: Done | Version: 0.0.44 | Task PRs: #55, #56, #57, #58, #60, #61, #62, #64 | Real use: pending owner confirmation
+Status: Done | Version: 0.0.44 | Task PRs: #55, #56, #57, #58, #60, #61, #62, #64 | Real use: confirmed 2026-12-11
 
 # Brief: make sousbot safe for the first app
 
