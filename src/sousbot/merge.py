@@ -5,7 +5,7 @@ from __future__ import annotations
 from time import sleep
 
 from sousbot import github, gitops, worktree
-from sousbot.codex_review import review_state
+from sousbot.codex_review import BOT, review_state
 from sousbot.state import now, parse_iso
 
 POLL_SECONDS = 15
@@ -68,9 +68,16 @@ def _cleanup(engine, slug, pr) -> None:
 
 
 def step_merge(engine, state: dict) -> None:
-    if state.get("level", engine.task.level) == "stop":
-        engine.stop(f"PR open, ready for your review: {state['pr']['url']}")
-        return
+    stop_level = state.get("level", engine.task.level) == "stop"
+    ci_note = codex_note = "not checked"
+
+    def stop(reason: str) -> None:
+        if stop_level:
+            if "ready for your review" not in reason:
+                reason += "; ready for your review"
+            reason += f"; {state['pr']['url']}; CI: {ci_note}; Codex: {codex_note}"
+        engine.stop(reason)
+
     slug = github.repo_slug(engine.repo_root)
     number = int(state["pr"]["number"])
     pr = github.get_pr(slug, number)
@@ -81,13 +88,13 @@ def step_merge(engine, state: dict) -> None:
         engine.stop("PR was closed without merging")
         return
     if not pr.head_sha or pr.head_sha != state.get("pushed_sha"):
-        engine.stop("PR head differs from the runner's latest push; ready for your review")
+        stop("PR head differs from the runner's latest push; ready for your review")
         return
     if not state.get("pushed_at"):
-        engine.stop("latest push time is unknown; ready for your review")
+        stop("latest push time is unknown; ready for your review")
         return
     if (state.get("last_recheck") or {}).get("verified") != "yes":
-        engine.stop("last recheck is not verified yes; ready for your review")
+        stop("last recheck is not verified yes; ready for your review")
         return
     age = (now() - parse_iso(state["pushed_at"])).total_seconds()
     comments = github.api_list(f"repos/{slug}/issues/{number}/comments")
@@ -102,15 +109,31 @@ def step_merge(engine, state: dict) -> None:
                           closed_ids=closed)
     if review.started:
         engine.update(codex_started_sha=pr.head_sha)
+    if review.status == "clean":
+        settled = any(item.get("commit_id") == pr.head_sha and item.get("id") in closed
+                      and (item.get("user") or {}).get("login") == BOT for item in inline)
+        codex_note = "findings settled" if settled else "reviewed the latest commit"
+    elif review.status == "absent":
+        codex_note = "no Codex review started"
+    elif review.status in ("failed", "timeout"):
+        codex_note = review.reason
+    elif review.status == "findings":
+        codex_note = "open P0 or P1 findings"
+    else:
+        codex_note = "review in progress" if review.started else "no Codex review started"
     if review.status in ("failed", "timeout"):
-        engine.stop(review.reason)
+        stop(review.reason)
         return
     ci, reason = github.ci_state(slug, pr.head_sha)
+    if ci == "passed":
+        ci_note = "passed"
     if ci == "failed":
-        engine.stop(f"{reason}; ready for your review")
+        ci_note = reason.removeprefix("CI ")
+        stop(f"{reason}; ready for your review")
         return
     if ci == "pending" and age >= CI_TIMEOUT_SECONDS:
-        engine.stop("CI still pending 30 minutes after the latest push; ready for your review")
+        ci_note = "pending 30 minutes after the push"
+        stop("CI still pending 30 minutes after the latest push; ready for your review")
         return
     if review.status == "findings":
         engine.needs_planner("triage", "Codex has open P0 or P1 findings (unresolved, not accepted)",
@@ -118,6 +141,12 @@ def step_merge(engine, state: dict) -> None:
         return
     if review.status not in ("clean", "absent") or ci == "pending":
         sleep(POLL_SECONDS)
+        return
+    if stop_level:
+        reason = "ready for your review"
+        if review.status == "absent":
+            reason += "; no Codex review started"
+        stop(reason)
         return
     note = "no Codex review" if review.status == "absent" else "Codex reviewed the latest commit"
     if review.status == "absent":

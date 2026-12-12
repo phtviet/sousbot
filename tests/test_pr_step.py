@@ -77,7 +77,10 @@ def test_stop_task_opens_pr_for_owner_and_never_merges(project: Path, fake_codex
     main_before = git(origin(project), "rev-parse", "main")
     state = run(project)
     assert state["status"] == "stopped" and state["step"] == "pr_open"
-    assert state["reason"] == "PR open, ready for your review: https://github.com/acme/app/pull/1"
+    assert state["reason"] == (
+        "CI still pending 30 minutes after the latest push; ready for your review; "
+        f"{state['pr']['url']}; CI: pending 30 minutes after the push; "
+        "Codex: no Codex review started")
     assert not fake_gh.state()["pulls"][0].get("merged")
     assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
     assert git(origin(project), "rev-parse", "main") == main_before
