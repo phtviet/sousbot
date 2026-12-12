@@ -24,7 +24,7 @@ Read this file at each checkpoint, including questions not named above.
    `## Planner verdict` before running any review or reading any report.
    Do not edit the verdict afterward.
 3. For subagent-only checkpoints (interview rounds, build questions and
-   change-course approvals), use `sousbot review --prepare-only`, with the file:
+   change-course approvals), use:
    `sousbot review <checkpoint.md> --prepare-only`.
    For the approval summary and close-out, use `sousbot review <checkpoint.md>`
    to prepare the issue copies and run Codex too. Replace `<checkpoint.md>` with

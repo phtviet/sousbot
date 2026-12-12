@@ -1,6 +1,6 @@
 [project]
 name = "sousbot"
-version = "0.0.68"
+version = "0.0.69"
 description = "An agent system for people who know the problem better than the code."
 readme = "README.md"
 requires-python = ">=3.12"
