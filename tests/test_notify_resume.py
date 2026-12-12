@@ -149,6 +149,26 @@ def test_older_store_gets_id_without_reposting_delivered_notices(tmp_path, monke
     assert notify.pending_keys(reloaded) == []
 
 
+def test_business_owner_question_has_no_pick(tmp_path, monkeypatch):
+    store, posts = notifications(tmp_path, monkeypatch)
+    store.replace_task("a", {"status": "needs_planner", "step": "review",
+        "needs": {"kind": "ruling", "since": iso(now()), "detail": "Choose scope"}})
+    apply_decision(store, "a", {"decision": "owner", "question": "Which supplier first?",
+                              "options": ["North", "South"]})
+    assert store.task_state("a")["needs"]["recommended"] is None
+    assert "Which supplier first?" in posts[0] and "North | South" in posts[0]
+    assert "Recommended" not in posts[0]
+
+
+def test_owner_recommendation_must_be_an_option(tmp_path, monkeypatch):
+    store, _ = notifications(tmp_path, monkeypatch)
+    store.replace_task("a", {"status": "needs_planner", "step": "review",
+        "needs": {"kind": "ruling", "since": iso(now()), "detail": "Choose scope"}})
+    with pytest.raises(DecisionError, match="must be one of them"):
+        apply_decision(store, "a", {"decision": "owner", "question": "Keep exports?",
+                                  "options": ["Keep", "Remove"], "recommended": "Rename"})
+
+
 def test_owner_question_reminder_and_brake(tmp_path, monkeypatch):
     store, posts = notifications(tmp_path, monkeypatch)
     store.replace_task("a", {"status": "needs_planner", "step": "review",

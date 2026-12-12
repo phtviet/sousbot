@@ -162,10 +162,10 @@ def wait_for_planner(
 
 
 def _owner_question(task_id: str, needs: dict) -> tuple[str, str, str]:
-    return (f"owner-{task_id}-{needs.get('since')}", task_id,
-            f"{task_id}: {needs['detail']}\nOptions: "
-            + " | ".join(needs.get("options", []))
-            + f"\nRecommended: {needs.get('recommended', '')}")
+    body = f"{task_id}: {needs['detail']}\nOptions: " + " | ".join(needs.get("options", []))
+    if needs.get("recommended"):
+        body += f"\nRecommended: {needs['recommended']}"
+    return (f"owner-{task_id}-{needs.get('since')}", task_id, body)
 
 
 def _reminder(task_id: str, since: str) -> tuple[str, str, str]:

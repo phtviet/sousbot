@@ -603,7 +603,8 @@ def format_report(result: dict) -> str:
         lines.append(f"needs: {needs.get('kind')}: {needs.get('detail')}")
         if needs.get("options"):
             lines.append("options: " + " | ".join(needs["options"]))
-            lines.append(f"recommended: {needs.get('recommended')}")
+            if needs.get("recommended"):
+                lines.append(f"recommended: {needs['recommended']}")
         for index, finding in enumerate(needs.get("findings", [])):
             place = f" ({finding['file']}:{finding['line']})" if finding.get("file") else ""
             lines.append(f"  {index}. {finding['priority']} {finding['title']}{place}")

@@ -7,6 +7,8 @@
 - Route interview rounds, approval summaries, build questions, change-course
   approvals and close-out through the review rules. Include review checklist
   proposals in the close-out PR and check the skill contracts offline.
+- Let the runner accept an owner decision without a recommended option, so a
+  BUSINESS question during a build is posted without a pick.
 
 ## 0.0.63 - 2026-12-12
 
