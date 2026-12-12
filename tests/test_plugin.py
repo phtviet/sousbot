@@ -99,7 +99,7 @@ def test_plan_reviewer_tools_and_review_contract():
      "review-subagent.md", "review-codex.json", "review-codex.md"],
     ["before running any review or reading any report", "non-empty recommendation",
      "Do not edit the verdict afterward"],
-    ["sousbot review --prepare-only", "subagent-only checkpoints",
+    ["subagent-only checkpoints",
      "sousbot review <checkpoint.md> --prepare-only",
      "sousbot review <checkpoint.md>", "approval summary and close-out",
      "map issue", "cited issue or PR", "body and every comment"],
@@ -121,6 +121,32 @@ def test_plan_reviewer_tools_and_review_contract():
 ])
 def test_planner_checkpoint_review_contract(requirements):
     body = " ".join(read("skills/planner/review.md").split())
+    for requirement in requirements:
+        assert requirement in body, requirement
+
+
+def test_planner_review_prepare_only_requires_checkpoint():
+    body = read("skills/planner/review.md")
+    assert "`sousbot review <checkpoint.md> --prepare-only`" in body
+    assert "`sousbot review --prepare-only`" not in body
+
+
+@pytest.mark.parametrize("requirements", [
+    ["ready for your review", "if the owner asks for changes, record an owner fix"],
+    ["owner's requested changes", "decision file", '`"decision": "fix"`',
+     "`changes` list", "`title` and `body`", "`reason`",
+     "sousbot task decide <id> <decision-file>", "return to the wait loop"],
+    ["counts as a fix round", "worker-run budget"],
+    ["owner's hand commits are kept", "refusal names diverged histories"],
+    ["stop message gives the CI result and review state"],
+    ["only for changes inside the task's goal and done-when", "open PR",
+     "outside that", "merged task", "Change course at a task boundary"],
+])
+def test_planner_stopped_owner_fix_contract(requirements):
+    text = read("skills/planner/SKILL.md")
+    assert len(text.splitlines()) < 150
+    stopped = text.split("- `stopped`:", 1)[1].split("- `failed`:", 1)[0]
+    body = " ".join(stopped.split())
     for requirement in requirements:
         assert requirement in body, requirement
 

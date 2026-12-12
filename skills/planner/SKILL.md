@@ -23,6 +23,7 @@ command's description starts with a short tag and the expected answer, such as
 
 ## Change course at a task boundary
 
+For an in-scope owner fix on an open PR, use the `stopped` handling below.
 When the owner asks for a change, let the running task reach its next stop, done or
 needs_planner point, and start no new task. Update the brief with an
 "Added during the run (date)" owner decision and update the tasks not yet started;
@@ -70,8 +71,20 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   in the session and pause until answered. Submit the answer as a ruling to resume.
 - `done`: verify the PR is merged on GitHub, then proceed to the next task.
 - `stopped`: show the reason and PR. For ready for your review, wait for the person
-  to merge, confirm it on GitHub, then continue. For a budget/STOP brake wait for
-  the owner to resolve it, then use task start to resume. Do not advance past it.
+  to merge or, if the owner asks for changes, record an owner fix. After a merge,
+  confirm it on GitHub, then continue. The stop message gives the CI result and
+  review state.
+  An owner fix is only for changes inside the task's goal and done-when on its
+  open PR. Anything outside that, or to a merged task, follows
+  "Change course at a task boundary".
+  Write the owner's requested changes into a decision file with `"decision": "fix"`,
+  a non-empty `changes` list (each with non-empty `title` and `body`) and `reason`.
+  Run `sousbot task decide <id> <decision-file>`, then return to the wait loop.
+  Recording this request is not a checkpoint. It counts as a fix round and uses
+  the worker-run budget. The owner's hand commits are kept; a refusal names
+  diverged histories when the worktree cannot fast-forward. Resolve a refusal
+  before continuing. For a budget/STOP brake wait for the owner to resolve it,
+  then use task start to resume. Do not advance past it.
 - `failed`: show the error and map-issue notification; resolve through the runner
   or ask the owner. Do not advance or mark the task done.
 

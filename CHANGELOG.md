@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.69 - 2026-12-13
+
+- Teach the planner to record in-scope owner fixes on stopped tasks' open PRs,
+  return to the wait loop, and explain fix-round costs, hand commits and check
+  results. Route other changes through change course.
+- Include the checkpoint argument in the planner's prepare-only review command
+  and add phrase checks for both instruction changes.
+
 ## 0.0.68 - 2026-12-13
 
 - Accept owner fix decisions for tasks stopped at an open PR without a brake.
