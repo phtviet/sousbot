@@ -19,6 +19,10 @@ says none; continue the interview from that answer, or wait for a new direction.
 
 ## Questions
 
+At each checkpoint, read `../planner/review.md` relative to this skill's base directory.
+Apply it before showing each interview question round or other question needing
+an owner answer. Use its folder, blind verdict, review and triage rules.
+
 Ask in rounds. In each round ask only the decisions that the rest depend on;
 defer dependent questions until their prerequisites are settled. Keep each round
 small enough to answer together. For every question include:

@@ -635,8 +635,11 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         recommended = decision.get("recommended")
         if (not isinstance(question, str) or not question.strip() or not isinstance(options, list)
                 or len(options) < 2 or not all(isinstance(o, str) and o.strip() for o in options)
-                or recommended not in options):
-            raise DecisionError("owner needs a question, at least two options and a recommended option")
+                or (recommended is not None and recommended not in options)):
+            # BUSINESS questions are shown without a pick, so a recommendation is
+            # optional; when one is given it must be one of the options.
+            raise DecisionError("owner needs a question and at least two options; "
+                                "a recommended option, if given, must be one of them")
         return dict(common, status=NEEDS_PLANNER, needs={
             "kind": "owner", "detail": question, "options": options, "recommended": recommended,
             "since": iso(now()), "step": needs.get("step") or state.get("step"),

@@ -13,6 +13,9 @@ if unavailable, explain the needed setting and wait. Never weaken guards to cont
 
 Before planning a brief, read `start.md` from this skill's own folder.
 After the last merge, read `closeout.md` from this skill's own folder.
+At each checkpoint, read `review.md` relative to this skill's base directory.
+Apply it before every owner question during a build and change-course approval,
+including before submitting an owner decision for the runner to post.
 
 When a command needs the owner to answer a permission prompt a specific way, the
 command's description starts with a short tag and the expected answer, such as
@@ -61,8 +64,9 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   If reviews keep finding ways around the same check, read AGENTS.md review
   guidelines for the threat model, then stop case-by-case fixes and ask the owner
   what the check must defend against. In t13 command parsing took four rounds.
-  If only the owner can decide, use an owner decision with question, at least two
-  options and a recommended option. The runner posts it on the map issue; show it
+  If only the owner can decide, prepare and review an owner decision with question
+  and at least two options. Recommend for TECHNICAL questions; show BUSINESS
+  options without a pick, following review.md. The runner posts it on the map issue; show it
   in the session and pause until answered. Submit the answer as a ruling to resume.
 - `done`: verify the PR is merged on GitHub, then proceed to the next task.
 - `stopped`: show the reason and PR. For ready for your review, wait for the person

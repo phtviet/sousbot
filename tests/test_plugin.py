@@ -91,6 +91,72 @@ def test_plan_reviewer_tools_and_review_contract():
 
 
 @pytest.mark.parametrize("requirements", [
+    ["interview question round", "approval summary", "owner question during a build",
+     "change-course approval", "close-out", "Runner stops that the planner settles itself",
+     "are not checkpoints"],
+    [".sousbot/planner/checkpoints/NN-slug/", "numbered folder", "checkpoint.md",
+     "exactly what the owner will be shown", "## Planner verdict", "issue-N.md",
+     "review-subagent.md", "review-codex.json", "review-codex.md"],
+    ["before running any review or reading any report", "non-empty recommendation",
+     "Do not edit the verdict afterward"],
+    ["sousbot review --prepare-only", "subagent-only checkpoints",
+     "sousbot review <checkpoint.md> --prepare-only",
+     "sousbot review <checkpoint.md>", "approval summary and close-out",
+     "map issue", "cited issue or PR", "body and every comment"],
+    ["Start a fresh `plan-reviewer` subagent", "only the checkpoint folder's path",
+     "Save its full report as `review-subagent.md` before triage"],
+    ["evidence before argument", "Before disputing a finding", "reading code",
+     "running a check", "reading docs"],
+    ["A business dispute always goes to the owner with no default"],
+    ["one Review line", "Review: 4 findings: fixed 3 (list); 1 disputed",
+     "both views and options", "Fixes are listed so the owner can undo them",
+     "as recommended", "accepts the planner's side on defaulted disputes",
+     "nothing is decided by silence", "Show me the full review", "saved reports"],
+    ["Review: no findings", "only when every review the checkpoint needs has a saved report",
+     "none has a finding", "failed or did not run", "Review: <reviewer> failed: <reason>",
+     "retry a failed review once", "new checkpoint folder",
+     "never shows a checkpoint as reviewed without the reports"],
+    ["close-out's retro proposes additions to `docs/brief-review.md`",
+     "close-out PR", "a person merges"],
+])
+def test_planner_checkpoint_review_contract(requirements):
+    body = " ".join(read("skills/planner/review.md").split())
+    for requirement in requirements:
+        assert requirement in body, requirement
+
+
+def test_planner_checkpoint_triage_table():
+    rows = [" ".join(line.split()) for line in read("skills/planner/review.md").splitlines()
+            if line.startswith("|")]
+    assert rows == [
+        "| Subagent | Codex | Planner | Result |",
+        "|---|---|---|---|",
+        "| raises | raises | agrees | Fixed |",
+        "| raises | raises | disputes | Asked explicitly, never defaulted |",
+        "| raises (either one) | | agrees | Fixed |",
+        "| raises (either one) | | disputes | Disputed: technical P2 or lower defaults to the planner's side; P0 and P1 are asked explicitly |",
+        "| says X | says not-X | picks | The planner decides with a reason; the owner decides if it is a business question |",
+        '| nothing | nothing | | "Review: no findings" |',
+    ]
+
+
+@pytest.mark.parametrize(("path", "reference", "checkpoints"), [
+    ("skills/planner/SKILL.md", "review.md", ["owner question during a build", "change-course approval"]),
+    ("skills/planner/start.md", "review.md", ["approval summary"]),
+    ("skills/planner/closeout.md", "review.md", ["close-out", "docs/brief-review.md", "close-out PR"]),
+    ("skills/interview/SKILL.md", "../planner/review.md", ["interview question round"]),
+])
+def test_checkpoint_entry_points_read_review_rules(path, reference, checkpoints):
+    body = " ".join(read(path).split())
+    assert f"read `{reference}`" in body
+    assert "each checkpoint" in body
+    assert "relative to this skill's base directory" in body
+    assert (ROOT / path).parent.joinpath(reference).is_file()
+    for checkpoint in checkpoints:
+        assert checkpoint in body
+
+
+@pytest.mark.parametrize("requirements", [
     ["Can every step be done by whoever it names?", "workers have no network",
      "the planner cannot open sessions"],
     ["Does every check have a pass and fail rule?"],
