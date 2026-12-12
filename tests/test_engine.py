@@ -64,6 +64,138 @@ def worker_records(engine: Engine) -> list[dict]:
     return [r for r in engine.store.read_log() if r["type"] == "worker_run"]
 
 
+OWNER_FIX = {"decision": "fix", "changes": [{"title": "Adjust result", "body": "Keep the check passing."}],
+             "reason": "Requested by the owner."}
+
+
+def stopped_owner_task(project, fake_gh, level="stop"):
+    from conftest import simple_task, write_tasks
+    from sousbot.taskcmd import load_context, make_engine
+
+    task = dict(simple_task("a"), level=level)
+    tasks_path = write_tasks(project, [task])
+    ctx = load_context(project, tasks_path, "a")
+    git(project, "worktree", "add", "-q", "-b", ctx.branch, str(ctx.worktree))
+    base = gitops.head_sha(ctx.worktree)
+    (ctx.worktree / "result.txt").write_text("pass\n")
+    gitops.commit_all(ctx.worktree, "initial task work")
+    git(ctx.worktree, "push", "-q", "origin", ctx.branch)
+    number = fake_gh.add_pr(ctx.branch, sha=gitops.head_sha(ctx.worktree))
+    data = fake_gh.state()
+    data.update(ci={"state": "success", "statuses": [{"state": "success"}]}, checks={"check_runs": []})
+    fake_gh.set(data)
+    ctx.store.replace_task("a", {
+        "status": "stopped", "step": "pr_open", "brake": None, "reason": "ready for your review",
+        "fix_round": 0, "level": level, "base_sha": base, "branch": ctx.branch,
+        "worktree": ctx.worktree.relative_to(project).as_posix(), "tasks_file": str(tasks_path),
+        "pr": {"number": number, "url": "https://github.com/acme/app/pull/1"},
+    })
+    engine = make_engine(ctx)
+    engine.use_sandbox = False
+    engine.worker = CodexWorker(poll_seconds=0.02)
+    return engine
+
+
+@pytest.mark.parametrize("level", ["stop", "go"])
+def test_owner_fix_runs_full_round(project, fake_gh, fake_codex, monkeypatch, level):
+    engine = stopped_owner_task(project, fake_gh, level)
+    fake_codex.set({"fixer": [dict(PASS, write={"result.txt": "pass\n", "fixed.txt": "fixed\n"})],
+                    "reviewer": [CLEAN]})
+    pushes = []
+    original = gitops.git
+
+    def observe(cwd, *args, **kwargs):
+        if args[0] == "push":
+            pushes.append(args)
+        return original(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(gitops, "git", observe)
+    # Fake GitHub reads do not automatically learn about a push to the bare remote.
+    push = engine.handlers["push"]
+
+    def pushed(state):
+        push(state)
+        data = fake_gh.state()
+        data["pulls"][0]["head"]["sha"] = engine.state()["pushed_sha"]
+        fake_gh.set(data)
+
+    engine.handlers["push"] = pushed
+    state = apply_decision(engine.store, "a", OWNER_FIX)
+    assert (state["status"], state["step"], state["fix_round"]) == ("running", "fix", 1)
+    assert state["reason"] is None and state["brake"] is None
+    assert state["pending_fix"]["findings"] == [dict(OWNER_FIX["changes"][0], priority="owner")]
+    record = json.loads(next(engine.store.decisions_dir.glob("a-*.json")).read_text())
+    assert record["needs"]["kind"] == "owner_fix"
+    assert next(r for r in engine.store.read_log() if r["type"] == "decision")["needs"] == "owner_fix"
+    state = engine.run()
+    assert [r["role"] for r in worker_records(engine)] == ["fixer", "reviewer"]
+    assert worker_records(engine)[0]["verified"] == "yes"
+    assert '"priority": "owner"' in fake_codex.calls("fixer")[0]["prompt"]
+    assert pushes and not any("force" in arg for args in pushes for arg in args)
+    assert len(fake_gh.state()["comments"]["1"]) >= 2
+    if level == "stop":
+        assert state["status"] == "stopped" and state["step"] == "pr_open"
+        assert fake_gh.state()["pulls"][0]["state"] == "open"
+        assert "ready for your review" in state["reason"]
+    else:
+        assert state["status"] == "done"
+        assert fake_gh.state()["pulls"][0]["merged"]
+
+
+@pytest.mark.parametrize("limit", ["fix_rounds", "budget", "budget_after_fixer", "stop_file"])
+def test_owner_fix_obeys_brakes(project, fake_gh, fake_codex, limit):
+    engine = stopped_owner_task(project, fake_gh)
+    if limit == "fix_rounds":
+        engine.update(fix_round=3)
+    elif limit.startswith("budget"):
+        engine.tasks.worker_run_budget = 1 if limit == "budget_after_fixer" else 0
+        fake_codex.set({"fixer": [PASS]})
+    else:
+        (project / "STOP").write_text("")
+    state = apply_decision(engine.store, "a", OWNER_FIX)
+    if limit != "fix_rounds":
+        state = engine.run()
+    assert state["status"] == "stopped" and state["brake"] == limit.removesuffix("_after_fixer")
+    assert len(list(engine.store.decisions_dir.glob("a-*.json"))) == 1
+    if limit == "budget_after_fixer":
+        assert [r["role"] for r in worker_records(engine)] == ["fixer"]
+        assert state["resume_step"] == "review"
+    else:
+        assert fake_codex.calls() == []
+
+
+@pytest.mark.parametrize("merge_main", [False, True])
+def test_owner_fix_keeps_remote_commits_and_refreshes_base(project, fake_gh, fake_codex, tmp_path, merge_main):
+    engine = stopped_owner_task(project, fake_gh, "go")
+    branch = engine.state()["branch"]
+    owner = tmp_path / "owner"
+    git(project, "worktree", "add", "-q", "--detach", str(owner), branch)
+    if merge_main:
+        (project / "hooks").mkdir()
+        (project / "hooks" / "guard.py").write_text("# main change\n")
+        gitops.commit_all(project, "main update")
+        git(project, "push", "-q", "origin", "main")
+        git(owner, "merge", "--no-edit", "main")
+    (owner / "owner.txt").write_text("owner work\n")
+    gitops.commit_all(owner, "owner update")
+    owner_sha = gitops.head_sha(owner)
+    git(owner, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
+    state = apply_decision(engine.store, "a", OWNER_FIX)
+    assert gitops.head_sha(engine.worktree) == owner_sha
+    assert state["base_sha"] == gitops.head_sha(project)
+    assert engine._abandoned_remote_lease(branch, state) == []
+    fake_codex.set({"fixer": [dict(PASS, write={"result.txt": "pass\n", "fixed.txt": "fixed\n"})],
+                    "reviewer": [CLEAN]})
+    # Keep this test's worktree to inspect the completed round's diff and ancestry.
+    engine.handlers["pr_open"] = lambda state: engine.stop("inspect push")
+    state = engine.run()
+    assert git(engine.worktree, "rev-parse", "HEAD^") == owner_sha
+    assert git(Path(git(project, "remote", "get-url", "origin")), "rev-parse", branch) == state["pushed_sha"]
+    assert state["level"] == "go"
+    assert "hooks/guard.py" not in gitops.changed_files(engine.worktree, state["base_sha"])
+    assert "hooks/guard.py" not in worker_records(engine)[0]["actual_files"]
+
+
 def test_passing_build_and_clean_review_pass_review(repo: Path, fake_codex) -> None:
     fake_codex.set({"builder": [PASS], "reviewer": [CLEAN]})
     engine = make_engine(repo)

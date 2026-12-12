@@ -31,6 +31,7 @@ from sousbot.engine import (
     NEEDS_PLANNER,
     RUNNING,
     STOPPED,
+    DecisionError,
     Engine,
     find_store_for_task,
     resume_after_brake,
@@ -102,6 +103,25 @@ def spawn_runner(ctx: TaskContext) -> int:
     pid = spawn_detached(argv, ctx.repo_root, log)
     ctx.store.update_task(ctx.task.id, pid=pid)
     return pid
+
+
+def prepare_owner_fix(repo_root: Path, task_id: str, state: dict) -> str:
+    """Check the recorded PR and sync its worktree before recording an owner fix."""
+    pr = state.get("pr") or {}
+    if not pr.get("number"):
+        raise DecisionError(f"task {task_id} is stopped without a recorded PR")
+    try:
+        current = github.get_pr(github.repo_slug(repo_root), int(pr["number"]))
+        if current.merged or current.state != "open":
+            status = "merged" if current.merged else current.state
+            raise DecisionError(f"task {task_id} PR is {status}, not open")
+        worktree = repo_root / (state.get("worktree") or f".sousbot/worktrees/{task_id}")
+        branch = state.get("branch")
+        if not branch or current.head != branch:
+            raise DecisionError(f"task {task_id} PR branch does not match the recorded branch")
+        return gitops.sync_owner_fix(worktree, branch)
+    except (gitops.GitError, github.GitHubError) as exc:
+        raise DecisionError(f"task {task_id} owner fix refused: {exc}") from exc
 
 
 # task start

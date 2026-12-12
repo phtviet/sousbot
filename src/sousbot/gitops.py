@@ -50,6 +50,28 @@ def has_changes(cwd: Path) -> bool:
     return bool(git(cwd, "status", "--porcelain").stdout.strip())
 
 
+def sync_owner_fix(worktree: Path, branch: str) -> str:
+    """Keep the owner's remote commits and return the task's current diff base."""
+    if not worktree.is_dir() or not (worktree / ".git").exists():
+        raise GitError("task worktree is missing")
+    if has_changes(worktree):
+        raise GitError("task worktree is dirty; commit or remove its uncommitted changes first")
+    current = git(worktree, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if current != branch:
+        raise GitError(f"task worktree is on {current!r}, not {branch!r}")
+    git(worktree, "fetch", "origin", f"refs/heads/{branch}")
+    remote = git(worktree, "rev-parse", "FETCH_HEAD").stdout.strip()
+    already_present = git(worktree, "merge-base", "--is-ancestor", remote, "HEAD", check=False)
+    if already_present.returncode != 0:
+        forward = git(worktree, "merge-base", "--is-ancestor", "HEAD", remote, check=False)
+        if forward.returncode != 0:
+            raise GitError("task worktree and remote branch have diverged histories; cannot fast-forward")
+    if already_present.returncode != 0:
+        git(worktree, "merge", "--ff-only", remote)
+    git(worktree, "fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
+    return git(worktree, "merge-base", "origin/main", "HEAD").stdout.strip()
+
+
 def commit_all(cwd: Path, message: str) -> bool:
     """Commit every change in the working tree. Returns False when there was nothing."""
     git(cwd, "add", "-A")

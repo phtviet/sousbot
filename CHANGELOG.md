@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.68 - 2026-12-13
+
+- Accept owner fix decisions for tasks stopped at an open PR without a brake.
+  Keep owner commits by fast-forwarding the clean task worktree, refresh its diff
+  base from main, and reuse the fix-round limit, worker budget and STOP-file brake.
+  Refuse other stopped states before recording a decision or changing task state.
+
 ## 0.0.67 - 2026-12-12
 
 - Stop tasks wait for CI and Codex and send open P0/P1 findings to the planner

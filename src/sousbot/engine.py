@@ -578,6 +578,11 @@ def apply_decision(
     changes = _decision_changes(state, task_id, decision)
 
     needs = state.get("needs") or {}
+    if state.get("status") == STOPPED:
+        from sousbot.taskcmd import prepare_owner_fix
+
+        changes["base_sha"] = prepare_owner_fix(store.repo_root, task_id, state)
+        needs = {"kind": "owner_fix"}
     store.ensure()
     count = len(list(store.decisions_dir.glob(f"{task_id}-*.json")))
     (store.decisions_dir / f"{task_id}-{count + 1:02d}.json").write_text(
@@ -611,6 +616,29 @@ def apply_decision(
 
 
 def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
+    if state.get("status") == STOPPED:
+        if state.get("brake"):
+            raise DecisionError(f"task {task_id} is stopped by brake {state['brake']}")
+        if state.get("step") != "pr_open":
+            raise DecisionError(f"task {task_id} is stopped at step {state.get('step')}, not pr_open")
+        if decision.get("decision") != "fix":
+            raise DecisionError(f"task {task_id} is stopped at pr_open; only fix is allowed")
+        requested = decision.get("changes")
+        if not isinstance(requested, list) or not requested:
+            raise DecisionError("owner fix changes must be a non-empty list")
+        findings = []
+        for change in requested:
+            if (not isinstance(change, dict) or any(
+                not isinstance(change.get(key), str) or not change[key].strip()
+                for key in ("title", "body")
+            )):
+                raise DecisionError("each owner fix change needs a non-empty title and body")
+            findings.append({key: value for key, value in change.items()
+                             if key in ("title", "body", "file", "line")} | {"priority": "owner"})
+        return _fix_changes(state, {
+            "runner": None, "needs": None, "attempt": 0, "ruling": None,
+            "reason": None, "brake": None, "resume_step": None,
+        }, findings, str(decision.get("reason") or ""))
     if state.get("status") != NEEDS_PLANNER:
         raise DecisionError(
             f"task {task_id} is {state.get('status')}, not waiting for the planner"
@@ -694,6 +722,11 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         deferred = [f for i, f in enumerate(all_findings) if i not in indexes]
         if deferred:
             extra["codex_accepted"] = _settle_codex_findings(state, deferred, "defer", decision)
+    return _fix_changes(state, common, findings, ruling, **extra)
+
+
+def _fix_changes(state: dict, common: dict, findings: list[dict], ruling: str, **extra) -> dict:
+    """Both planner and owner fixes consume the same round limit."""
     next_round = int(state.get("fix_round", 0)) + 1
     reason = fix_round_reason(next_round)
     if reason:
