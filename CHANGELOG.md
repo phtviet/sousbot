@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.65 - 2026-12-12
+
+- Close out brief 0004, independent review at every owner checkpoint
+  (`docs/briefs/0004-checkpoint-review.md`), delivered in 0.0.64 by #94, #95, #97
+  and #98. The planner now writes its own verdict first and has each checkpoint
+  reviewed by the read-only `plan-reviewer` subagent, and the approval summary and
+  close-out also by Codex in a read-only sandbox through `sousbot review`.
+- The review checklist (`docs/brief-review.md`) gains three items from the retro:
+  a new rule fits the skill text and code it relies on, every file a step names
+  exists at that step, and every check that parses agent-written text says what it
+  defends against.
+
 ## 0.0.64 - 2026-12-12
 
 - Add planner checkpoint rules for blind verdicts, saved review reports, evidence
