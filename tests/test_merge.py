@@ -445,3 +445,126 @@ def test_push_resets_codex_wait_for_new_commit(merge_engine, monkeypatch):
     assert state["pushed_at"] != previous
     assert state["codex_started_sha"] is None
     assert state["step"] == "pr"
+
+
+@pytest.mark.parametrize("case,ci,codex,reason", [
+    ("clean", "passed", "reviewed the latest commit", "ready for your review"),
+    ("settled", "passed", "findings settled", "ready for your review"),
+    ("absent", "passed", "no Codex review started",
+     "ready for your review; no Codex review started"),
+    ("ci_failed", "failed: tests (failure)", "reviewed the latest commit", "CI failed: tests"),
+    ("ci_pending", "pending 30 minutes after the push", "reviewed the latest commit",
+     "CI still pending 30 minutes"),
+    ("timeout", "not checked", "Codex review did not complete within 30 minutes", "30 minutes"),
+    ("failed", "not checked", "quota used up", "quota used up"),
+    ("head", "not checked", "not checked", "PR head differs"),
+    ("push_time", "not checked", "not checked", "latest push time is unknown"),
+    ("recheck", "not checked", "not checked", "last recheck is not verified yes"),
+])
+def test_stop_task_reports_checks_without_merging(merge_engine, fake_gh, monkeypatch,
+                                                case, ci, codex, reason):
+    from sousbot import merge
+
+    merge_engine.update(level="stop")
+    if case == "settled":
+        codex_findings(fake_gh, [42], resolved={42})
+    data = fake_gh.state()
+    if case not in ("absent", "settled"):
+        data["comments"]["1"] = [marker()]
+    if case == "ci_failed":
+        data["ci"] = {"state": "failure", "statuses": [{"context": "tests", "state": "failure"}]}
+    elif case == "ci_pending":
+        data["ci"] = {"state": "pending", "statuses": []}
+        merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1800)))
+    elif case == "timeout":
+        data["comments"]["1"] = []
+        data["reactions"] = [{"content": "eyes", "user": {"login": BOT}}]
+        merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1800)))
+    elif case == "failed":
+        data["comments"]["1"] = [marker(status="failed", reason="quota used up")]
+    elif case == "head":
+        data["pulls"][0]["head"]["sha"] = "other"
+    elif case == "push_time":
+        merge_engine.update(pushed_at=None)
+    elif case == "recheck":
+        merge_engine.update(last_recheck={"verified": "no"})
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("this case must stop without waiting"))
+    state = merge_engine.run()
+    assert state["status"] == "stopped"
+    assert state["pr"]["url"] in state["reason"]
+    assert "ready for your review" in state["reason"]
+    assert reason in state["reason"]
+    assert f"CI: {ci}" in state["reason"]
+    assert f"Codex: {codex}" in state["reason"]
+    assert not fake_gh.state()["pulls"][0].get("merged")
+    assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
+    assert fake_gh.state()["comments"]["1"] == data["comments"]["1"]
+
+
+@pytest.mark.parametrize("priority", ["P0", "P1"])
+def test_stop_task_sends_open_findings_to_triage(merge_engine, fake_gh, priority):
+    merge_engine.update(level="stop")
+    codex_findings(fake_gh, [42])
+    data = fake_gh.state()
+    data["review_comments"][0]["body"] = f"[{priority}] Fix this"
+    fake_gh.set(data)
+    state = merge_engine.run()
+    assert state["status"] == "needs_planner"
+    assert state["needs"]["kind"] == "triage"
+    assert state["needs"]["findings"][0]["priority"] == priority
+    assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
+
+
+def test_stop_task_waits_for_ci_and_review(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+
+    merge_engine.update(level="stop", pushed_at=iso(merge.now()))
+    data = fake_gh.state()
+    data["ci"] = {"state": "pending", "statuses": []}
+    fake_gh.set(data)
+    waited = []
+
+    def finish_checks(seconds):
+        waited.append(seconds)
+        data = fake_gh.state()
+        data["ci"] = {"state": "success", "statuses": [{"state": "success"}]}
+        data["comments"]["1"] = [marker()]
+        fake_gh.set(data)
+
+    monkeypatch.setattr(merge, "sleep", finish_checks)
+    state = merge_engine.run()
+    assert waited == [merge.POLL_SECONDS]
+    assert state["status"] == "stopped"
+    assert "CI: passed; Codex: reviewed the latest commit" in state["reason"]
+    assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
+
+
+def test_stop_task_closed_pr_message_is_unchanged(merge_engine, fake_gh):
+    merge_engine.update(level="stop")
+    data = fake_gh.state()
+    data["pulls"][0]["state"] = "closed"
+    fake_gh.set(data)
+    assert merge_engine.run()["reason"] == "PR was closed without merging"
+
+
+@pytest.mark.parametrize("review,codex", [
+    ("waiting", "no Codex review started"),
+    ("started", "review in progress"),
+    ("findings", "open P0 or P1 findings"),
+])
+def test_stop_task_ci_failure_precedes_wait_or_triage(merge_engine, fake_gh, review, codex):
+    from sousbot import merge
+
+    merge_engine.update(level="stop", pushed_at=iso(merge.now()))
+    if review == "findings":
+        codex_findings(fake_gh, [42])
+    data = fake_gh.state()
+    data["ci"] = {"state": "failure", "statuses": [{"context": "tests", "state": "failure"}]}
+    if review == "started":
+        data["reactions"] = [{"content": "eyes", "user": {"login": BOT}}]
+    fake_gh.set(data)
+    state = merge_engine.run()
+    assert state["status"] == "stopped"
+    assert f"CI: failed: tests (failure); Codex: {codex}" in state["reason"]
+    assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())

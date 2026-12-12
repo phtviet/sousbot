@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.67 - 2026-12-12
+
+- Stop tasks wait for CI and Codex and send open P0/P1 findings to the planner
+  for triage. Where go tasks merge, stop tasks report the PR URL and both check
+  results for owner review, without merging or posting a no-review PR comment.
+
 ## 0.0.66 - 2026-12-12
 
 - Plan brief 0005, stop tasks finish in the runner
