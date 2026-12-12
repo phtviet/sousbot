@@ -32,6 +32,18 @@ This is the checklist both reviewers apply to each checkpoint.
    when it cites the documentation it comes from, or is marked unverified with a
    manual check that names who checks it and what evidence passes or fails. Fail
    when it does neither; do not treat an unsupported assumption as verified.
+9. **Does each new rule fit the skill text and code it relies on?** Pass when the
+   checkpoint names the existing files that already govern the same behavior (a
+   skill, a command, runner code) and says how the new rule fits them, including
+   any input a skill tells the planner to pass to a command. Fail when a new rule
+   contradicts one of them, or a skill asks for an input the command refuses.
+10. **Does every file a step tells someone to read exist at that step?** Pass when
+    each named file exists, or the step names the task that creates it and runs
+    after that task. Fail when a reader is sent to a file that is not there yet.
+11. **Does every check that parses text an agent writes say what it defends
+    against?** Pass when the brief says whether the check guards honest mistakes or
+    deliberate evasion, and how a later bypass is rated. Fail when it does not, so
+    reviewers can keep finding new ways around it round after round.
 
 The checklist grows from each close-out's retro, through the close-out PR.
 Propose additions for lessons from the run in that PR, which a person merges.
