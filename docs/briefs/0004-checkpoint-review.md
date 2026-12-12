@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.0.63
+Status: Done | Version: 0.0.64 | Task PRs: #94, #95, #97, #98 | Real use: pending owner confirmation
 
 # Brief: independent review at every owner checkpoint
 
