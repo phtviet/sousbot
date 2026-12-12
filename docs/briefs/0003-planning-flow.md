@@ -1,4 +1,4 @@
-Status: Done | Version: 0.0.58 | Task PRs: #75, #76, #77, #78, #79, #80, #81, #82, #83 | Real use: pending owner confirmation
+Status: Done | Version: 0.0.58 | Task PRs: #75, #76, #77, #78, #79, #80, #81, #82, #83 | Real use: confirmed 2026-12-12
 
 # Brief: the planning flow
 

@@ -1,0 +1,82 @@
+{
+  "brief": "docs/briefs/0005-stop-task-fixes.md",
+  "worker_run_budget": 16,
+  "tasks": [
+    {
+      "id": "t01-stop-task-wait",
+      "goal": "Make stop-level tasks wait for CI and Codex's review in `step_merge` like go tasks, send open Codex P0/P1 findings to the planner as a triage, and stop with `ready for your review` plus a `CI:` part and a `Codex:` part where a go task would merge, never merging and posting no 'no Codex review' comment (R1, R2). Go-task behavior does not change.",
+      "done_when": "tests/test_merge.py, with the fake gh, shows: a stop task with CI passed and a clean review stops with the PR URL, `ready for your review`, `CI: passed` and `Codex: reviewed the latest commit`, and no merge call is made; with an open Codex P1 the task goes to needs_planner with a triage; with no Codex review started 10 minutes after the push and CI passed it stops with `ready for your review; no Codex review started` and `CI: passed`, and posts no PR comment; CI failed, CI pending 30 minutes after the push and a 30-minute review timeout each stop with their reason and both parts; a stop because the PR head differs from the runner's last push has `CI: not checked` and `Codex: not checked`; 'PR was closed without merging' is unchanged. All existing go-task merge tests pass unchanged.",
+      "files": [
+        "src/sousbot/merge.py",
+        "tests/test_merge.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t02-owner-fix-decision",
+      "goal": "Let `sousbot task decide` accept an owner fix on a task stopped with no brake at step `pr_open` with its PR open: `{\"decision\": \"fix\", \"changes\": [...], \"reason\": \"...\"}` (R3). Before writing anything, fetch the task branch and fast-forward the task worktree to the remote head, refusing on a missing or dirty worktree or diverged histories, then fetch main and set the task's `base_sha` to `git merge-base origin/main HEAD` (R6). Refuse every other stopped state with exit 1 and no writes (R4). Apply the existing fix-round limit and budget, record `needs: owner_fix`, store each change as a finding with priority `owner`, and restart the runner at the fix step (R5).",
+      "done_when": "tests/test_engine.py and tests/test_cli.py, with the fake gh and a local bare remote, show: an owner fix on a stop task stopped at `pr_open` runs fixer, recheck, review, push and stops again with the PR open; the same on a go task ends in a merge under go rules; each R4 refusal (any brake, a step other than `pr_open` including a planner stop at another step, PR merged, PR closed, missing or empty `changes`, a change without title or body, a kind other than `fix`) exits 1 and leaves the decisions folder, run log and task state unchanged; at fix round 3 the decision is recorded and the task stops with the fix-rounds brake; a budget brake stops the round; with the remote one owner commit ahead, the worktree fast-forwards, the fixer's commit sits on top of the owner's commit and the push is not forced; with diverged histories or a dirty worktree `decide` refuses and changes nothing; with the owner having merged a newer main into the branch, `base_sha` becomes that main commit and a stop file changed only on main neither raises the task's level nor appears in its recheck diff; decisions for a task waiting for the planner behave as before (existing tests pass).",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/taskcmd.py",
+        "src/sousbot/cli.py",
+        "src/sousbot/gitops.py",
+        "tests/test_engine.py",
+        "tests/test_cli.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t01-stop-task-wait"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-planner-owner-fix",
+      "goal": "Update `skills/planner/SKILL.md`'s `stopped` handling (R7): when a task stopped at 'ready for your review' and the owner asks for changes, the planner writes a decision file with `decision`, `changes` (each with `title` and `body`) and `reason`, runs `sousbot task decide <id> <decision-file>` and returns to the wait loop; it says this is a fix round that uses the worker-run budget, that the owner's hand commits are kept (a refusal names diverged histories), and that the stop message gives the CI result and review state; an owner fix is only for changes inside the task's goal and done-when on its open PR, and anything else follows 'Change course at a task boundary'; the 'For ready for your review, wait for the person to merge' line also allows recording an owner fix. Also correct skills/planner/review.md line 27's code span `sousbot review --prepare-only`, which lacks the required checkpoint argument, to `sousbot review <checkpoint.md> --prepare-only` (review.md is a stop file, so this task is stop-level).",
+      "done_when": "tests/test_plugin.py checks that skills/planner/SKILL.md names: the owner's requested changes, the `changes` list with `title` and `body`, `sousbot task decide <id> <decision-file>` for a stopped task, that it counts as a fix round and uses the worker-run budget, that hand commits are kept and diverged histories are refused, that the stop message gives the CI result and the review state, and that an owner fix is only for changes inside the task's goal and done-when while anything else follows change course; the file stays under 150 lines. It also checks that skills/planner/review.md contains `sousbot review <checkpoint.md> --prepare-only` and no code span `sousbot review --prepare-only`.",
+      "files": [
+        "skills/planner/SKILL.md",
+        "skills/planner/review.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-owner-fix-decision"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-contract-tests",
+      "goal": "Add offline contract tests between skill text and the code (R8 to R10): every `sousbot` or `uv run sousbot` command in a code span or fenced code line in skills/**/*.md and commands/*.md, plus the `sousbot ...` part of every `uvx --from <path> sousbot ...` command in commands/*.md and hooks/hooks.json, parses with placeholders and `\"${...}\"` values replaced (parse only; a SystemExit(0) from `--version` counts as parsed); every `task decide` input shape the planner skill describes, including R3's owner fix, is accepted by the validator against a fake run state; checklist item 7's exceptions appear in the interview skill's allowed picks; and tests/test_plugin.py pins checklist items 9 to 11. If a real skill file fails a contract test, report it as a needs_planner question rather than changing the skill text.",
+      "done_when": "tests/test_contracts.py and tests/test_plugin.py pass on the real files, and each new test first fails on a deliberately broken sample built in the test (an unknown subcommand or flag in sample skill text, a decision shape the validator refuses, a missing item 7 exception, a missing item 9 to 11 phrase). The command test names the file and the command on failure. The tests say in a docstring that they guard against honest drift between text and code, not deliberate evasion, and that a later miss is rated P2 or lower and recorded.",
+      "files": [
+        "tests/test_contracts.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-owner-fix-decision",
+        "t03-planner-owner-fix"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    }
+  ]
+}
