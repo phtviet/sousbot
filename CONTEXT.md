@@ -135,3 +135,13 @@ Synonyms: owner checkpoint; review point.
 Source: [0004-checkpoint-review.md](docs/briefs/0004-checkpoint-review.md#required-behavior).
 
 Decision: [checkpoint-reviews](docs/decisions/0063-checkpoint-reviews.md).
+
+## owner fix round
+
+Definition: A fix round the owner asks for on a task stopped at its open PR, recorded with `sousbot task decide`; it keeps the owner's hand commits and counts toward the fix-round limit and the worker-run budget.
+
+Synonyms: owner fix decision; send back to a fixer.
+
+Source: [0005-stop-task-fixes.md](docs/briefs/0005-stop-task-fixes.md#required-behavior).
+
+Decision: [owner-fix-rounds](docs/decisions/0066-owner-fix-rounds.md).

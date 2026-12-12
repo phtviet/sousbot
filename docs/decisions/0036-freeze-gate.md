@@ -5,3 +5,4 @@ Reason: Not stated in brief 0003. The owner chose to split the checkpoint review
 Date: 2026-12-09
 Decided by: owner
 Source: [0003-planning-flow.md: Owner decisions](../briefs/0003-planning-flow.md#owner-decisions)
+Superseded by: [freeze-after-0006](0065-freeze-after-0006.md)

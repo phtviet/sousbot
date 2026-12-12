@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.66 - 2026-12-12
+
+- Plan brief 0005, stop tasks finish in the runner
+  (`docs/briefs/0005-stop-task-fixes.md`, `docs/briefs/0005-tasks.json`): stop tasks
+  wait for CI and Codex and give both results when they stop, the owner can send a
+  stopped task's PR back through a runner fix round, and offline contract tests check
+  skill text against the code.
+- Decision records 0065 (tag 0.1.0 after brief 0006; supersedes 0036), 0066 (owner
+  fix rounds) and 0067 (stop task wait); a CONTEXT.md term for an owner fix round.
+- Brief 0003's real use is confirmed (2026-12-12).
+
 ## 0.0.65 - 2026-12-12
 
 - Close out brief 0004, independent review at every owner checkpoint
