@@ -1,0 +1,224 @@
+"""Guard against honest drift between text and code, not deliberate evasion.
+
+A later miss is rated P2 or lower and recorded, not fixed in this task.
+All commands are parsed only; decision validation uses fake run state.
+"""
+
+import json
+import re
+import shlex
+from pathlib import Path
+
+import pytest
+
+from sousbot.cli import build_parser
+from sousbot.engine import DecisionError, _decision_changes
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def markdown_code(text):
+    """Yield single-backtick spans and individual fenced code lines."""
+    fence = None
+    prose = []
+    for line in text.splitlines(keepends=True):
+        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if marker:
+            token = marker[1]
+            if fence is None:
+                yield from re.findall(r"(?<!`)`([^`]+)`(?!`)", "".join(prose))
+                prose = []
+                fence = token
+            elif token[0] == fence[0] and len(token) >= len(fence):
+                fence = None
+            continue
+        if fence:
+            yield line.strip()
+        else:
+            prose.append(line)
+    yield from re.findall(r"(?<!`)`([^`]+)`(?!`)", "".join(prose))
+
+
+def uvx_sousbot(code):
+    return re.match(r'''^uvx --from (?:"[^"]*"|'[^']*'|\S+) sousbot(?: |$)''', code)
+
+
+def named_commands(text, *, uvx=False):
+    for code in markdown_code(text):
+        if code.startswith(("sousbot ", "uv run sousbot ")):
+            yield code
+        elif uvx and uvx_sousbot(code):
+            yield code
+
+
+def assert_commands_parse(path, commands):
+    parser = build_parser()
+    for command in commands:
+        sample = re.sub(r"<[^>]+>|\$\{[^}]+\}", "sample", command)
+        try:
+            args = shlex.split(sample)
+            if args[:3] == ["uv", "run", "sousbot"]:
+                args = args[2:]
+            elif args[:2] == ["uvx", "--from"]:
+                args = args[3:]
+            assert args[0] == "sousbot"
+            try:
+                parser.parse_args(args[1:])
+            except SystemExit as exc:
+                assert exc.code == 0, f"parser exited {exc.code}"
+        except (AssertionError, ValueError) as exc:
+            raise AssertionError(f"{path}: {command}: {exc}") from exc
+
+
+@pytest.mark.parametrize("broken", [
+    "`sousbot unknown-contract-command`",
+    "```sh\nuv run sousbot task wait <id> --unknown-contract-flag\n```",
+    '`uvx --from "${PLUGIN_ROOT}" sousbot setup --unknown-contract-flag`',
+])
+def test_named_commands_parse(broken):
+    with pytest.raises(AssertionError, match=r"sample\.md: .*sousbot"):
+        assert_commands_parse("sample.md", named_commands(broken, uvx=True))
+    assert_command_extraction_samples()
+    paths = sorted((ROOT / "skills").rglob("*.md")) + sorted((ROOT / "commands").glob("*.md"))
+    for path in paths:
+        relative = path.relative_to(ROOT).as_posix()
+        commands = list(named_commands(read(relative), uvx=relative.startswith("commands/")))
+        assert_commands_parse(relative, commands)
+    hooks = json.loads(read("hooks/hooks.json"))
+
+    def hook_commands(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key == "command" and isinstance(item, str) and uvx_sousbot(item):
+                    yield item
+                else:
+                    yield from hook_commands(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from hook_commands(item)
+
+    commands = list(hook_commands(hooks))
+    assert commands, "hooks/hooks.json: no uvx commands found"
+    assert_commands_parse("hooks/hooks.json", commands)
+
+
+def assert_command_extraction_samples():
+    text = '''Prose sousbot unknown is not a named command.
+`sousbot --version` and `uv run sousbot --version`
+`sousbot task decide <id>
+<decision-file>`
+```sh
+sousbot review <checkpoint.md> --prepare-only
+uv run sousbot task wait <id> --timeout 540 --json
+```
+~~~shell
+uvx --from "${PLUGIN_ROOT}" sousbot setup --plugin-root "${PLUGIN_ROOT}"
+~~~
+`uvx --from <plugin-path> sousbot hook secrets`
+`uvx --from <plugin-path> other-tool ignored`
+'''
+    commands = list(named_commands(text, uvx=True))
+    assert commands == [
+        "sousbot --version", "uv run sousbot --version",
+        "sousbot task decide <id>\n<decision-file>",
+        "sousbot review <checkpoint.md> --prepare-only",
+        "uv run sousbot task wait <id> --timeout 540 --json",
+        'uvx --from "${PLUGIN_ROOT}" sousbot setup --plugin-root "${PLUGIN_ROOT}"',
+        "uvx --from <plugin-path> sousbot hook secrets",
+    ]
+    assert list(named_commands(text)) == commands[:5]
+    # These paths do not exist. Calling a handler instead of just parsing would fail.
+    assert_commands_parse("sample.md", commands)
+
+
+# Each row pairs the skill's instructions with the JSON shape they describe.
+DECISIONS = [
+    ("accept", ["For triage use accept"], {"decision": "accept"}, "triage", "push"),
+    ("finding fix", ["fix with finding indexes"],
+     {"decision": "fix", "findings": [0]}, "triage", "fix"),
+    ("retry", ["for a stall/ruling use retry", "with a reason"],
+     {"decision": "retry", "reason": "Try the local check again."}, "ruling", "review"),
+    ("stop", ["or stop, with a reason"],
+     {"decision": "stop", "reason": "Scope needs a decision."}, "ruling", None),
+    ("owner without pick", ["owner decision with question", "at least two options",
+                              "BUSINESS options without a pick"],
+     {"decision": "owner", "question": "Which scope?", "options": ["Small", "Large"]},
+     "ruling", None),
+    ("owner with pick", ["owner decision with question", "at least two options",
+                           "Recommend for TECHNICAL questions"],
+     {"decision": "owner", "question": "Which approach?", "options": ["Local", "Remote"],
+      "recommended": "Local"}, "ruling", None),
+    ("owner fix", ['`"decision": "fix"`', "non-empty `changes` list",
+                   "non-empty `title` and `body`", "`reason`"],
+     {"decision": "fix", "changes": [{"title": "Adjust output", "body": "Explain the result."}],
+      "reason": "Owner requested an in-scope change."}, "owner_fix", "fix"),
+    ("owner fix location", ['`"decision": "fix"`', "`changes` list"],
+     {"decision": "fix", "changes": [{"title": "Adjust output", "body": "Explain the result.",
+                                         "file": "src/example.py", "line": 7}],
+      "reason": "Owner requested an in-scope change."}, "owner_fix", "fix"),
+]
+
+
+def assert_shape_named(text, name, phrases):
+    body = " ".join(text.split())
+    for phrase in phrases:
+        assert phrase in body, f"skills/planner/SKILL.md: {name}: missing {phrase!r}"
+
+
+@pytest.mark.parametrize("name,phrases,decision,need,step", DECISIONS, ids=[r[0] for r in DECISIONS])
+def test_planner_decision_shapes(name, phrases, decision, need, step):
+    state = {
+        "status": "stopped" if need == "owner_fix" else "needs_planner",
+        "step": "pr_open" if need == "owner_fix" else "review",
+        "brake": None, "fix_round": 0, "last_recheck": {"verified": "yes"},
+        "needs": {"kind": need, "step": "review", "findings": [{"title": "Adjust output"}]},
+    }
+    # This deliberately refused owner shape proves the real validator is consulted.
+    bad = {"decision": "owner", "question": "Which scope?", "options": ["Only one"]}
+    with pytest.raises(DecisionError):
+        _decision_changes(state, "t1", bad)
+    text = read("skills/planner/SKILL.md")
+    with pytest.raises(AssertionError, match="missing"):
+        assert_shape_named(text.replace(phrases[0], "removed"), name, phrases)
+    assert_shape_named(text, name, phrases)
+    result = _decision_changes(state, "t1", decision)
+    if step:
+        assert result["step"] == step
+    assert result["status"] == ("stopped" if name == "stop" else
+                                "needs_planner" if decision["decision"] == "owner" else "running")
+
+
+EXCEPTIONS = [
+    ("suggestion mode", "Suggestion mode", "may say which option you would start with"),
+    ("the size check", "the size check", "may say which option you would start with"),
+    ("once the owner asks for one", 'owner asks "what would you pick?"', "answer at once"),
+]
+
+
+def assert_allowed_pick(checklist, interview, checklist_phrase, skill_phrase, permission):
+    item = re.search(r"(?ms)^7\. (.*?)(?=^8\. )", checklist)
+    assert item and checklist_phrase in " ".join(item[1].split()), checklist_phrase
+    questions = interview.split("## Questions", 1)[1].split("## Memory", 1)[0]
+    body = " ".join(questions.split())
+    assert skill_phrase in body and permission in body, f"interview allowed pick: {skill_phrase}"
+
+
+@pytest.mark.parametrize("checklist_phrase,skill_phrase,permission", EXCEPTIONS)
+def test_checklist_exceptions_are_allowed_picks(checklist_phrase, skill_phrase, permission):
+    checklist = read("docs/brief-review.md")
+    interview = read("skills/interview/SKILL.md")
+    with pytest.raises(AssertionError, match="interview allowed pick"):
+        assert_allowed_pick(checklist, interview.replace(skill_phrase, "removed"),
+                            checklist_phrase, skill_phrase, permission)
+    with pytest.raises(AssertionError, match="interview allowed pick"):
+        assert_allowed_pick(checklist, interview.replace(permission, "removed"),
+                            checklist_phrase, skill_phrase, permission)
+    with pytest.raises(AssertionError, match=re.escape(checklist_phrase)):
+        assert_allowed_pick(checklist.replace(checklist_phrase, "removed"), interview,
+                            checklist_phrase, skill_phrase, permission)
+    assert_allowed_pick(checklist, interview, checklist_phrase, skill_phrase, permission)

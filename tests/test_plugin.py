@@ -1,4 +1,8 @@
-"""Offline checks for the installable plugin and its planning contracts."""
+"""Offline checks for the installable plugin and its planning contracts.
+
+Guard against honest drift between text and code, not deliberate evasion. A later miss
+is rated P2 or lower and recorded, not fixed in this task.
+"""
 
 import json
 import re
@@ -202,6 +206,39 @@ def test_brief_review_checklist_covers_r6(requirements):
     assert "both reviewers apply" in body
     for requirement in requirements:
         assert requirement in body, requirement
+
+
+CHECKLIST_ADDITIONS = [
+    (9, ["Does each new rule fit the skill text and code it relies on?",
+         "existing files", "how the new rule fits them",
+         "any input a skill tells the planner to pass to a command",
+         "a skill asks for an input the command refuses"]),
+    (10, ["Does every file a step tells someone to read exist at that step?",
+          "each named file exists", "names the task that creates it",
+          "runs after that task", "a file that is not there yet"]),
+    (11, ["Does every check that parses text an agent writes say what it defends against?",
+          "honest mistakes or deliberate evasion", "how a later bypass is rated",
+          "Fail when it does not"]),
+]
+
+
+def assert_checklist_item(text, number, phrases):
+    match = re.search(rf"(?ms)^{number}\. (.*?)(?=^\d+\. |\Z)", text)
+    assert match, f"checklist item {number} is missing"
+    body = " ".join(match[1].split())
+    for phrase in phrases:
+        assert phrase in body, f"checklist item {number}: missing {phrase!r}"
+
+
+@pytest.mark.parametrize("number,phrases", CHECKLIST_ADDITIONS)
+def test_brief_review_checklist_items_9_to_11(number, phrases):
+    text = read("docs/brief-review.md")
+    for phrase in phrases:
+        # Match across Markdown wrapping while preserving numbered item boundaries.
+        broken = re.sub(re.escape(phrase).replace(r"\ ", r"\s+"), "removed", text)
+        with pytest.raises(AssertionError, match=f"checklist item {number}: missing"):
+            assert_checklist_item(broken, number, [phrase])
+    assert_checklist_item(text, number, phrases)
 
 
 def test_brief_template_writes_owner_decisions_in_full():

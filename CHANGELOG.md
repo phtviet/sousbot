@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.70 - 2026-12-13
+
+- Add offline contract checks for documented commands, planner decision inputs,
+  interview pick exceptions and checklist items 9 to 11. Check deliberately
+  broken samples before the real files to detect honest drift between text and code.
+
 ## 0.0.69 - 2026-12-13
 
 - Teach the planner to record in-scope owner fixes on stopped tasks' open PRs,
