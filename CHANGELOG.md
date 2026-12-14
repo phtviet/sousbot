@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.71 - 2026-12-15
+
+- Close out brief 0005, stop tasks finish in the runner
+  (`docs/briefs/0005-stop-task-fixes.md`), delivered in 0.0.70 by #107, #108, #109
+  and #110. Stop-level tasks now wait for CI and Codex's review like go tasks, send
+  open P0/P1 findings to the planner, and stop with the CI result and review state
+  instead of merging. The owner can send a stopped task's open PR back through a
+  runner fix round with `sousbot task decide`, keeping commits pushed by hand.
+  Offline contract tests check that skill text names only commands and decision
+  inputs the code accepts.
+
 ## 0.0.70 - 2026-12-13
 
 - Add offline contract checks for documented commands, planner decision inputs,

@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.0.70
+Status: Done | Version: 0.0.70 | Task PRs: #107, #108, #109, #110 | Real use: pending owner confirmation
 
 # Brief: stop tasks finish in the runner
 
