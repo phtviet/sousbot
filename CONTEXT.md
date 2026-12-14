@@ -145,3 +145,13 @@ Synonyms: owner fix decision; send back to a fixer.
 Source: [0005-stop-task-fixes.md](docs/briefs/0005-stop-task-fixes.md#required-behavior).
 
 Decision: [owner-fix-rounds](docs/decisions/0066-owner-fix-rounds.md).
+
+## advisor
+
+Definition: A separate Claude chat session, acting for the owner between a brief's start and end under the charter in AGENTS.md: it may answer TECHNICAL questions, rule on brakes and merge stop tasks marked "loosens a guard: no", leaving a PR comment for each merge; it never merges planning or close-out PRs or guard-loosening changes.
+
+Synonyms: owner's advisor; reviewer chat.
+
+Source: [0006-runner-output.md](docs/briefs/0006-runner-output.md#owner-decisions).
+
+Decision: [advisor-charter](docs/decisions/0068-advisor-charter.md).

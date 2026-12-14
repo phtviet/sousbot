@@ -64,7 +64,8 @@ It is not built for professional developers, but nothing stops them using it.
 2. **Not unattended for one-way doors or live writes.** Agents prepare and check; a
    person runs anything that touches the real world.
 3. **Not self-modifying without approval.** Agents propose changes to the framework and
-   a person merges them. Hooks and stop rules cannot be changed by an agent.
+   a person, or the owner's advisor under the written charter, merges them. Changes that
+   loosen hooks, stop rules or the advisor's own powers wait for the owner.
 4. **Not a research or writing tool, and its build agents do not run your operations.**
    It builds and maintains software, including apps with agents inside them. It takes in
    domain knowledge from tools such as an LLM wiki.

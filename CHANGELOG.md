@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.72 - 2026-12-15
+
+- Plan brief 0006, runner output and start checks before the freeze
+  (`docs/briefs/0006-runner-output.md`, `docs/briefs/0006-tasks.json`, 8 tasks,
+  worker-run budget 32): whole-word PR titles, fix handoffs labelled by round, no
+  repeated follow-ups, a Door line that names its source, a `pr_note` section, the
+  final step after a merge, CI read on a failed-review stop, UTF-8 output, merged
+  means merged into main, a refusal to start from a stale checkout, the
+  fast-forward allow rules and a `gh repo delete` deny rule, and release files no
+  longer counted toward the 10-file limit.
+- Add the advisor charter: an AGENTS.md section, decision records 0068 to 0070
+  (superseding 0007 and 0060), VISION non-goal 3 and a CONTEXT.md entry. Add
+  decision records 0071 (superseding 0018) and 0072.
+- Brief 0004's real use is confirmed (2026-12-15).
+
 ## 0.0.71 - 2026-12-15
 
 - Close out brief 0005, stop tasks finish in the runner
