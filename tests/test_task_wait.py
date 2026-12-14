@@ -9,6 +9,7 @@ import pytest
 
 from sousbot.state import RunStore, iso, now
 from sousbot.taskcmd import format_report, wait_task
+from test_merge import merge_engine
 
 
 def store(tmp_path: Path) -> RunStore:
@@ -68,6 +69,26 @@ def test_end_states(tmp_path: Path) -> None:
     assert "reason: review passed" in format_report(wait_task(tmp_path, "a", 30))
     assert "error: codex not found" in format_report(wait_task(tmp_path, "b", 30))
     assert "pr: https://x/3" in format_report(wait_task(tmp_path, "c", 30))
+
+
+@pytest.mark.parametrize("merged_by", ["runner", "owner"])
+def test_wait_reports_final_step_after_merge(merge_engine, fake_gh, monkeypatch, merged_by):
+    from sousbot import merge
+
+    monkeypatch.setattr(merge, "remove_worktree", lambda engine: [])
+    if merged_by == "owner":
+        merge_engine.update(level="stop")
+        data = fake_gh.state()
+        data["pulls"][0].update(merged=True, state="closed")
+        fake_gh.set(data)
+    merge_engine.run()
+
+    result = wait_task(merge_engine.repo_root, "a", timeout_s=0)
+
+    assert result["status"] == "done"
+    assert result["step"] == "merged"
+    assert fake_gh.state()["pulls"][0]["merged"]
+    assert bool(fake_gh.state().get("merge_payload")) == (merged_by == "runner")
 
 
 def test_dead_runner_is_reported_as_failed(tmp_path: Path) -> None:

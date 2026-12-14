@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.73 - 2026-12-15
+
+- Read CI before stopping on a failed or timed-out Codex review. Stop tasks
+  include the CI result or the reason it could not be read.
+- Set a merged task's final step to `merged`, including when the owner merged
+  its PR, so `task wait` reports the final step.
+
 ## 0.0.72 - 2026-12-15
 
 - Plan brief 0006, runner output and start checks before the freeze
