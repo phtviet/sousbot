@@ -44,6 +44,12 @@ This is the checklist both reviewers apply to each checkpoint.
     against?** Pass when the brief says whether the check guards honest mistakes or
     deliberate evasion, and how a later bypass is rated. Fail when it does not, so
     reviewers can keep finding new ways around it round after round.
+12. **Does each task that changes existing behavior list the existing tests that
+    assert that behavior?** Pass when the task's files include every existing test
+    or test fake that checks the behavior the task changes, found by searching the
+    tests for the changed function, message or output. Fail when such a test is left
+    out, so the builder changes an unplanned file and the owner approves a file list
+    that understates the task.
 
 The checklist grows from each close-out's retro, through the close-out PR.
 Propose additions for lessons from the run in that PR, which a person merges.

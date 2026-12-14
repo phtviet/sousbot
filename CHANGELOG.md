@@ -10,6 +10,8 @@
   runner fix round with `sousbot task decide`, keeping commits pushed by hand.
   Offline contract tests check that skill text names only commands and decision
   inputs the code accepts.
+- The review checklist (`docs/brief-review.md`) gains item 12 from the retro: a task
+  that changes existing behavior lists the existing tests that assert it.
 
 ## 0.0.70 - 2026-12-13
 
