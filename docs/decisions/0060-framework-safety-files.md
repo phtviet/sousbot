@@ -5,3 +5,4 @@ Reason: Changing safety defaults or their enforcement requires the owner to merg
 Date: 2026-12-09
 Decided by: owner
 Source: [0003-planning-flow.md: Owner decisions](../briefs/0003-planning-flow.md#owner-decisions)
+Superseded by: [safety-file-merges](0069-safety-file-merges.md)

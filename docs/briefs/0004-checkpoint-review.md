@@ -1,4 +1,4 @@
-Status: Done | Version: 0.0.64 | Task PRs: #94, #95, #97, #98 | Real use: pending owner confirmation
+Status: Done | Version: 0.0.64 | Task PRs: #94, #95, #97, #98 | Real use: confirmed 2026-12-15
 
 # Brief: independent review at every owner checkpoint
 

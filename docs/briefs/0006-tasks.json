@@ -1,0 +1,161 @@
+{
+  "brief": "docs/briefs/0006-runner-output.md",
+  "worker_run_budget": 32,
+  "tasks": [
+    {
+      "id": "t01-review-stop-ci",
+      "goal": "In `step_merge` (src/sousbot/merge.py), when Codex's review has failed or timed out, read CI before stopping, so a stop-level task's stop message has `CI: passed`, the failed check's reason, `pending`, or `not checked (<reason>)` when reading CI fails (R1); every other stop keeps its wording. When a task becomes done after its PR merged (`_cleanup`), set its step to `merged`, so `task wait` reports `status: done` with `step: merged` (R6).",
+      "done_when": "tests/test_merge.py, with the fake gh, shows: a stop task with a failed Codex review and CI passed stops with the review's reason and `CI: passed`; with CI failed, the CI reason; with a timed-out review and CI pending, `CI: pending`; with the CI read raising, `CI: not checked (<reason>)`; the two existing cases in tests/test_merge.py that expect `CI: not checked` on a failed or timed-out review (lines 458-459) are updated to the CI result, and every other existing go and stop merge test passes unchanged. tests/test_task_wait.py shows a task merged by the runner and a task found merged by the owner both report `status: done` and `step: merged`.",
+      "files": [
+        "src/sousbot/merge.py",
+        "tests/test_merge.py",
+        "tests/test_task_wait.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t07-allow-deny-rules",
+      "goal": "Add to `init.ALLOW` (src/sousbot/init.py) `git switch main`, `git merge --ff-only origin/main` and `git pull --ff-only`, bare form only (no ` *` form), for both Bash and PowerShell; add to `init.DENY` `gh repo delete` and `gh repo delete *` for both tools; and add the same rules to sousbot's own .claude/settings.json, which stays equal to init's lists plus the two `uv run sousbot *` rules (R12). Reason for the PR description: the planner fast-forwards local main before the first task and after every merge (R10, R11), and `gh repo delete` is never needed. This task loosens a guard (allow rules), so only the owner merges it.",
+      "done_when": "tests/test_init.py shows `init.ALLOW` holds the six new allow rules and none of their ` *` forms, `init.DENY` holds the four `gh repo delete` rules, no rule ends in `:*`, and the existing R7 test still shows .claude/settings.json equals init's lists plus the two `uv run sousbot *` rules.",
+      "files": [
+        "src/sousbot/init.py",
+        ".claude/settings.json",
+        "tests/test_init.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t02-pr-text",
+      "goal": "Fix the runner's PR text in src/sousbot/prbody.py: titles at most 72 characters cut at the last space before the limit plus `...`, mid-word only for a single over-long word (R2); follow-ups compared after collapsing whitespace, ignoring case and a trailing period, keeping the first form (R4); the Door line keeps 'any one-way handoff makes the PR one-way' and names the first handoff that said one-way, e.g. `Door: one-way (set by the reviewer, fix round 1)`, while a two-way PR shows `Door: two-way` (R5; use the handoff's `fix_round` if present, else the role only); an optional task field `pr_note` (non-empty string, checked by `sousbot tasks check` in src/sousbot/tasks.py) shown verbatim under `## Note from the brief` after the Done when line (R7). In src/sousbot/tasks.py, do not count `pyproject.toml`, `uv.lock`, `CHANGELOG.md` and `.claude-plugin/plugin.json` toward MAX_FILES, and say so in the error and warning texts (R13). Update skills/to-tasks/SKILL.md to name `pr_note` and to say the release files are not counted.",
+      "done_when": "tests/test_pr_step.py shows: a 90-character goal gives a title of at most 72 characters that ends at a word boundary plus `...`; two follow-ups differing only in spacing, case or a final period appear once; a reviewer's one-way gives a Door line naming the reviewer and a two-way PR gives `Door: two-way`; a task with `pr_note` shows it under `## Note from the brief`. tests/test_tasks_check.py shows: an empty or non-string `pr_note` is an error; 10 other files plus the four release files with no `wide_reason` pass; 11 other files without `wide_reason` fail, and the texts say the release files are not counted. tests/test_plugin.py checks skills/to-tasks/SKILL.md names `pr_note` and that release files are not counted. Existing tests pass.",
+      "files": [
+        "src/sousbot/prbody.py",
+        "src/sousbot/tasks.py",
+        "skills/to-tasks/SKILL.md",
+        "tests/test_pr_step.py",
+        "tests/test_tasks_check.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-handoff-rounds",
+      "goal": "Record the fix round each handoff ran in as a new optional handoff field `fix_round` (src/sousbot/handoff.py, src/sousbot/schemas/handoff.v1.json, set by src/sousbot/engine.py), and label makers in the PR summary as `Build` or `Fix (fix round N)` (src/sousbot/prbody.py) and handoff comments as `Handoff: <role> for <task> (fix round N)` (R3). A handoff without `fix_round` (older run state) renders as before.",
+      "done_when": "tests/test_handoff.py and tests/test_pr_step.py show: a fix handoff in round 2 is labelled `Fix (fix round 2)` in the PR summary and its comment heading says `(fix round 2)`; a builder is labelled `Build`; a handoff without `fix_round` validates against the schema and renders as before; the Door line from t02 names the fix round when the field is present. Existing tests pass.",
+      "files": [
+        "src/sousbot/handoff.py",
+        "src/sousbot/schemas/handoff.v1.json",
+        "src/sousbot/engine.py",
+        "src/sousbot/prbody.py",
+        "tests/test_handoff.py",
+        "tests/test_pr_step.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-pr-text"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-utf8-output",
+      "goal": "Make every `sousbot` command write stdout and stderr as UTF-8 whatever the console code page, in src/sousbot/cli.py's entry point, so `sousbot closeout` prints a character such as the check mark in Codex's summary comment on a cp1252 console (R8).",
+      "done_when": "tests/test_cli.py shows `sousbot closeout` with stdout and stderr set to a cp1252 text stream and a fake PR comment containing the check mark exits 0, and the character appears in the output. Existing tests pass.",
+      "files": [
+        "src/sousbot/cli.py",
+        "tests/test_cli.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t05-merged-into-main",
+      "goal": "Make `github.task_pr_state` (src/sousbot/github.py) report `merged` only for a PR whose base is `main`, so a task branch whose only merged PR went into another branch is not merged and `task start` refuses its dependants (R9).",
+      "done_when": "tests/test_github.py shows a branch whose only merged PR has base `other` gives `none`, and one merged into `main` gives `merged`; tests/test_task_start.py shows `task start` refuses a task whose dependency's only merged PR went into `other`. Existing tests pass.",
+      "files": [
+        "src/sousbot/github.py",
+        "tests/test_github.py",
+        "tests/test_task_start.py",
+        "tests/conftest.py",
+        "tests/test_pr_step.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t06-local-main-check",
+      "goal": "Make `sousbot task start` (src/sousbot/taskcmd.py), before it claims or starts anything, fetch `origin main` and refuse unless `origin/main` is an ancestor of the checkout's HEAD (`git merge-base --is-ancestor`) (R10). The refusal exits 1, writes no run state, and says the checkout is missing commits on `origin/main` and to run `git switch main`, then `git merge --ff-only origin/main`, then `sousbot task start` again. A fetch failure refuses with its reason. When the check passes, the output includes a line naming the check and `origin/main`'s short SHA. A checkout ahead of `origin/main` passes. This is not a brake.",
+      "done_when": "tests/test_task_start.py, with a local bare origin, shows: HEAD behind `origin/main` refuses with exit 1, names both commands and writes no run state; a diverged HEAD refuses; HEAD equal to or ahead of `origin/main` passes and prints the check line; a failing fetch refuses with its reason. Existing tests that call start_task (tests/test_task_start.py, tests/test_pr_step.py, tests/test_notify_resume.py, tests/test_init.py, mostly through the `project` fixture in tests/conftest.py) pass, with fixtures that put HEAD at or after origin/main.",
+      "files": [
+        "src/sousbot/taskcmd.py",
+        "src/sousbot/gitops.py",
+        "tests/test_task_start.py",
+        "tests/conftest.py",
+        "tests/test_pr_step.py",
+        "tests/test_notify_resume.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t05-merged-into-main",
+        "t07-allow-deny-rules"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t08-planner-steps",
+      "goal": "Update the planner skill (R11). skills/planner/SKILL.md: before the first task start of a run, `git switch main` and `git merge --ff-only origin/main`; after confirming each merge on GitHub, `git fetch origin` then `git merge --ff-only origin/main` before the next `task start`; in the `stopped` handling, for 'ready for your review' wait for the owner, or the advisor under the charter for a task marked 'loosens a guard: no', to merge, then confirm the merge on GitHub and record the advisor's comment when there is one. skills/planner/start.md: the approval summary marks each stop task 'loosens a guard: yes or no'. skills/planner/closeout.md: list the advisor's merges from the advisor's PR comments (`Advisor under the charter: merged; loosens a guard: no`), count a stop-task merge with no such comment as the owner's, and keep the close-out PR merged only by a person. SKILL.md also says the advisor's answers reach the planner only as the owner's relay, recorded with `sousbot task decide` and a PR comment naming the advisor. Each file stays under 150 lines.",
+      "done_when": "tests/test_plugin.py checks that skills/planner/SKILL.md names `git switch main`, `git merge --ff-only origin/main`, the fast-forward after each merge, the advisor under the charter, 'loosens a guard' and the owner's relay of advisor answers; that start.md names 'loosens a guard'; that closeout.md names the advisor's comments and that a merge with no comment counts as the owner's; and that each file is under 150 lines. tests/test_contracts.py passes on the changed files.",
+      "files": [
+        "skills/planner/SKILL.md",
+        "skills/planner/start.md",
+        "skills/planner/closeout.md",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-pr-text",
+        "t06-local-main-check"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest"
+    }
+  ]
+}
