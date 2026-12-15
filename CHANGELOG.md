@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.78 - 2026-12-15
+
+- Count a task PR as merged only when its base is main, so a merge into another
+  branch does not allow dependent tasks to start.
+
 ## 0.0.77 - 2026-12-15
 
 - Set stdout and stderr to UTF-8 at CLI startup so close-out PR comments and

@@ -160,10 +160,10 @@ def prs_for_branch(slug: str, branch: str) -> list[PullRequest]:
 
 
 def task_pr_state(slug: str, branch: str) -> tuple[str, PullRequest | None]:
-    """("merged", pr), ("open", pr) or ("none", None) for a task branch."""
+    """Report merged into main, an open PR, or no PR for a task branch."""
     prs = prs_for_branch(slug, branch)
     for pr in prs:
-        if pr.merged:
+        if pr.merged and pr.base == "main":
             return "merged", pr
     for pr in prs:
         if pr.state == "open":
