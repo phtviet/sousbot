@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.81 - 2026-12-16
+
+- Close out brief 0006, runner output and start checks
+  (`docs/briefs/0006-runner-output.md`), delivered in 0.0.80 by #119 to #126.
+  Task PRs now have whole-word titles, handoffs labelled by role and fix round, no
+  repeated follow-ups, a Door line that names the handoff that set it, and an
+  optional `pr_note` section. A stop on a failed or timed-out Codex review gives
+  the CI result, and a merged task reports step `merged`. Every `sousbot` command
+  writes UTF-8. `task start` counts only PRs merged into main and refuses a
+  checkout missing `origin/main` commits. `gh repo delete` is denied and the
+  planner's fast-forward commands are allowed. The four release files no longer
+  count toward the 10-file limit. The advisor charter is in the planner skill.
+
 ## 0.0.80 - 2026-12-15
 
 - Update planner instructions to fast-forward main before the first task and after
