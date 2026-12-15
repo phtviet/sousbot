@@ -21,6 +21,11 @@ The task PRs are not the only source. Also read the map issue's follow-ups and e
 other PR merged into main while the brief ran (hand-made fixes and spikes), and
 gather their later findings and suggested follow-ups in the same way.
 
+List the advisor's merges and approvals in the close-out summary and PR description
+from the advisor's PR comments: `Advisor under the charter: merged; loosens a guard: no`.
+A stop-task merge with no such comment counts as the owner's. Merges use the owner's
+account, so use these comments as evidence rather than the account that merged.
+
 The planner creates a branch such as `closeout/NNNN` from `origin/main`, never main.
 Edit only documentation: the brief's Status line (Done, delivered version and task
 PR numbers), the concrete CHANGELOG entry, and whatever version bump the repo's
@@ -61,6 +66,8 @@ each old line, new line as described above.
 
 Commit these changes, push the close-out branch and open the PR. The close-out PR
 is stop-level: only a person merges it. It consumes no worker-run budget.
+The owner merges the close-out PR; the advisor never merges it, but may review
+and recommend.
 
 Ask the owner for that estimate once, and record the answer in the close-out and
 run-log notes. Post a map-issue

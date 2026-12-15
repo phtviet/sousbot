@@ -538,3 +538,42 @@ def test_to_tasks_documents_pr_notes_and_release_file_exemption():
     assert "release files are not counted" in body
     for path in ["pyproject.toml", "uv.lock", "CHANGELOG.md", ".claude-plugin/plugin.json"]:
         assert path in body
+
+
+def test_planner_fast_forwards_before_task_starts():
+    body = " ".join(read("skills/planner/SKILL.md").split())
+    first = body.split("Before the first task start of a run,", 1)[1]
+    assert first.index("git switch main") < first.index("git merge --ff-only origin/main")
+    after_merge = body.split("After confirming each merge on GitHub,", 1)[1]
+    assert (after_merge.index("git fetch origin")
+            < after_merge.index("git merge --ff-only origin/main")
+            < after_merge.index("before the next `task start`"))
+
+
+@pytest.mark.parametrize(("filename", "requirements"), [
+    ("SKILL.md", [
+        "advisor under the charter", "loosens a guard: no",
+        "CI is green", "Codex's review is clean or settled", "final diff",
+        "wait for the owner", "confirm the merge on GitHub",
+        "Record the advisor's PR comment",
+        "advisor's answers reach the planner only through the owner's relay",
+        "sousbot task decide <id> <decision-file>", "PR comment naming the advisor",
+        "Decided by: agent default", "planning or change-course docs PR",
+    ]),
+    ("start.md", [
+        "each stop task", "loosens a guard: yes", "loosens a guard: no",
+        "owner approves",
+    ]),
+    ("closeout.md", [
+        "advisor's merges and approvals", "advisor's PR comments",
+        "Advisor under the charter: merged; loosens a guard: no",
+        "stop-task merge with no such comment counts as the owner's",
+        "only a person merges it", "owner merges", "advisor never merges",
+    ]),
+])
+def test_planner_advisor_charter(filename, requirements):
+    text = read(f"skills/planner/{filename}")
+    assert len(text.splitlines()) < 150
+    body = " ".join(text.split())
+    for requirement in requirements:
+        assert requirement in body, requirement

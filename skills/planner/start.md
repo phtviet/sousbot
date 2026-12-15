@@ -50,7 +50,9 @@ and say why. At this brief's close-out, ask the owner to tick the earlier box.
 2. Show one summary: outcome, real-use check, agent defaults listed separately from
    owner decisions, the entire task list with levels and dependencies, worker-run
    budget, and every checker warning. Explain that the planner opens the documentation
-   close-out PR after delivery, without worker runs. Ask for one explicit approval
+   close-out PR after delivery, without worker runs. Mark each stop task
+   `loosens a guard: yes` or `loosens a guard: no`; the owner approves these markings.
+   Ask for one explicit approval
    covering both the brief and task list. Validation or silence is not approval.
    Wait for that approval; corrections go into both drafts and the revised summary.
 3. Create a `plan/NNNN` branch from updated `origin/main`, never main. Commit the brief,

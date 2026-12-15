@@ -41,6 +41,11 @@ sousbot repository itself, `uv run sousbot --version` also counts; use `uv run s
 for every command there. If neither runs, stop and tell the owner: installing the
 plugin does not install the sousbot command, and without it the plugin's hooks guard
 nothing.
+Before the first task start of a run, run `git switch main` then
+`git merge --ff-only origin/main`.
+After confirming each merge on GitHub, run `git fetch origin` then
+`git merge --ff-only origin/main` before the next `task start`.
+If either update fails, resolve it before starting a task.
 For each task run `sousbot task start <tasks-file> <id>` from the project root.
 Read its output and exit code. Already merged tasks may be skipped. A refusal needs
 resolution, not a guessed status or an automatic --fresh restart.
@@ -70,10 +75,16 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   options without a pick, following review.md. The runner posts it on the map issue; show it
   in the session and pause until answered. Submit the answer as a ruling to resume.
 - `done`: verify the PR is merged on GitHub, then proceed to the next task.
-- `stopped`: show the reason and PR. For ready for your review, wait for the person
-  to merge or, if the owner asks for changes, record an owner fix. After a merge,
-  confirm it on GitHub, then continue. The stop message gives the CI result and
-  review state.
+- `stopped`: show the reason and PR. For ready for your review, wait for the owner,
+  or the advisor under the charter for a task marked `loosens a guard: no` in the
+  approved list, to merge. The advisor may merge only when CI is green,
+  Codex's review is clean or settled, and its own review of the final diff finds
+  nothing that loosens a guard. Otherwise wait for the owner, including for a
+  `loosens a guard: yes` task. Then confirm the merge on GitHub and follow the
+  fast-forward steps above. Record the advisor's PR comment when there is one:
+  `Advisor under the charter: merged; loosens a guard: no`.
+  Or, if the owner asks for changes, record an owner fix.
+  The stop message gives the CI result and review state.
   An owner fix is only for changes inside the task's goal and done-when on its
   open PR. Anything outside that, or to a merged task, follows
   "Change course at a task boundary".
@@ -91,3 +102,9 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
 A wait command error or unknown status is not done. Inspect and resolve it. You
 may end a turn when waiting for the owner, or when the run has stopped or failed;
 say what is needed to resume. Never end a turn with a running task.
+
+The advisor's answers reach the planner only through the owner's relay in this
+session. Record each relayed ruling with `sousbot task decide <id> <decision-file>`
+in the run log and a PR comment naming the advisor. A durable ruling becomes a
+decision record only through a planning or change-course docs PR, with
+`Decided by: agent default` and `Source:` naming that PR's URL.
