@@ -55,7 +55,11 @@ def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> s
     lines += ["## Summary (worker's claims)", ""]
     for handoff in makers:
         label = "Build" if handoff["role"] == "builder" else "Fix"
-        lines.append(f"- {label} (attempt {handoff['attempt']}): {handoff['summary']}")
+        if "fix_round" not in handoff:
+            label += f" (attempt {handoff['attempt']})"
+        elif handoff["role"] == "fixer":
+            label += f" (fix round {handoff['fix_round']})"
+        lines.append(f"- {label}: {handoff['summary']}")
     if not makers:
         lines.append("- None.")
 

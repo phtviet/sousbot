@@ -134,6 +134,7 @@ def build_handoff(
     test_exit_code: int | None = None,
     stop_files_changed: list[str] | None = None,
     secrets_found: list[str] | None = None,
+    fix_round: int | None = None,
 ) -> dict:
     """Combine a valid worker output with what the runner saw for itself."""
     claims = list(output.get("claims", []))
@@ -172,6 +173,8 @@ def build_handoff(
         "door": output["door"],
         "blast_radius": output["blast_radius"],
     }
+    if fix_round is not None:
+        handoff["fix_round"] = fix_round
     return handoff
 
 
@@ -195,8 +198,13 @@ def _bullets(items: list[str], prefix: str = "") -> list[str]:
 def render_markdown(handoff: dict) -> str:
     """Render a handoff for a PR comment."""
     verified = handoff["verified_by_runner"]
+    round_label = (
+        f"fix round {handoff['fix_round']}"
+        if "fix_round" in handoff
+        else f"attempt {handoff['attempt']}"
+    )
     lines = [
-        f"### Handoff: {handoff['role']} for {handoff['task']} (attempt {handoff['attempt']})",
+        f"### Handoff: {handoff['role']} for {handoff['task']} ({round_label})",
         "",
         f"**Verified by runner: {verified}**",
     ]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.76 - 2026-12-15
+
+- Record the fix round on runner handoffs and show it in handoff comment headings,
+  fix summaries and the PR Door source. Label builder summaries as Build.
+- Keep validation and rendering compatible with handoffs without a fix round.
+
 ## 0.0.75 - 2026-12-15
 
 - Cut long PR titles at word boundaries, combine equivalent follow-ups and name

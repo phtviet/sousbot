@@ -113,6 +113,29 @@ def test_handoff_schema_rejects_a_bad_value() -> None:
     assert validate_handoff(handoff)
 
 
+@pytest.mark.parametrize("role, fix_round", [("builder", 0), ("reviewer", 1), ("fixer", 2)])
+def test_handoff_records_and_renders_fix_round(role: str, fix_round: int) -> None:
+    handoff = make_handoff(role=role, fix_round=fix_round)
+    assert handoff["fix_round"] == fix_round
+    assert validate_handoff(handoff) == []
+    assert render_markdown(handoff).splitlines()[0] == (
+        f"### Handoff: {role} for t1 (fix round {fix_round})"
+    )
+
+
+def test_older_handoff_without_fix_round_validates_and_renders_as_before() -> None:
+    handoff = make_handoff()
+    assert "fix_round" not in handoff
+    assert validate_handoff(handoff) == []
+    assert render_markdown(handoff).splitlines()[0] == "### Handoff: builder for t1 (attempt 1)"
+
+
+@pytest.mark.parametrize("value", [-1, True, "2", None, 1.5])
+def test_handoff_schema_rejects_invalid_fix_round(value) -> None:
+    handoff = dict(make_handoff(), fix_round=value)
+    assert any(error.startswith("$.fix_round:") for error in validate_handoff(handoff))
+
+
 def test_markdown_shows_verification_and_claims() -> None:
     text = render_markdown(make_handoff())
     assert "**Verified by runner: no**" in text

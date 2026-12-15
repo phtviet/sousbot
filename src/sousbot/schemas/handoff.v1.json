@@ -49,6 +49,10 @@
       "type": "integer",
       "minimum": 1
     },
+    "fix_round": {
+      "type": "integer",
+      "minimum": 0
+    },
     "status": {
       "type": "string",
       "enum": [
