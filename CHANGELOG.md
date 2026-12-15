@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.74 - 2026-12-15
+
+- Allow bare `git switch main`, `git merge --ff-only origin/main` and
+  `git pull --ff-only` for Bash and PowerShell in init and repository settings.
+  The planner fast-forwards local main before the first task and after every merge.
+- Deny `gh repo delete`, with and without arguments, for both tools. Repository
+  deletion is never needed by the planner.
+
 ## 0.0.73 - 2026-12-15
 
 - Read CI before stopping on a failed or timed-out Codex review. Stop tasks
