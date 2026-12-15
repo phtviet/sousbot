@@ -42,7 +42,7 @@ for every command there. If neither runs, stop and tell the owner: installing th
 plugin does not install the sousbot command, and without it the plugin's hooks guard
 nothing.
 Before the first task start of a run, run `git switch main` then
-`git merge --ff-only origin/main`.
+`git fetch origin` then `git merge --ff-only origin/main`.
 After confirming each merge on GitHub, run `git fetch origin` then
 `git merge --ff-only origin/main` before the next `task start`.
 If either update fails, resolve it before starting a task.

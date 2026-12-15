@@ -543,7 +543,9 @@ def test_to_tasks_documents_pr_notes_and_release_file_exemption():
 def test_planner_fast_forwards_before_task_starts():
     body = " ".join(read("skills/planner/SKILL.md").split())
     first = body.split("Before the first task start of a run,", 1)[1]
-    assert first.index("git switch main") < first.index("git merge --ff-only origin/main")
+    assert (first.index("git switch main")
+            < first.index("git fetch origin")
+            < first.index("git merge --ff-only origin/main"))
     after_merge = body.split("After confirming each merge on GitHub,", 1)[1]
     assert (after_merge.index("git fetch origin")
             < after_merge.index("git merge --ff-only origin/main")
