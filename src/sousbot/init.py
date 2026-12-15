@@ -46,6 +46,7 @@ ALLOW = [
         *(f"git push{upstream} origin {prefix}/*" for upstream in ("", " -u")
           for prefix in ("task", "plan", "closeout")),
         "git worktree add *",
+        "git switch main", "git merge --ff-only origin/main", "git pull --ff-only",
         *(rule for command in _ALLOW_BARE for rule in (command, f"{command} *")),
     )
 ]
@@ -75,6 +76,7 @@ DENY = [
     "Read(.env)", "Read(.env.*)", "Read(**/.env)", "Read(**/.env.*)",
     "Read(~/.ssh/**)", "Read(**/.ssh/**)",
     *(f"{tool}({command})" for tool in _TOOLS for command in _PUSH_DENY),
+    *(f"{tool}(gh repo delete{end})" for tool in _TOOLS for end in ("", " *")),
 ]
 
 

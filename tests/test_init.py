@@ -31,13 +31,16 @@ BARE_ALLOW = (
     "gh issue view", "gh issue list", "gh issue comment", "gh issue create", "gh issue edit",
     "gh issue close",
 )
+MAIN_SYNC_ALLOW = (
+    "git switch main", "git merge --ff-only origin/main", "git pull --ff-only",
+)
 EXPECTED_ALLOW = {
     f"{tool}({command})" for tool in TOOLS for command in (
         "sousbot *", "git rev-parse *", "git branch --show-current", "git switch -c *",
         "git checkout -b *", "git add *", "git commit *",
         "git push origin task/*", "git push origin plan/*", "git push origin closeout/*",
         "git push -u origin task/*", "git push -u origin plan/*", "git push -u origin closeout/*",
-        "git worktree add *", *BARE_ALLOW,
+        "git worktree add *", *MAIN_SYNC_ALLOW, *BARE_ALLOW,
         *(f"{command} *" for command in BARE_ALLOW),
     )
 }
@@ -46,6 +49,9 @@ EXPECTED_DENY = {
     "Read(~/.ssh/**)", "Read(**/.ssh/**)",
 }
 for tool in TOOLS:
+    EXPECTED_DENY.update(
+        f"{tool}(gh repo delete{end})" for end in ("", " *")
+    )
     for push in ("git push", "git * push"):
         EXPECTED_DENY.update(
             f"{tool}({push}{target}{end})"
@@ -63,6 +69,23 @@ for tool in TOOLS:
                 " :closeout/*", " :refs/heads/*", " :**",
             )
         )
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("command", MAIN_SYNC_ALLOW)
+def test_main_sync_allow_rules_are_bare_only(tool, command):
+    from sousbot.init import ALLOW
+
+    assert f"{tool}({command})" in ALLOW
+    assert f"{tool}({command} *)" not in ALLOW
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("end", ("", " *"))
+def test_repo_delete_rules_are_denied(tool, end):
+    from sousbot.init import DENY
+
+    assert f"{tool}(gh repo delete{end})" in DENY
 
 
 def test_no_permission_rule_ends_in_colon_star():

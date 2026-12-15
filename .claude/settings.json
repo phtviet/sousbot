@@ -102,7 +102,11 @@
       "PowerShell(git * push* :plan/*)",
       "PowerShell(git * push* :closeout/*)",
       "PowerShell(git * push* :refs/heads/*)",
-      "PowerShell(git * push* :**)"
+      "PowerShell(git * push* :**)",
+      "Bash(gh repo delete)",
+      "Bash(gh repo delete *)",
+      "PowerShell(gh repo delete)",
+      "PowerShell(gh repo delete *)"
     ],
     "allow": [
       "Bash(sousbot *)",
@@ -119,6 +123,9 @@
       "Bash(git push -u origin plan/*)",
       "Bash(git push -u origin closeout/*)",
       "Bash(git worktree add *)",
+      "Bash(git switch main)",
+      "Bash(git merge --ff-only origin/main)",
+      "Bash(git pull --ff-only)",
       "Bash(git status)",
       "Bash(git status *)",
       "Bash(git diff)",
@@ -173,6 +180,9 @@
       "PowerShell(git push -u origin plan/*)",
       "PowerShell(git push -u origin closeout/*)",
       "PowerShell(git worktree add *)",
+      "PowerShell(git switch main)",
+      "PowerShell(git merge --ff-only origin/main)",
+      "PowerShell(git pull --ff-only)",
       "PowerShell(git status)",
       "PowerShell(git status *)",
       "PowerShell(git diff)",
