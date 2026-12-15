@@ -185,14 +185,23 @@ def start_task(
     missing = [tool for tool in REQUIRED_TOOLS if not shutil.which(tool)]
     if missing:
         return Outcome(1, f"refused: {', '.join(missing)} not found on PATH; run sousbot setup")
+    try:
+        main_sha = gitops.check_local_main(repo_root)
+    except gitops.GitError as exc:
+        return Outcome(1, f"refused: {exc}")
     ctx = load_context(repo_root, tasks_path, task_id)
     deliver_by = time.monotonic() + notify.COMMAND_S
     notify.sync(ctx.store, deadline=deliver_by)
     try:
         with claim(ctx) as claimed:
             if not claimed:
-                return Outcome(1, f"refused: another sousbot task start for {task_id} is in progress")
-            return _start_claimed(ctx, repo_root, task_id, fresh, spawn)
+                outcome = Outcome(1, f"refused: another sousbot task start for {task_id} is in progress")
+            else:
+                outcome = _start_claimed(ctx, repo_root, task_id, fresh, spawn)
+            return Outcome(
+                outcome.code,
+                f"{outcome.message}\nLocal-main check: HEAD includes origin/main ({main_sha})",
+            )
     finally:
         # A refusal may have just recorded a brake: post it in the same time limit.
         notify.sync(ctx.store, deadline=deliver_by)

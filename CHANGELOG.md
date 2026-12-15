@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.79 - 2026-12-15
+
+- Refuse task start before claiming or recording a run when the checkout is
+  missing origin/main commits. Fetch main, explain fetch failures and the commands
+  to update the checkout, and report the checked short SHA when HEAD includes it.
+
 ## 0.0.78 - 2026-12-15
 
 - Count a task PR as merged only when its base is main, so a merge into another
