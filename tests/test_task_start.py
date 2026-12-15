@@ -72,6 +72,13 @@ def test_refuses_an_unmerged_dependency(project: Path, fake_gh) -> None:
     assert start(project, "b").code == 0
 
 
+def test_refuses_dependency_merged_into_other_branch(project: Path, fake_gh) -> None:
+    fake_gh.add_pr("task/0001-a", state="closed", merged=True, base="other")
+    outcome = start(project, "b")
+    assert outcome.code == 1 and "depends on a, which has no merged PR" in outcome.message
+    assert store(project).task_state("b") is None
+
+
 def test_refuses_an_open_pr_from_another_run(project: Path, fake_gh) -> None:
     fake_gh.add_pr("task/0001-a")
     outcome = start(project)

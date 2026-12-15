@@ -20,6 +20,27 @@ def test_task_pr_state(fake_gh) -> None:
     assert call["fields"] == {"head": "acme:task/0001-a", "state": "all", "per_page": "100"}
 
 
+@pytest.mark.parametrize("base, expected", [("other", "none"), ("main", "merged")])
+def test_task_pr_state_merged_base(fake_gh, base, expected) -> None:
+    number = fake_gh.add_pr("task/0001-a", state="closed", merged=True, base=base)
+    state, pr = github.task_pr_state("acme/app", "task/0001-a")
+    assert state == expected
+    if expected == "merged":
+        assert pr.number == number and pr.base == "main"
+    else:
+        assert pr is None
+
+
+def test_task_pr_state_ignores_other_merge_with_open_main_pr(fake_gh) -> None:
+    fake_gh.add_pr("task/0001-a", state="closed", merged=True, base="other")
+    number = fake_gh.add_pr("task/0001-a", base="main")
+    state, pr = github.task_pr_state("acme/app", "task/0001-a")
+    assert state == "open" and pr.number == number
+    merged_number = fake_gh.add_pr("task/0001-a", state="closed", merged=True, base="main")
+    state, pr = github.task_pr_state("acme/app", "task/0001-a")
+    assert state == "merged" and pr.number == merged_number
+
+
 def test_create_pr_and_comment(fake_gh) -> None:
     body = 'Line with "quotes", & ampersand | pipe ^ caret %PATH% and <angle>.\nSecond line.'
     pr = github.create_pr("acme/app", head="task/0001-a", base="main", title="t: a & b", body=body)
