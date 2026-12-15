@@ -109,7 +109,7 @@ def test_unknown_level() -> None:
 def test_more_than_ten_files() -> None:
     files = [f"src/f{i}.py" for i in range(11)]
     errors = check_task_list(task_list(task("a", files=files)), STOP_FILES)
-    assert errors == ["task a, field files: has 11 paths, the limit is 10"]
+    assert errors == ["task a, field files: has 11 paths, the limit is 10; release files are not counted"]
     assert check_task_list(task_list(task("a", files=files[:10])), STOP_FILES) == []
 
 
@@ -245,6 +245,7 @@ def test_cli_wide_task_warns_and_passes(tmp_path: Path) -> None:
     result = run_check(path, repo)
     assert result.returncode == 0, result.stdout
     assert "warning: task wide, field files: has 11 paths" in result.stdout
+    assert "release files are not counted" in result.stdout
     assert reason in result.stdout
     assert result.stdout.endswith("1 tasks OK\n")
 
@@ -305,3 +306,31 @@ def test_stop_file_spelled_another_way_is_still_caught() -> None:
 def test_paths_outside_the_repo_or_absolute_are_refused(path: str) -> None:
     errors = check_task_list(task_list(task("a", files=["src/x.py", path])), STOP_FILES)
     assert errors == [f"task a, field files: paths must be relative to the repo root: {path}"]
+
+
+
+@pytest.mark.parametrize("note", ["", "   ", "\n\t", None, False, 42, [], {}])
+def test_pr_note_must_be_a_nonempty_string(note: object) -> None:
+    errors = check_task_list(task_list(task("a", pr_note=note)), STOP_FILES)
+    assert errors == ["task a, field pr_note: must be a non-empty string"]
+
+
+@pytest.mark.parametrize("count", [10, 11])
+def test_release_files_are_not_counted(count: int) -> None:
+    release_files = ["pyproject.toml", "uv.lock", "CHANGELOG.md", ".claude-plugin/plugin.json"]
+    files = [f"src/f{i}.py" for i in range(count)] + release_files
+    data = task_list(task("a", files=files))
+    warnings = []
+    errors = check_task_list(data, STOP_FILES, warnings=warnings)
+    assert warnings == []
+    if count == 10:
+        assert errors == []
+    else:
+        assert errors == [
+            "task a, field files: has 11 paths, the limit is 10; release files are not counted"
+        ]
+        data["tasks"][0]["wide_reason"] = "One interface changes together."
+        assert check_task_list(data, STOP_FILES, warnings=warnings) == []
+        assert len(warnings) == 1
+        assert "has 11 paths" in warnings[0]
+        assert "release files are not counted" in warnings[0]

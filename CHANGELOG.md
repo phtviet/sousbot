@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.75 - 2026-12-15
+
+- Cut long PR titles at word boundaries, combine equivalent follow-ups and name
+  the first one-way handoff in the Door line, including its fix round when present.
+- Validate optional task `pr_note` text and show it verbatim in the PR description.
+- Exclude the four release files from the task file limit and explain the exemption
+  in checker messages and the to-tasks skill.
+
 ## 0.0.74 - 2026-12-15
 
 - Allow bare `git switch main`, `git merge --ff-only origin/main` and

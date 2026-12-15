@@ -528,3 +528,13 @@ def test_planner_reports_issue_list_limit_before_claiming_completeness(filename,
     for phrase in [command, "number returned equals the limit", "tell the owner",
                    "list may be incomplete", "Do not present it as complete"]:
         assert phrase in body
+
+
+
+def test_to_tasks_documents_pr_notes_and_release_file_exemption():
+    body = " ".join(read("skills/to-tasks/SKILL.md").split())
+    assert "pr_note" in body
+    assert "PR description" in body
+    assert "release files are not counted" in body
+    for path in ["pyproject.toml", "uv.lock", "CHANGELOG.md", ".claude-plugin/plugin.json"]:
+        assert path in body
