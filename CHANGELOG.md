@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.80 - 2026-12-15
+
+- Update planner instructions to fast-forward main before the first task and after
+  each confirmed merge. Record relayed advisor rulings and merge comments under
+  the charter, mark stop tasks for guard changes at approval, and attribute merges
+  at close-out while keeping the close-out merge with the owner.
+
 ## 0.0.79 - 2026-12-15
 
 - Refuse task start before claiming or recording a run when the checkout is
