@@ -455,8 +455,8 @@ def test_push_resets_codex_wait_for_new_commit(merge_engine, monkeypatch):
     ("ci_failed", "failed: tests (failure)", "reviewed the latest commit", "CI failed: tests"),
     ("ci_pending", "pending 30 minutes after the push", "reviewed the latest commit",
      "CI still pending 30 minutes"),
-    ("timeout", "not checked", "Codex review did not complete within 30 minutes", "30 minutes"),
-    ("failed", "not checked", "quota used up", "quota used up"),
+    ("timeout", "passed", "Codex review did not complete within 30 minutes", "30 minutes"),
+    ("failed", "passed", "quota used up", "quota used up"),
     ("head", "not checked", "not checked", "PR head differs"),
     ("push_time", "not checked", "not checked", "latest push time is unknown"),
     ("recheck", "not checked", "not checked", "last recheck is not verified yes"),
@@ -500,6 +500,48 @@ def test_stop_task_reports_checks_without_merging(merge_engine, fake_gh, monkeyp
     assert not fake_gh.state()["pulls"][0].get("merged")
     assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
     assert fake_gh.state()["comments"]["1"] == data["comments"]["1"]
+
+
+@pytest.mark.parametrize("review", ["failed", "timeout"])
+@pytest.mark.parametrize("ci", ["passed", "failed", "pending", "error"])
+@pytest.mark.parametrize("level", ["go", "stop"])
+def test_review_stop_reads_ci(merge_engine, fake_gh, monkeypatch, review, ci, level):
+    from sousbot import merge
+
+    merge_engine.update(level=level)
+    data = fake_gh.state()
+    if review == "failed":
+        data["comments"]["1"] = [marker(status="failed", reason="quota used up")]
+        review_reason = "quota used up"
+    else:
+        data["reactions"] = [{"content": "eyes", "user": {"login": BOT}}]
+        merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1801)))
+        review_reason = "Codex review did not complete within 30 minutes"
+    ci_note = ci
+    if ci == "failed":
+        data["checks"] = {"check_runs": [
+            {"name": "tests", "status": "completed", "conclusion": "failure"}]}
+        ci_note = "failed: tests (failure)"
+    elif ci == "pending":
+        data["ci"] = {"state": "pending", "statuses": []}
+    elif ci == "error":
+        data["fail"] = [{"path": "commits/head/status", "times": 10,
+                         "message": "HTTP 403: CI read denied"}]
+        ci_note = "not checked (gh api GET repos/acme/app/commits/head/status failed: gh: HTTP 403: CI read denied)"
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("review failure must stop immediately"))
+
+    state = merge_engine.run()
+
+    assert state["status"] == "stopped"
+    if level == "stop":
+        assert state["reason"] == (
+            f"{review_reason}; ready for your review; url; CI: {ci_note}; Codex: {review_reason}")
+    else:
+        assert state["reason"] == review_reason
+    assert any("commits/head/status" in call["path"] for call in fake_gh.calls())
+    assert not fake_gh.state()["pulls"][0].get("merged")
+    assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
 
 
 @pytest.mark.parametrize("priority", ["P0", "P1"])

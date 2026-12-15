@@ -64,7 +64,8 @@ def _cleanup(engine, slug, pr) -> None:
     github.delete_branch(slug, branch)
     left = remove_worktree(engine)
     reason = "merged" if not left else "merged; worktree not fully removed: " + "; ".join(left)
-    engine.update(status="done", reason=reason, merged_head_sha=pr.head_sha, cleanup_left=left)
+    engine.update(status="done", step="merged", reason=reason,
+                  merged_head_sha=pr.head_sha, cleanup_left=left)
 
 
 def step_merge(engine, state: dict) -> None:
@@ -122,6 +123,12 @@ def step_merge(engine, state: dict) -> None:
     else:
         codex_note = "review in progress" if review.started else "no Codex review started"
     if review.status in ("failed", "timeout"):
+        # Keep the review's stop reason, but include CI's current result.
+        try:
+            ci, reason = github.ci_state(slug, pr.head_sha)
+            ci_note = reason.removeprefix("CI ") if ci == "failed" else ci
+        except (github.GitHubError, OSError) as exc:
+            ci_note = f"not checked ({exc})"
         stop(review.reason)
         return
     ci, reason = github.ci_state(slug, pr.head_sha)
