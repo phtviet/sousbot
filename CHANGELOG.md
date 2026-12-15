@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.77 - 2026-12-15
+
+- Set stdout and stderr to UTF-8 at CLI startup so close-out PR comments and
+  command errors can print characters outside the console code page.
+
 ## 0.0.76 - 2026-12-15
 
 - Record the fix round on runner handoffs and show it in handoff comment headings,

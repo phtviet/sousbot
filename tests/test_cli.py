@@ -1,12 +1,14 @@
 import argparse
+import io
 import json
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from sousbot import gitops
+from sousbot import cli, github, gitops
 from sousbot.cli import cmd_task_decide
 from test_engine import OWNER_FIX, stopped_owner_task
 
@@ -98,6 +100,65 @@ def test_owner_fix_cli_refuses_without_writes(project, fake_gh, monkeypatch, tmp
         assert gitops.head_sha(engine.worktree) == head
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
+
+
+def test_closeout_prints_pr_comment_with_cp1252_streams(tmp_path, monkeypatch):
+    tasks_file = tmp_path / "0001-tasks.json"
+    tasks_file.write_text(json.dumps({
+        "brief": "brief.md", "worker_run_budget": 8,
+        "tasks": [{"id": "a", "goal": "Build", "done_when": "Tests pass",
+                   "files": ["app.py"], "depends_on": [], "level": "go",
+                   "test_command": "pytest"}],
+    }), encoding="utf-8")
+    (tmp_path / "brief.md").write_text(
+        "### Real-use check\nThe owner uses the report.\n", encoding="utf-8",
+    )
+    comment = "Codex summary: \u2705 No findings."
+
+    def api_list(endpoint, **kwargs):
+        if endpoint.endswith("/pulls?state=all"):
+            return [{"number": 1, "merged_at": "today",
+                     "head": {"ref": "task/0001-a", "repo": {"full_name": "acme/app"}},
+                     "base": {"ref": "main"}, "body": "Task delivery"}]
+        if endpoint.endswith("/issues/1/comments"):
+            return [{"body": comment}]
+        return []
+
+    monkeypatch.setattr(cli, "find_repo_root", lambda start: tmp_path)
+    monkeypatch.setattr(github, "repo_slug", lambda root: "acme/app")
+    monkeypatch.setattr(github, "api_list", api_list)
+    with (io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as stdout,
+          io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as stderr):
+        monkeypatch.setattr(sys, "stdout", stdout)
+        monkeypatch.setattr(sys, "stderr", stderr)
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["closeout", str(tasks_file), "--version", "1.0.0"])
+        assert exc.value.code == 0
+        stdout.flush()
+        assert comment in stdout.buffer.getvalue().decode("utf-8")
+        assert stdout.encoding == stderr.encoding == "utf-8"
+
+
+def test_argument_error_uses_utf8_on_cp1252_stderr(monkeypatch):
+    with (io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as stdout,
+          io.TextIOWrapper(io.BytesIO(), encoding="cp1252") as stderr):
+        monkeypatch.setattr(sys, "stdout", stdout)
+        monkeypatch.setattr(sys, "stderr", stderr)
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["\u2705"])
+        assert exc.value.code == 2
+        stderr.flush()
+        assert "\u2705" in stderr.buffer.getvalue().decode("utf-8")
+
+
+def test_main_accepts_streams_without_reconfigure(monkeypatch):
+    stdout, stderr = io.StringIO(), io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stdout)
+    monkeypatch.setattr(sys, "stderr", stderr)
+    with pytest.raises(SystemExit) as exc:
+        cli.main([])
+    assert exc.value.code == 0
+    assert "usage: sousbot" in stdout.getvalue()
 
 
 def test_version() -> None:
