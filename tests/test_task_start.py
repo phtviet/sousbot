@@ -53,6 +53,54 @@ def dead_pid() -> int:
     return process.pid
 
 
+@pytest.mark.parametrize("diverged", [False, True], ids=["behind", "diverged"])
+def test_local_main_check_refuses_missing_commits(project: Path, tmp_path: Path, diverged) -> None:
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", git(project, "remote", "get-url", "origin"), str(other))
+    for key in ("user.name", "user.email"):
+        git(other, "config", key, git(project, "config", key))
+    git(other, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "remote change")
+    git(other, "push", "-q", "origin", "main")
+    if diverged:
+        git(project, "commit", "--allow-empty", "-qm", "local change")
+    # origin/main is deliberately stale until start fetches it.
+    assert git(project, "rev-parse", "origin/main") != git(other, "rev-parse", "HEAD")
+
+    outcome = start(project, spawn=lambda ctx: pytest.fail("must refuse before spawning"))
+
+    assert outcome.code == 1
+    assert "checkout is missing commits on origin/main" in outcome.message
+    assert "git switch main" in outcome.message
+    assert "git merge --ff-only origin/main" in outcome.message
+    assert "sousbot task start again" in outcome.message
+    assert not (project / ".sousbot" / "runs").exists()
+    assert not (project / ".sousbot" / "worktrees").exists()
+
+
+@pytest.mark.parametrize("ahead", [False, True], ids=["equal", "ahead"])
+def test_local_main_check_passes_and_names_remote_sha(project: Path, ahead) -> None:
+    remote_sha = git(project, "rev-parse", "--short", "origin/main")
+    if ahead:
+        git(project, "commit", "--allow-empty", "-qm", "local change")
+
+    outcome = start(project)
+
+    assert outcome.code == 0
+    assert f"Local-main check: HEAD includes origin/main ({remote_sha})" in outcome.message.splitlines()
+    assert store(project).task_state("a")["status"] == "running"
+
+
+def test_local_main_check_fetch_failure_writes_no_state(project: Path) -> None:
+    git(project, "remote", "set-url", "origin", str(project / "missing-origin.git"))
+
+    outcome = start(project, spawn=lambda ctx: pytest.fail("must refuse before spawning"))
+
+    assert outcome.code == 1
+    assert "fetch" in outcome.message and "does not appear to be a git repository" in outcome.message
+    assert not (project / ".sousbot" / "runs").exists()
+    assert not (project / ".sousbot" / "worktrees").exists()
+
+
 def test_refuses_with_a_stop_file(project: Path) -> None:
     (project / "STOP").write_text("")
     outcome = start(project)

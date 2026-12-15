@@ -29,6 +29,20 @@ def head_sha(cwd: Path) -> str:
     return git(cwd, "rev-parse", "HEAD").stdout.strip()
 
 
+def check_local_main(cwd: Path) -> str:
+    """Fetch main and return its short SHA only when HEAD contains it."""
+    git(cwd, "fetch", "origin", "main")
+    result = git(cwd, "merge-base", "--is-ancestor", "origin/main", "HEAD", check=False)
+    if result.returncode == 1:
+        raise GitError(
+            "the checkout is missing commits on origin/main; run git switch main, "
+            "then git merge --ff-only origin/main, then sousbot task start again"
+        )
+    if result.returncode != 0:
+        raise GitError(f"local-main check failed: {result.stderr.strip() or result.stdout.strip()}")
+    return git(cwd, "rev-parse", "--short", "origin/main").stdout.strip()
+
+
 def changed_files(cwd: Path, base: str) -> list[str]:
     """Files that differ between `base` and HEAD."""
     # -z: names come raw and NUL-separated, never quoted or escaped.
