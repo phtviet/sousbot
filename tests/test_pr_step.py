@@ -52,8 +52,8 @@ def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_g
 
     comments = fake_gh.state()["comments"]["1"]
     assert [c["body"].splitlines()[0] for c in comments] == [
-        "### Handoff: builder for a (attempt 1)",
-        "### Handoff: reviewer for a (attempt 1)",
+        "### Handoff: builder for a (fix round 0)",
+        "### Handoff: reviewer for a (fix round 0)",
     ]
     assert state["posted_handoffs"] == state["handoffs"]
 
@@ -91,7 +91,7 @@ def test_stop_task_opens_pr_for_owner_and_never_merges(project: Path, fake_codex
 def test_one_way_door_wins(project: Path, fake_codex, fake_gh) -> None:
     fake_codex.set({"builder": [dict(PASS, output=dict(PASS["output"], door="one-way"))], "reviewer": [{}]})
     run(project)
-    assert "\nDoor: one-way (set by the builder)\n" in fake_gh.state()["pulls"][0]["body"]
+    assert "\nDoor: one-way (set by the builder, fix round 0)\n" in fake_gh.state()["pulls"][0]["body"]
 
 
 def test_never_pushes_a_non_task_branch(project: Path, fake_codex, fake_gh) -> None:
@@ -253,7 +253,7 @@ def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh) -> 
 def test_reviewer_one_way_door_counts(project: Path, fake_codex, fake_gh) -> None:
     fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"door": "one-way"}}]})
     run(project)
-    assert "\nDoor: one-way (set by the reviewer)\n" in fake_gh.state()["pulls"][0]["body"]
+    assert "\nDoor: one-way (set by the reviewer, fix round 0)\n" in fake_gh.state()["pulls"][0]["body"]
 
 
 def test_fresh_start_replaces_an_abandoned_remote_branch(project: Path, fake_codex, fake_gh) -> None:
@@ -361,3 +361,48 @@ def test_two_way_body_and_verbatim_brief_note(tmp_path: Path) -> None:
 
 def test_brief_note_section_is_optional(tmp_path: Path) -> None:
     assert "## Note from the brief" not in body_for(tmp_path, [])
+
+
+@pytest.mark.parametrize("role, fix_round, label", [
+    ("builder", 0, "Build"),
+    ("fixer", 2, "Fix (fix round 2)"),
+    ("builder", None, "Build (attempt 1)"),
+    ("fixer", None, "Fix (attempt 1)"),
+])
+def test_summary_labels_role_and_round(tmp_path: Path, role, fix_round, label) -> None:
+    handoff = dict(role=role, attempt=1, summary="Updated output.", door="two-way",
+                   test_exit_code=0, recheck_sandboxed="yes", verified_by_runner="yes",
+                   stop_files_changed=[], blast_radius="Task output.", follow_ups=[])
+    if fix_round is not None:
+        handoff["fix_round"] = fix_round
+    body = body_for(tmp_path, [handoff])
+    assert f"## Summary (worker's claims)\n\n- {label}: Updated output.\n" in body
+
+
+def test_two_fix_rounds_reach_pr_summary_and_comments(project: Path, fake_codex, fake_gh) -> None:
+    write_tasks(project, [simple_task("a")], budget=8)
+    review = {"output": {"findings": [FINDING]}}
+    fake_codex.set({"builder": [PASS], "fixer": [PASS, PASS],
+                    "reviewer": [review, review, {"output": {"door": "one-way"}}]})
+    state = run(project)
+    store = RunStore.for_brief(project, "0001")
+    for fix_round in (1, 2):
+        assert state["status"] == "needs_planner"
+        apply_decision(store, "a", {"decision": "fix"})
+        run_task(project, project / TASKS, "a")
+        state = store.task_state("a")
+        assert state["fix_round"] == fix_round
+
+    handoffs = [json.loads((store.handoffs_dir / f"{stem}.json").read_text(encoding="utf-8"))
+                for stem in state["handoffs"]]
+    assert [(h["role"], h["fix_round"]) for h in handoffs] == [
+        ("builder", 0), ("reviewer", 0), ("fixer", 1), ("reviewer", 1),
+        ("fixer", 2), ("reviewer", 2),
+    ]
+    body = fake_gh.state()["pulls"][0]["body"]
+    assert "\n- Build: " in body
+    assert "\n- Fix (fix round 2): " in body
+    assert "\nDoor: one-way (set by the reviewer, fix round 2)\n" in body
+    headings = [c["body"].splitlines()[0] for c in fake_gh.state()["comments"]["1"]]
+    assert "### Handoff: fixer for a (fix round 2)" in headings
+    assert "### Handoff: reviewer for a (fix round 2)" in headings
