@@ -17,14 +17,22 @@ def pr_title(task: Task) -> str:
     first = re.split(r"(?<=[.!?])\s", task.goal.strip(), maxsplit=1)[0].rstrip(".")
     title = f"{task.id}: {first}"
     if len(title) > TITLE_LIMIT:
-        title = title[: TITLE_LIMIT - 3].rstrip() + "..."
+        cut = TITLE_LIMIT - 3
+        boundary = title.rfind(" ", 0, cut + 1)
+        # Keep part of an over-long first word rather than just the task id.
+        if boundary > len(f"{task.id}:"):
+            cut = boundary
+        title = title[:cut].rstrip() + "..."
     return title
 
 
-def _unique(items: list[str]) -> list[str]:
+def _unique(items: list[str], *, normalize: bool = False) -> list[str]:
     seen: list[str] = []
+    keys: set[str] = set()
     for item in items:
-        if item and item not in seen:
+        key = " ".join(item.split()).casefold().removesuffix(".") if normalize else item
+        if key and key not in keys:
+            keys.add(key)
             seen.append(item)
     return seen
 
@@ -41,9 +49,10 @@ def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> s
         "",
         f"Done when: {task.done_when}",
         "",
-        "## Summary (worker's claims)",
-        "",
     ]
+    if task.pr_note is not None:
+        lines += ["## Note from the brief", "", task.pr_note, ""]
+    lines += ["## Summary (worker's claims)", ""]
     for handoff in makers:
         label = "Build" if handoff["role"] == "builder" else "Fix"
         lines.append(f"- {label} (attempt {handoff['attempt']}): {handoff['summary']}")
@@ -68,13 +77,19 @@ def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> s
     lines.append(f"- Level: {level}." + (f" Stop files changed: {', '.join(stop_files)}." if stop_files else ""))
 
     # Reviewers assess reversibility too; any one-way call makes the PR one-way.
-    doors = [h["door"] for h in makers + reviews]
-    door = "one-way" if "one-way" in doors else (doors[-1] if doors else "two-way")
+    source = next((h for h in handoffs if h["door"] == "one-way"), None)
+    door = "two-way"
+    if source is not None:
+        label = source["role"]
+        if "fix_round" in source:
+            label += f", fix round {source['fix_round']}"
+        door = f"one-way (set by the {label})"
     blast = last_maker["blast_radius"] if last_maker else "Unknown."
     lines += ["", f"Door: {door}", f"Blast radius: {blast}", "", "## Suggested follow-ups", ""]
     follow_ups = _unique(
         [f for h in handoffs for f in h["follow_ups"]]
-        + [f"Later finding: {item}" for item in state.get("later", []) or []]
+        + [f"Later finding: {item}" for item in state.get("later", []) or []],
+        normalize=True,
     )
     lines += [f"- {item}" for item in follow_ups] or ["- None."]
     lines += ["", "Each handoff is posted below as a comment."]

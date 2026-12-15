@@ -34,9 +34,13 @@ done_when, expected repo-relative files, depends_on ids (or []), go or stop leve
 and the exact test_command. Order dependencies before their dependents, with no
 unknown ids or cycles. Cover every required behavior and acceptance case. Builders
 write a failing test first, then implement the change. Do not implement code here.
+Use an optional non-empty string `pr_note` when the brief requires text in a task's
+PR description; the runner shows it verbatim under `## Note from the brief`.
 
 Keep tasks small and reviewable, normally no more than 10 files. If a wider task
 cannot be split, add a one-line `wide_reason` and show the owner the warning.
+The release files are not counted toward the 10-file limit: `pyproject.toml`,
+`uv.lock`, `CHANGELOG.md` and `.claude-plugin/plugin.json`. Keep them in `files`.
 Compare files with AGENTS.md's stop-files globs and planned commands with its
 stop-commands. Mark matching tasks stop, including hook or stop-rule changes and
 one-way or live-write work that needs a person. Do not weaken rules to make a task go.

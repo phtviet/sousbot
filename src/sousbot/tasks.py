@@ -23,6 +23,7 @@ from sousbot.stoplist import normalize_path, stop_file_matches
 REQUIRED_TEXT_FIELDS = ("id", "goal", "done_when", "test_command")
 LEVELS = ("go", "stop")
 MAX_FILES = 10
+RELEASE_FILES = {"pyproject.toml", "uv.lock", "CHANGELOG.md", ".claude-plugin/plugin.json"}
 
 
 class TaskListError(Exception):
@@ -40,6 +41,7 @@ class Task:
     test_command: str
     bootstrap: bool = False
     wide_reason: str | None = None
+    pr_note: str | None = None
 
 
 @dataclass
@@ -94,6 +96,7 @@ def load_task_list(path: Path, stop_files: list[str] | None = None) -> TaskList:
             test_command=t["test_command"],
             bootstrap=bool(t.get("bootstrap", False)),
             wide_reason=t.get("wide_reason"),
+            pr_note=t.get("pr_note"),
         )
         for t in data["tasks"]
     ]
@@ -158,6 +161,11 @@ def _check_task(
         if not isinstance(value, str) or not value.strip():
             errors.append(f"task {name}, field {key}: missing or empty")
 
+    if "pr_note" in task:
+        note = task["pr_note"]
+        if not isinstance(note, str) or not note.strip():
+            errors.append(f"task {name}, field pr_note: must be a non-empty string")
+
     level = task.get("level")
     if not isinstance(level, str) or not level.strip():
         errors.append(f"task {name}, field level: missing or empty")
@@ -177,17 +185,19 @@ def _check_task(
             + ", ".join(bad)
         )
         files = []
-    elif len(files) > MAX_FILES:
+    elif (count := sum(normalize_path(f) not in RELEASE_FILES for f in files)) > MAX_FILES:
         reason = task.get("wide_reason")
         if (not isinstance(reason, str) or not reason.strip()
                 or len(reason.splitlines()) != 1):
             errors.append(
-                f"task {name}, field files: has {len(files)} paths, the limit is {MAX_FILES}"
+                f"task {name}, field files: has {count} paths, the limit is {MAX_FILES}; "
+                "release files are not counted"
             )
         elif warnings is not None:
             warnings.append(
-                f"warning: task {name}, field files: has {len(files)} paths "
-                f"(more than {MAX_FILES}); wide_reason: {reason.strip()}"
+                f"warning: task {name}, field files: has {count} paths "
+                f"(more than {MAX_FILES}); release files are not counted; "
+                f"wide_reason: {reason.strip()}"
             )
 
     depends_on = task.get("depends_on")

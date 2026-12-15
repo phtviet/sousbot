@@ -1,11 +1,13 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from conftest import git, simple_task, write_tasks
 from sousbot.engine import apply_decision
-from sousbot.prbody import pr_title
+from sousbot.prbody import pr_body, pr_title
 from sousbot.state import RunStore
-from sousbot.tasks import Task
+from sousbot.tasks import Task, load_task_list
 from sousbot.taskcmd import run_task, start_task
 
 TASKS = Path("docs/briefs/0001-tasks.json")
@@ -89,7 +91,7 @@ def test_stop_task_opens_pr_for_owner_and_never_merges(project: Path, fake_codex
 def test_one_way_door_wins(project: Path, fake_codex, fake_gh) -> None:
     fake_codex.set({"builder": [dict(PASS, output=dict(PASS["output"], door="one-way"))], "reviewer": [{}]})
     run(project)
-    assert "\nDoor: one-way\n" in fake_gh.state()["pulls"][0]["body"]
+    assert "\nDoor: one-way (set by the builder)\n" in fake_gh.state()["pulls"][0]["body"]
 
 
 def test_never_pushes_a_non_task_branch(project: Path, fake_codex, fake_gh) -> None:
@@ -251,7 +253,7 @@ def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh) -> 
 def test_reviewer_one_way_door_counts(project: Path, fake_codex, fake_gh) -> None:
     fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"door": "one-way"}}]})
     run(project)
-    assert "\nDoor: one-way\n" in fake_gh.state()["pulls"][0]["body"]
+    assert "\nDoor: one-way (set by the reviewer)\n" in fake_gh.state()["pulls"][0]["body"]
 
 
 def test_fresh_start_replaces_an_abandoned_remote_branch(project: Path, fake_codex, fake_gh) -> None:
@@ -300,3 +302,62 @@ def test_divergent_remote_work_is_never_replaced_without_fresh(project: Path, fa
     state = run(project)  # an ordinary first start, no --fresh
     assert state["status"] == "failed" and "not replacing them" in state["error"]
     assert git(origin(project), "rev-parse", "task/0001-a") == theirs
+
+
+
+def body_for(tmp_path: Path, handoffs: list[dict], **changes) -> str:
+    task = simple_task("a")
+    task.update(changes)
+    path = tmp_path / "0001-tasks.json"
+    path.write_text(json.dumps({"brief": "docs/briefs/0001-example.md",
+                                "worker_run_budget": 4, "tasks": [task]}), encoding="utf-8")
+    tasks = load_task_list(path)
+    return pr_body(tasks.get("a"), tasks, handoffs, {})
+
+
+def test_ninety_character_goal_title_ends_at_a_whole_word() -> None:
+    goal = "Implement " + "readable " * 8 + "outputxx"
+    assert len(goal) == 90
+    task = Task("a", goal, "done", [], [], "go", "pytest")
+    title = pr_title(task)
+    assert title == f"a: {goal}"[:69].rsplit(" ", 1)[0] + "..."
+    assert len(title) <= 72
+
+
+def test_single_overlong_word_does_not_lose_the_goal() -> None:
+    task = Task("a", "x" * 90, "done", [], [], "go", "pytest")
+    assert pr_title(task) == "a: " + "x" * 66 + "..."
+
+
+def test_follow_ups_keep_first_form_after_normalizing(tmp_path: Path) -> None:
+    body = body_for(tmp_path, [
+        {"role": "reviewer", "door": "two-way", "findings": [],
+         "follow_ups": ["Add   logging.", " add logging ", "ADD\tLOGGING.", "Add metrics."]},
+    ])
+    assert body.split("## Suggested follow-ups\n\n")[1].split("\n\n")[0] == (
+        "- Add   logging.\n- Add metrics."
+    )
+
+
+@pytest.mark.parametrize("fix_round, source", [(None, "reviewer"), (0, "reviewer, fix round 0"),
+                                               (1, "reviewer, fix round 1")])
+def test_door_names_first_one_way_handoff(tmp_path: Path, fix_round, source) -> None:
+    reviewer = {"role": "reviewer", "door": "one-way", "findings": [], "follow_ups": []}
+    if fix_round is not None:
+        reviewer["fix_round"] = fix_round
+    later = dict(reviewer, role="fixer", attempt=1, summary="Fixed.", test_exit_code=0,
+                 recheck_sandboxed=True, verified_by_runner="yes", stop_files_changed=[],
+                 blast_radius="Task output.", fix_round=2)
+    body = body_for(tmp_path, [reviewer, later])
+    assert f"\nDoor: one-way (set by the {source})\n" in body
+
+
+def test_two_way_body_and_verbatim_brief_note(tmp_path: Path) -> None:
+    note = "  Required text.\n\nKeep **this** spacing.  "
+    body = body_for(tmp_path, [], pr_note=note)
+    assert "\nDoor: two-way\n" in body
+    assert f"Done when: check.py exits 0.\n\n## Note from the brief\n\n{note}\n\n## Summary" in body
+
+
+def test_brief_note_section_is_optional(tmp_path: Path) -> None:
+    assert "## Note from the brief" not in body_for(tmp_path, [])
