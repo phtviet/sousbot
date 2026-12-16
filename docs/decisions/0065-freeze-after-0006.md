@@ -6,3 +6,4 @@ Date: 2026-12-12
 Decided by: owner
 Source: [0005-stop-task-fixes.md: Owner decisions](../briefs/0005-stop-task-fixes.md#owner-decisions)
 Supersedes: [freeze-gate](0036-freeze-gate.md)
+Superseded by: [freeze-after-0007](0073-freeze-after-0007.md)

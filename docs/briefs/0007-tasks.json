@@ -1,0 +1,83 @@
+{
+  "brief": "docs/briefs/0007-pr-truth-before-tag.md",
+  "worker_run_budget": 18,
+  "tasks": [
+    {
+      "id": "t01-one-way-stops",
+      "goal": "Make any handoff that says `Door: one-way`, from any role and round, make the task stop-level (R1). When the runner saves a handoff whose `door` is `one-way` (src/sousbot/engine.py), set the task's level to `stop`, never lowered afterward. The PR description's Level line (src/sousbot/prbody.py) names the source, for example `Level: stop. One-way door set by the reviewer, fix round 1.` In `step_merge` (src/sousbot/merge.py) treat a task as stop-level when its state level is stop or any of its saved handoffs says one-way, so the runner never merges it; the \"ready for your review\" stop reason names the one-way door, for example `one-way door (set by the builder); the owner merges; ready for your review`, then the usual PR, CI and Codex parts. A task with no one-way handoff and no stop file behaves as today. In skills/planner/SKILL.md's `stopped` handling, say that a task stopped for a one-way door waits for the owner, not the advisor; keep the file under 150 lines. The rule guards honest mistakes: it trusts the worker's reported Door. Reason for the PR description: VISION non-goal 2 and the advisor charter keep one-way doors with the owner, and #122 merged one unattended.",
+      "done_when": "tests/test_merge.py shows: a go task with a reviewer handoff saying one-way stops with the one-way reason and is not merged; a go task whose state level is go but whose saved handoff says one-way also stops and is not merged; a two-way go task merges as today. tests/test_engine.py or tests/test_pr_step.py shows saving a one-way handoff sets the level to stop and the PR description's Level line names the handoff that set it. tests/test_plugin.py shows skills/planner/SKILL.md says a task stopped for a one-way door waits for the owner and the file is under 150 lines. Every existing test passes.",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/merge.py",
+        "src/sousbot/prbody.py",
+        "skills/planner/SKILL.md",
+        "tests/test_merge.py",
+        "tests/test_engine.py",
+        "tests/test_pr_step.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest",
+      "pr_note": "Loosens a guard: no (it tightens one: a one-way handoff now stops the task for the owner)."
+    },
+    {
+      "id": "t02-pr-description",
+      "goal": "When the PR step (`step_pr` in src/sousbot/engine.py) runs on an existing open PR, after posting any unposted handoffs, replace the PR's description with `pr_body(...)` built from all the task's handoffs and current state, so after a fix round it shows `Fix rounds: N`, a `Fix (fix round N)` summary line and every handoff's follow-ups (R2). Add a helper in src/sousbot/github.py that sends the body through `gh_api` as `PATCH repos/{slug}/pulls/{number}` with payload `{\"body\": ...}` (a JSON input file, never the command line); source: GitHub REST \"Update a pull request\", https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request. A failed update fails the step as a failed handoff comment does. The title is not changed, and a closed or merged PR is not edited.",
+      "done_when": "tests/test_pr_step.py, with the fake gh, shows an owner fix round on an open PR leaves a description containing `Fix (fix round 1)`, `Fix rounds: 1` and the fixer's follow-ups, and that a closed PR is not edited; tests/test_github.py shows the helper calls `gh api` with method PATCH on `repos/<slug>/pulls/<n>` and the body in the JSON input file; tests/fakes/fake_gh.py handles PATCH on `pulls/<n>` by updating the stored body; every existing test passes.",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/github.py",
+        "tests/fakes/fake_gh.py",
+        "tests/test_pr_step.py",
+        "tests/test_github.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t01-one-way-stops"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-round-files",
+      "goal": "Make a handoff's `files_changed` list only the files its own round changed (R3). Before a builder or fixer round's first worker run, record HEAD in the task state as that round's base (a retry of an invalid run in the same round keeps it; for a fixer round this is after any owner commits were brought in). In `step_recheck` (src/sousbot/engine.py) set the handoff's `files_changed` to the diff from that base to HEAD, empty when the round made no commit; fall back to today's whole-branch list when no round base is recorded (older run state). Keep `stop_files_changed`, the task level (`apply_level`) and the run log's `actual_files` on the whole branch's diff from the task base. In src/sousbot/handoff.py's rendering, head the lists \"Files changed in this round (from git)\" and \"Stop files changed on the branch\". Do not add or change any handoff schema field.",
+      "done_when": "tests/test_engine.py (or tests/test_handoff.py) shows: a fixer round that changes 2 of a branch's 8 files lists exactly those 2; a fixer round with no changes lists none; a builder round lists the branch's files; when only the builder changed a stop file, the fixer's handoff still has it in `stop_files_changed` and the level stays stop; the run log's `actual_files` stays the whole branch; the rendered handoff uses the two new headings; the handoff schema file is unchanged; every existing test passes.",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/handoff.py",
+        "tests/test_engine.py",
+        "tests/test_handoff.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t02-pr-description"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-worker-prompt",
+      "goal": "In src/sousbot/prompts.py (R4): in `_rules`, tell workers to run Python as `uv run python`, never a bare `python`, and to read and write text files as UTF-8; in `_output_block`, make the `follow_ups` line say follow-ups exclude reviewing or merging this task. Both must appear in the builder, reviewer and fixer prompts. This task is stop-level by the owner's choice, not because of a stop file: it stops so the owner can make the brief's deliberate owner fix (real-use part 1).",
+      "done_when": "tests/test_worker.py shows the builder, reviewer and fixer prompts each contain `uv run python`, the UTF-8 rule and the follow-ups exclusion of reviewing or merging this task; every existing test passes.",
+      "files": [
+        "src/sousbot/prompts.py",
+        "tests/test_worker.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t03-round-files"],
+      "level": "stop",
+      "test_command": "uv run pytest",
+      "pr_note": "Real-use part 1 of brief 0007: at this task's \"ready for your review\" stop the owner asks for one small change as an owner fix, so this PR has a fix round run by a runner that includes t02 and t03. Stop-level by the owner's choice, not a stop file. Loosens a guard: no."
+    }
+  ]
+}
