@@ -216,6 +216,76 @@ def test_owner_fix_keeps_remote_commits_and_refreshes_base(project, fake_gh, fak
     assert state["level"] == "go"
     assert "hooks/guard.py" not in gitops.changed_files(engine.worktree, state["base_sha"])
     assert "hooks/guard.py" not in worker_records(engine)[0]["actual_files"]
+    fixer = engine.load_handoff(state["handoffs"][0])
+    assert fixer["files_changed"] == ["fixed.txt"]
+    assert state["round_bases"]["1"] == owner_sha
+
+
+@pytest.mark.parametrize("fix_files", [{"extra-0.txt": "fixed\n", "extra-1.txt": "fixed\n"}, {}])
+def test_round_files_keep_branch_stop_checks_and_log(repo, fake_codex, fix_files):
+    branch_files = {"result.txt": "pass\n", "hooks/guard.py": "# guard\n",
+                    **{f"extra-{i}.txt": "original\n" for i in range(6)}}
+    fake_codex.set({"builder": [{"write": branch_files}],
+                    "reviewer": [WITH_FINDING, WITH_FINDING, CLEAN],
+                    "fixer": [{"write": fix_files}, {"write": {"extra-2.txt": "fixed again\n"}}]})
+    engine = make_engine(repo)
+    base = engine.state()["base_sha"]
+    state = engine.run()
+    builder_head = gitops.head_sha(engine.worktree)
+    builder = engine.load_handoff(state["handoffs"][0])
+    assert builder["files_changed"] == sorted(branch_files)
+    assert state["round_bases"]["0"] == base
+    apply_decision(engine.store, "t1", {"decision": "fix"})
+    state = engine.run()
+    fixer = engine.load_handoff(state["handoffs"][2])
+    assert fixer["files_changed"] == sorted(fix_files)
+    assert state["round_bases"]["1"] == builder_head
+    assert fixer["stop_files_changed"] == ["hooks/guard.py"]
+    assert state["level"] == "stop"
+    for record in worker_records(engine):
+        assert record["actual_files"] == sorted(branch_files)
+    first_fix_head = gitops.head_sha(engine.worktree)
+    if not fix_files:
+        assert first_fix_head == builder_head
+    apply_decision(engine.store, "t1", {"decision": "fix"})
+    state = engine.run()
+    second_fixer = engine.load_handoff(state["handoffs"][4])
+    assert second_fixer["files_changed"] == ["extra-2.txt"]
+    assert state["round_bases"]["2"] == first_fix_head
+
+
+def test_older_recheck_without_round_base_uses_branch_files(repo, fake_codex):
+    fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING, CLEAN], "fixer": [CLEAN]})
+    engine = make_engine(repo)
+    engine.run()
+    apply_decision(engine.store, "t1", {"decision": "fix"})
+
+    def older_recheck(state):
+        engine.update(round_bases={})
+        Engine.step_recheck(engine, engine.state())
+
+    engine.handlers["recheck"] = older_recheck
+    state = engine.run()
+    assert engine.load_handoff(state["handoffs"][2])["files_changed"] == ["result.txt"]
+
+
+@pytest.mark.parametrize("role, fix_round", [("builder", 0), ("fixer", 1)])
+def test_round_base_is_saved_before_worker_and_kept_on_invalid_retry(repo, fake_codex, monkeypatch,
+                                                                  role, fix_round):
+    fake_codex.set({role: [{"raw_output": "invalid"}, PASS], "reviewer": [CLEAN]})
+    engine = make_engine(repo)
+    engine.update(step="fix" if fix_round else "build", fix_round=fix_round)
+    base = gitops.head_sha(engine.worktree)
+    original = engine.worker.run
+    observed = []
+
+    def observe(request, **kwargs):
+        observed.append(engine.state().get("round_bases", {}).get(str(fix_round)))
+        return original(request, **kwargs)
+
+    monkeypatch.setattr(engine.worker, "run", observe)
+    assert engine.run()["step"] == "push"
+    assert observed[:2] == [base, base]
 
 
 def test_passing_build_and_clean_review_pass_review(repo: Path, fake_codex) -> None:

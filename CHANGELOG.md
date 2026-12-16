@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.85 - 2026-12-16
+
+- Record each builder or fixer round's base before its first worker run and list
+  only that round's changed files in its handoff. Keep stop-file checks, task
+  levels and run-log file lists on the whole branch, with whole-branch handoff
+  lists for older state that has no round base. Label both handoff lists clearly.
+
 ## 0.0.84 - 2026-12-16
 
 - Refresh existing open PR descriptions from all handoffs and current task state

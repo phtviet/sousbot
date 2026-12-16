@@ -156,6 +156,12 @@ def test_markdown_for_a_reviewer_lists_findings() -> None:
     assert "- **P1** Off by one (`src/app.py:12`): Loop skips the last item." in text
 
 
+def test_markdown_labels_round_files_and_branch_stop_files() -> None:
+    text = render_markdown(make_handoff(stop_files_changed=["hooks/guard.py"]))
+    assert "**Files changed in this round (from git)**" in text
+    assert "**Stop files changed on the branch**" in text
+
+
 def test_quality_words_without_quotes_are_flagged() -> None:
     assert unbacked_quality_words(["The change was successful.", "A robust fix"]) == ["successful", "robust"]
     assert unbacked_quality_words(['pytest printed "1 successful run"', "`--comprehensive` flag"]) == []

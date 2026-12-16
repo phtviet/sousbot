@@ -233,10 +233,10 @@ def render_markdown(handoff: dict) -> str:
             lines.append(f"- exit {code if code is not None else '?'}: {_code(command['command'])}")
     else:
         lines.append("- None.")
-    lines += ["", "**Files changed** (from git)", ""]
+    lines += ["", "**Files changed in this round (from git)**", ""]
     lines += _bullets([_code(f) for f in handoff["files_changed"]])
     if handoff["stop_files_changed"]:
-        lines += ["", "**Stop files changed**", ""]
+        lines += ["", "**Stop files changed on the branch**", ""]
         lines += _bullets([_code(f) for f in handoff["stop_files_changed"]])
     if handoff["secrets_found"]:
         lines += ["", "**Possible secrets in the diff**", ""]

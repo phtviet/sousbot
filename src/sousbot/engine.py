@@ -288,13 +288,19 @@ class Engine:
 
     def _maker_step(self, state: dict, role: str, prompt: str) -> None:
         """A builder or fixer run, then on to the recheck."""
+        fix_round = int(state.get("fix_round", 0))
+        round_bases = dict(state.get("round_bases", {}))
+        if str(fix_round) not in round_bases:
+            # Persist before the worker starts, and keep it across retries.
+            # Owner commits have already been brought in before entering this step.
+            round_bases[str(fix_round)] = gitops.head_sha(self.worktree)
+            self.update(round_bases=round_bases)
         ran = self.run_worker(state, role, prompt)
         if ran is None:
             return
         output, result = ran
         if output is None:
             return  # retried on the next loop, or stopped
-        fix_round = int(state.get("fix_round", 0))
         gitops.commit_all(self.worktree, f"{self.task_id}: {role} (fix round {fix_round})")
         self.update(
             step="recheck",
@@ -353,6 +359,11 @@ class Engine:
             on_start=lambda pid: self.update(worker_pid=pid),  # stopped by task start if we die
         )
         self.update(worker_pid=None)
+        round_base = state.get("round_bases", {}).get(str(int(state.get("fix_round", 0))))
+        round_files = (
+            gitops.changed_files(self.worktree, round_base)
+            if round_base is not None else result.changed_files
+        )
         handoff = build_handoff(
             task=self.task_id,
             role=pending["role"],
@@ -361,7 +372,7 @@ class Engine:
             output=pending["output"],
             events=parse_events_file(Path(pending["events"])),
             worker_exit=pending["worker_exit"],
-            files_changed=result.changed_files,
+            files_changed=round_files,
             verified_by_runner=result.verified,
             recheck_sandboxed=result.sandboxed,
             test_exit_code=result.test.exit_code,
