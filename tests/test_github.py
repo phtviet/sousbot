@@ -62,6 +62,29 @@ def test_transient_failures_are_retried(fake_gh) -> None:
     assert len(fake_gh.calls()) == 3
 
 
+def test_update_pr_body_uses_patch_with_json_input(fake_gh, monkeypatch) -> None:
+    from pathlib import Path
+    import json
+
+    number = fake_gh.add_pr("task/0001-a")
+    body = 'Fix "quotes", & pipes | and Unicode: café.\nSecond line.'
+    original = github.subprocess.run
+    commands = []
+
+    def capture(command, **kwargs):
+        commands.append(command)
+        assert command[1:5] == ["api", "-X", "PATCH", f"repos/acme/app/pulls/{number}"]
+        assert len(command) == 7 and command[5] == "--input"
+        assert json.loads(Path(command[6]).read_text(encoding="utf-8")) == {"body": body}
+        return original(command, **kwargs)
+
+    monkeypatch.setattr(github.subprocess, "run", capture)
+    github.update_pr_body("acme/app", number, body)
+    assert len(commands) == 1
+    assert fake_gh.state()["pulls"][0]["body"] == body
+    assert fake_gh.state()["pulls"][0]["title"] == "task/0001-a"
+
+
 def test_persistent_failure_raises(fake_gh) -> None:
     state = fake_gh.state()
     state["fail"] = [{"path": "pulls", "times": 9, "message": "connection reset"}]

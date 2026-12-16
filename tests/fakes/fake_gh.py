@@ -155,9 +155,12 @@ def main() -> int:
         save(state)
         print(json.dumps(pr))
         return 0
-    if len(rest) == 2 and rest[0] == "pulls" and method == "GET":
+    if len(rest) == 2 and rest[0] == "pulls" and method in ("GET", "PATCH"):
         for p in pulls:
             if str(p["number"]) == rest[1]:
+                if method == "PATCH":
+                    p["body"] = payload["body"]
+                    save(state)
                 print(json.dumps(p))
                 return 0
         return fail("Not Found (HTTP 404)")
