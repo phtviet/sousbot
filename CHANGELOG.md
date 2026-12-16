@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.0.87 - 2026-12-16
+## 0.1.0 - 2026-12-17
 
+- This is the freeze release from decision 0073 (`docs/decisions/0073-freeze-after-0007.md`).
 - Close out brief 0007, PR text and one-way doors before the tag
   (`docs/briefs/0007-pr-truth-before-tag.md`), delivered in 0.0.86 by #134 to #137.
   A handoff that says `Door: one-way` now makes its task stop-level, so only the owner

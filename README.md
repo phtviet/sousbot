@@ -5,7 +5,7 @@ than the code. You plan products and features in conversation; agents build,
 review and verify, with people controlling decisions and real-world actions.
 See [VISION.md](VISION.md) for the full direction.
 
-Status: Early development. Not ready for use.
+Status: Early release (0.1.0). Its author uses it to build sousbot itself; expect rough edges and breaking changes before 1.0.
 
 Install [uv](https://docs.astral.sh/uv/), Git, GitHub CLI, Codex CLI and Claude
 Code. Sign in with `gh auth login` and `codex login`. Install the sousbot CLI
