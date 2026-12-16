@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.83 - 2026-12-16
+
+- Raise tasks to stop-level for any one-way handoff and check saved handoffs before
+  merging. Name the source in the PR level and stop reason, and tell the planner
+  that one-way doors wait for the owner.
+
 ## 0.0.82 - 2026-12-16
 
 - Plan brief 0007, PR text and one-way doors before the tag

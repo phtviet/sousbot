@@ -579,3 +579,10 @@ def test_planner_advisor_charter(filename, requirements):
     body = " ".join(text.split())
     for requirement in requirements:
         assert requirement in body, requirement
+
+
+def test_planner_one_way_stop_waits_for_owner():
+    text = read("skills/planner/SKILL.md")
+    assert len(text.splitlines()) < 150
+    stopped = " ".join(text.split("- `stopped`:", 1)[1].split("- `failed`:", 1)[0].split())
+    assert "one-way door waits for the owner, not the advisor" in stopped

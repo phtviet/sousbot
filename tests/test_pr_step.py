@@ -90,7 +90,9 @@ def test_stop_task_opens_pr_for_owner_and_never_merges(project: Path, fake_codex
 
 def test_one_way_door_wins(project: Path, fake_codex, fake_gh) -> None:
     fake_codex.set({"builder": [dict(PASS, output=dict(PASS["output"], door="one-way"))], "reviewer": [{}]})
-    run(project)
+    state = run(project)
+    assert state["level"] == "stop"
+    assert "Level: stop. One-way door set by the builder, fix round 0." in fake_gh.state()["pulls"][0]["body"]
     assert "\nDoor: one-way (set by the builder, fix round 0)\n" in fake_gh.state()["pulls"][0]["body"]
 
 
@@ -252,7 +254,9 @@ def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh) -> 
 
 def test_reviewer_one_way_door_counts(project: Path, fake_codex, fake_gh) -> None:
     fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"door": "one-way"}}]})
-    run(project)
+    state = run(project)
+    assert state["level"] == "stop"
+    assert "Level: stop. One-way door set by the reviewer, fix round 0." in fake_gh.state()["pulls"][0]["body"]
     assert "\nDoor: one-way (set by the reviewer, fix round 0)\n" in fake_gh.state()["pulls"][0]["body"]
 
 
@@ -350,6 +354,7 @@ def test_door_names_first_one_way_handoff(tmp_path: Path, fix_round, source) -> 
                  blast_radius="Task output.", fix_round=2)
     body = body_for(tmp_path, [reviewer, later])
     assert f"\nDoor: one-way (set by the {source})\n" in body
+    assert f"Level: stop. One-way door set by the {source}." in body
 
 
 def test_two_way_body_and_verbatim_brief_note(tmp_path: Path) -> None:
