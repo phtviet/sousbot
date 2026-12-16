@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.87 - 2026-12-16
+
+- Close out brief 0007, PR text and one-way doors before the tag
+  (`docs/briefs/0007-pr-truth-before-tag.md`), delivered in 0.0.86 by #134 to #137.
+  A handoff that says `Door: one-way` now makes its task stop-level, so only the owner
+  merges it. An open task PR's description is rewritten after every fix round, and a
+  fixer's handoff lists only the files its round changed. The worker prompt says to
+  run Python as `uv run python`, to read and write text files as UTF-8, and that
+  follow-ups exclude reviewing or merging the task itself. The checkpoint review
+  checklist gains item 12: reviewers can read every file the checkpoint relies on.
+
 ## 0.0.86 - 2026-12-16
 
 - Tell builders, reviewers and fixers to run Python as `uv run python` and read

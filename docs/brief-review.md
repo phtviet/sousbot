@@ -44,6 +44,10 @@ This is the checklist both reviewers apply to each checkpoint.
     against?** Pass when the brief says whether the check guards honest mistakes or
     deliberate evasion, and how a later bypass is rated. Fail when it does not, so
     reviewers can keep finding new ways around it round after round.
+12. **Can each reviewer read every file the checkpoint relies on?** Pass when the
+    brief, the task list and every other file whose content the checkpoint states
+    are in the checkpoint folder or in the reviewer's allowed sources. Fail when a
+    reviewer has to report that it could not read one, so a claim went unchecked.
 
 The checklist grows from each close-out's retro, through the close-out PR.
 Propose additions for lessons from the run in that PR, which a person merges.
