@@ -191,6 +191,12 @@ def create_pr(slug: str, *, head: str, base: str, title: str, body: str) -> Pull
     return PullRequest.from_api(data)
 
 
+def update_pr_body(slug: str, number: int, body: str) -> None:
+    """Replace a PR's description. Repeating the same PATCH is safe."""
+    gh_api(f"repos/{slug}/pulls/{number}", method="PATCH", payload={"body": body},
+           idempotent=True)
+
+
 def comment(slug: str, number: int, body: str, *, deadline: float | None = None) -> int:
     data = gh_api(f"repos/{slug}/issues/{number}/comments", method="POST", payload={"body": body},
                   deadline=deadline)

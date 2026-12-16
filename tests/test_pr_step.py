@@ -232,7 +232,8 @@ def test_task_left_running_at_merge_stops_when_ci_times_out(project: Path, fake_
     assert final["reason"] == state["reason"]
 
 
-def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh) -> None:
+@pytest.mark.parametrize("merged", [False, True])
+def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh, merged) -> None:
     fake_codex.set({"builder": [PASS], "reviewer": [{}]})
     assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
     data = fake_gh.state()
@@ -243,13 +244,61 @@ def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh) -> 
     assert store.task_state("a")["status"] == "failed"
     data = fake_gh.state()
     data["pulls"][0]["state"] = "closed"  # the owner closed it
+    data["pulls"][0]["merged"] = merged
+    old_body = data["pulls"][0]["body"]
     fake_gh.set(data)
-    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
-    run_task(project, project / TASKS, "a")
+    if merged:
+        from sousbot.taskcmd import load_context, make_engine
+
+        make_engine(load_context(project, project / TASKS, "a")).step_pr(store.task_state("a"))
+    else:
+        assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+        run_task(project, project / TASKS, "a")
     state = store.task_state("a")
     assert state["status"] == "stopped" and state["step"] == "pr_closed"
-    assert "is closed" in state["reason"]
+    assert f"is {'merged' if merged else 'closed'}" in state["reason"]
     assert fake_gh.state()["comments"].get("1", []) == []
+    assert fake_gh.state()["pulls"][0]["body"] == old_body
+    assert not any(c["method"] == "PATCH" for c in fake_gh.calls())
+
+
+@pytest.mark.parametrize("update_fails", [False, True])
+def test_owner_fix_refreshes_open_pr_description(project: Path, fake_codex, fake_gh, update_fails) -> None:
+    fixer = dict(PASS, write={"result.txt": "pass\n", "fix.txt": "fixed\n"},
+                 output={"summary": "Applied owner change.", "follow_ups": ["Add fix metrics."]})
+    fake_codex.set({"builder": [PASS], "fixer": [fixer], "reviewer": [{}, {}]})
+    state = run(project)
+    assert state["status"] == "stopped"
+    initial = fake_gh.state()["pulls"][0]
+    store = RunStore.for_brief(project, "0001")
+    apply_decision(store, "a", {"decision": "fix", "changes": [
+        {"title": "Adjust output", "body": "Record the requested change."},
+    ]})
+    if update_fails:
+        data = fake_gh.state()
+        data["fail"] = [{"method": "PATCH", "path": "pulls/1", "times": 1,
+                         "message": "HTTP 422: update refused"}]
+        fake_gh.set(data)
+    run_task(project, project / TASKS, "a")
+    state = store.task_state("a")
+    if update_fails:
+        assert state["status"] == "failed" and state["step"] == "pr"
+        assert "update refused" in state["error"]
+        assert state["posted_handoffs"] == state["handoffs"]
+        assert fake_gh.state()["pulls"][0]["body"] == initial["body"]
+        assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+        run_task(project, project / TASKS, "a")
+        state = store.task_state("a")
+    assert state["status"] == "stopped" and state["step"] == "pr_open"
+    pr = fake_gh.state()["pulls"][0]
+    assert pr["title"] == initial["title"]
+    assert "Fix (fix round 1): Applied owner change." in pr["body"]
+    assert "Fix rounds: 1" in pr["body"]
+    assert "- Add logging." in pr["body"] and "- Add fix metrics." in pr["body"]
+    assert len(fake_gh.state()["comments"]["1"]) == 4
+    writes = [c for c in fake_gh.calls() if c["method"] in ("POST", "PATCH")
+              and c["path"] in ("repos/acme/app/issues/1/comments", "repos/acme/app/pulls/1")]
+    assert writes[-1]["method"] == "PATCH" and writes[-1]["payload"] == {"body": pr["body"]}
 
 
 def test_reviewer_one_way_door_counts(project: Path, fake_codex, fake_gh) -> None:

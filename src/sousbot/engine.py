@@ -517,7 +517,7 @@ class Engine:
         return [f"--force-with-lease=refs/heads/{branch}:{remote_sha}"]
 
     def step_pr(self, state: dict) -> None:
-        """Open the PR and post every handoff as a comment (R13)."""
+        """Open or refresh the PR and post every handoff as a comment (R13)."""
         slug = github.repo_slug(self.repo_root)
         branch = state.get("branch") or self.tasks.branch(self.task_id)
         handoffs = [self.load_handoff(stem) for stem in state.get("handoffs", [])]
@@ -534,7 +534,7 @@ class Engine:
             self.update(pr=pr)
         else:
             current = github.get_pr(slug, int(pr["number"]))
-            if current.state != "open":
+            if current.state != "open" or current.merged:
                 # Closed by the owner since the last try: post nothing more to it.
                 self.stop(
                     f"PR {pr['url']} is {'merged' if current.merged else 'closed'}; "
@@ -560,6 +560,8 @@ class Engine:
                 github.comment(slug, pr["number"], f"{text}\n{HANDOFF_MARKER.format(run=self.store.run_id, stem=stem)}\n")
             posted.append(stem)
             self.update(posted_handoffs=posted)
+        if state.get("pr"):
+            github.update_pr_body(slug, pr["number"], pr_body(self.task, self.tasks, handoffs, state))
         self.update(step="pr_open")
 
     def load_handoff(self, stem: str) -> dict:

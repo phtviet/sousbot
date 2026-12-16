@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.84 - 2026-12-16
+
+- Refresh existing open PR descriptions from all handoffs and current task state
+  after posting handoffs. Send description updates as a PATCH with a JSON input
+  file; leave titles and closed or merged PRs unchanged.
+
 ## 0.0.83 - 2026-12-16
 
 - Raise tasks to stop-level for any one-way handoff and check saved handoffs before
