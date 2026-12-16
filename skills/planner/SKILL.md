@@ -75,7 +75,8 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   options without a pick, following review.md. The runner posts it on the map issue; show it
   in the session and pause until answered. Submit the answer as a ruling to resume.
 - `done`: verify the PR is merged on GitHub, then proceed to the next task.
-- `stopped`: show the reason and PR. For ready for your review, wait for the owner,
+- `stopped`: show the reason and PR. A task stopped for a one-way door waits for
+  the owner, not the advisor. For other ready for your review stops, wait for the owner,
   or the advisor under the charter for a task marked `loosens a guard: no` in the
   approved list, to merge. The advisor may merge only when CI is green,
   Codex's review is clean or settled, and its own review of the final diff finds

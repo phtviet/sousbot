@@ -64,6 +64,28 @@ def worker_records(engine: Engine) -> list[dict]:
     return [r for r in engine.store.read_log() if r["type"] == "worker_run"]
 
 
+@pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
+@pytest.mark.parametrize("fix_round", [0, 1, 2])
+def test_saving_one_way_handoff_keeps_stop_level(repo, role, fix_round):
+    from sousbot.events import EventSummary
+    from sousbot.handoff import build_handoff
+    from sousbot.prbody import pr_body
+
+    engine = make_engine(repo)
+    handoff = build_handoff(
+        task="t1", role=role, attempt=1, fix_round=fix_round,
+        output={"status": "done", "summary": "Checked.", "door": "one-way",
+                "blast_radius": "Task output."},
+        events=EventSummary(), worker_exit="0", files_changed=[],
+    )
+    stem = engine.save_handoff(handoff)
+    assert engine.state()["level"] == "stop"
+    engine.save_handoff(dict(handoff, door="two-way"))
+    assert engine.state()["level"] == "stop"
+    body = pr_body(engine.task, engine.tasks, [engine.load_handoff(stem)], engine.state())
+    assert f"Level: stop. One-way door set by the {role}, fix round {fix_round}." in body
+
+
 OWNER_FIX = {"decision": "fix", "changes": [{"title": "Adjust result", "body": "Keep the check passing."}],
              "reason": "Requested by the owner."}
 

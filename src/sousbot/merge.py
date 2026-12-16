@@ -69,11 +69,18 @@ def _cleanup(engine, slug, pr) -> None:
 
 
 def step_merge(engine, state: dict) -> None:
-    stop_level = state.get("level", engine.task.level) == "stop"
+    source = next((h for stem in state.get("handoffs", [])
+                   if (h := engine.load_handoff(stem))["door"] == "one-way"), None)
+    stop_level = state.get("level", engine.task.level) == "stop" or source is not None
     ci_note = codex_note = "not checked"
 
     def stop(reason: str) -> None:
         if stop_level:
+            if source is not None:
+                label = source["role"]
+                if "fix_round" in source:
+                    label += f", fix round {source['fix_round']}"
+                reason = f"one-way door (set by the {label}); the owner merges; {reason}"
             if "ready for your review" not in reason:
                 reason += "; ready for your review"
             reason += f"; {state['pr']['url']}; CI: {ci_note}; Codex: {codex_note}"
@@ -151,7 +158,7 @@ def step_merge(engine, state: dict) -> None:
         return
     if stop_level:
         reason = "ready for your review"
-        if review.status == "absent":
+        if review.status == "absent" and source is None:
             reason += "; no Codex review started"
         stop(reason)
         return

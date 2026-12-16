@@ -25,6 +25,31 @@ def merge_engine(tmp_path, fake_gh):
     return Engine(tmp_path, tasks, task, store, SousbotConfig(), tmp_path / "worktree", None)
 
 
+@pytest.mark.parametrize("role,fix_round", [("builder", 0), ("reviewer", 1), ("fixer", 2)])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_one_way_handoff_never_merges(merge_engine, fake_gh, role, fix_round, legacy):
+    from sousbot.events import EventSummary
+    from sousbot.handoff import build_handoff
+
+    handoff = build_handoff(
+        task="a", role=role, attempt=1, fix_round=fix_round,
+        output={"status": "done", "summary": "Checked.", "door": "one-way",
+                "blast_radius": "Task output."},
+        events=EventSummary(), worker_exit="0", files_changed=[],
+    )
+    merge_engine.save_handoff(handoff)
+    if legacy:
+        merge_engine.update(level="go")  # State saved before one-way promotion existed.
+    state = merge_engine.run()
+    assert state["status"] == "stopped"
+    assert state["reason"].startswith(
+        f"one-way door (set by the {role}, fix round {fix_round}); "
+        "the owner merges; ready for your review; url; CI: passed; Codex: "
+    )
+    assert not fake_gh.state()["pulls"][0].get("merged")
+    assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
+
+
 @pytest.mark.parametrize("stale_marker", [False, True])
 def test_no_review_merges_and_cleans_up(merge_engine, fake_gh, monkeypatch, stale_marker):
     from sousbot import merge

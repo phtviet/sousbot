@@ -78,16 +78,20 @@ def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> s
         )
     stop_files = _unique([f for h in makers for f in h["stop_files_changed"]])
     level = state.get("level", task.level)
-    lines.append(f"- Level: {level}." + (f" Stop files changed: {', '.join(stop_files)}." if stop_files else ""))
 
     # Reviewers assess reversibility too; any one-way call makes the PR one-way.
     source = next((h for h in handoffs if h["door"] == "one-way"), None)
     door = "two-way"
+    level_note = ""
     if source is not None:
         label = source["role"]
         if "fix_round" in source:
             label += f", fix round {source['fix_round']}"
         door = f"one-way (set by the {label})"
+        level = "stop"
+        level_note = f" One-way door set by the {label}."
+    lines.append(f"- Level: {level}." + level_note
+                 + (f" Stop files changed: {', '.join(stop_files)}." if stop_files else ""))
     blast = last_maker["blast_radius"] if last_maker else "Unknown."
     lines += ["", f"Door: {door}", f"Blast radius: {blast}", "", "## Suggested follow-ups", ""]
     follow_ups = _unique(

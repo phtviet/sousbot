@@ -281,7 +281,9 @@ class Engine:
         (self.store.handoffs_dir / f"{stem}.md").write_text(render_markdown(handoff), encoding="utf-8")
         handoffs = list(self.state().get("handoffs", []))
         handoffs.append(stem)
-        self.update(handoffs=handoffs)
+        self.update(handoffs=handoffs, level=(
+            "stop" if handoff["door"] == "one-way" else self.state().get("level", self.task.level)
+        ))
         return stem
 
     def _maker_step(self, state: dict, role: str, prompt: str) -> None:
@@ -351,7 +353,6 @@ class Engine:
             on_start=lambda pid: self.update(worker_pid=pid),  # stopped by task start if we die
         )
         self.update(worker_pid=None)
-        level = apply_level(state.get("level", self.task.level), result.stop_files)
         handoff = build_handoff(
             task=self.task_id,
             role=pending["role"],
@@ -372,7 +373,8 @@ class Engine:
         if record:
             self.store.append_log(dict(record, verified=result.verified, actual_files=result.changed_files))
         self.update(
-            level=level,
+            # save_handoff may have raised the level for a one-way door.
+            level=apply_level(self.state().get("level", self.task.level), result.stop_files),
             pending=None,
             pending_record=None,
             last_recheck={
