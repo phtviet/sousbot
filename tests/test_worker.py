@@ -132,6 +132,17 @@ def test_prompts_carry_the_rules() -> None:
     assert '"title": "bug"' in fixer and "Fix only the bug." in fixer
 
 
+@pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
+@pytest.mark.parametrize("rule", [
+    "Run Python as `uv run python`, never a bare `python`.",
+    'Read and write text files as UTF-8: in Python, pass `encoding="utf-8"` to `open()`, `read_text()` and `write_text()`.',
+    "- `follow_ups`: work that should happen later, outside this task; exclude reviewing or merging this task.",
+])
+def test_prompts_carry_worker_execution_and_follow_up_rules(tmp_path: Path, role: str, rule: str) -> None:
+    prompt = request(tmp_path, role).prompt
+    assert rule in prompt
+
+
 def test_schema_file_is_valid_json() -> None:
     assert json.loads(WORKER_OUTPUT_SCHEMA.read_text(encoding="utf-8"))["type"] == "object"
 

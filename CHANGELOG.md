@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.86 - 2026-12-16
+
+- Tell builders, reviewers and fixers to run Python as `uv run python` and read
+  and write text files as UTF-8. Exclude reviewing or merging the current task
+  from their follow-ups.
+
 ## 0.0.85 - 2026-12-16
 
 - Record each builder or fixer round's base before its first worker run and list
