@@ -39,7 +39,7 @@ def _rules(role: str) -> str:
 
 - Read AGENTS.md first and follow it.
 - Run Python as `uv run python`, never a bare `python`.
-- Read and write text files as UTF-8.
+- Read and write text files as UTF-8: in Python, pass `encoding="utf-8"` to `open()`, `read_text()` and `write_text()`.
 - You work only inside the current folder. The sandbox blocks writes elsewhere and
   has no network. Dependencies are already installed; you cannot add new ones. If
   the task needs a new dependency or network access, stop and set `status` to
