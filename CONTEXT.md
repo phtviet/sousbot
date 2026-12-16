@@ -28,13 +28,13 @@ Decision: [serial-worktrees](docs/decisions/0003-serial-worktrees.md).
 
 ## go/stop level
 
-Definition: A task merge boundary: go allows runner merge after checks; stop leaves the PR for the owner. Matching a stop file raises the level to stop and it cannot be lowered.
+Definition: A task merge boundary: go allows runner merge after checks; stop leaves the PR for the owner. Matching a stop file, or a handoff that says `Door: one-way`, raises the level to stop and it cannot be lowered.
 
 Synonyms: risk level; merge level.
 
-Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
+Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior); [0007-pr-truth-before-tag.md](docs/briefs/0007-pr-truth-before-tag.md#required-behavior) (one-way handoffs).
 
-Decision: [go-stop-levels](docs/decisions/0007-go-stop-levels.md).
+Decision: [go-stop-levels](docs/decisions/0007-go-stop-levels.md); [one-way-door-stops](docs/decisions/0074-one-way-door-stops.md).
 
 ## stop file
 

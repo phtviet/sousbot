@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.82 - 2026-12-16
+
+- Plan brief 0007, PR text and one-way doors before the tag
+  (`docs/briefs/0007-pr-truth-before-tag.md`, `docs/briefs/0007-tasks.json`): the PR
+  description stays current after a fix round, a fixer's handoff lists its own files,
+  a one-way handoff makes a task stop-level, and the worker prompt says `uv run python`
+  and keeps this task's merge out of follow-ups. Decisions 0073 (tag 0.1.0 after brief
+  0007, superseding 0065) and 0074 (one-way doors stop). Brief 0005's real use is
+  confirmed.
+
 ## 0.0.81 - 2026-12-16
 
 - Close out brief 0006, runner output and start checks
