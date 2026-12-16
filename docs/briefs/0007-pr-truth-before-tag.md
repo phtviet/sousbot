@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.0.82
+Status: Done | Version: 0.0.86 | Task PRs: #134, #135, #136, #137 | Real use: pending owner confirmation
 
 # Brief: PR text and one-way doors before the tag
 
