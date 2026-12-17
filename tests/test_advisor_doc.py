@@ -82,6 +82,30 @@ def test_session_and_notes_continuity():
         assert phrase in notes
 
 
+def test_owner_decision_and_explanation_rules():
+    handbook = read("docs/advisor.md")
+    takeover = section(handbook, "Keeping the owner able to take over")
+    business = re.search(r"^- \*\*Business questions:.*?(?=\n- |\Z)", takeover,
+                         flags=re.MULTILINE | re.DOTALL)
+    assert business is not None
+    assert collapse(business.group()) == (
+        "- **Business questions:** give each decision with a recommendation, the reason in a "
+        "full sentence and any risk, never cutting what could change the decision (owner's "
+        "reporting rule). Exception: for one-way doors and direction-setting choices (which "
+        "brief to run next, charter or guard changes), give the options first without a pick "
+        "and the recommendation after the owner answers, so the owner's own judgement stays "
+        "in practice where it is the only safeguard (Bainbridge; anchoring)."
+    )
+    writing = section(handbook, "Writing to the owner")
+    rule = (
+        "- Explanations and discussion go in full conversational sentences, "
+        "not fragments or a status log."
+    )
+    assert rule in writing.splitlines()
+    assert writing.index("- **Teach where it helps.") < writing.index(rule)
+    assert writing.index(rule) < writing.index("- **The brief report**")
+
+
 @pytest.mark.parametrize("relative", ["docs/advisor.md", "docs/advisor-notes.md"])
 def test_advisor_documents_have_no_home_folder_paths(relative):
     text = read(relative)
