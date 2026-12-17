@@ -113,6 +113,9 @@ def test_closeout_prints_pr_comment_with_cp1252_streams(tmp_path, monkeypatch):
     (tmp_path / "brief.md").write_text(
         "### Real-use check\nThe owner uses the report.\n", encoding="utf-8",
     )
+    log = tmp_path / ".sousbot/runs/brief-0001/run-log.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text("", encoding="utf-8")
     comment = "Codex summary: \u2705 No findings."
 
     def api_list(endpoint, **kwargs):
