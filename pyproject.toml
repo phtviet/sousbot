@@ -1,6 +1,6 @@
 [project]
 name = "sousbot"
-version = "0.1.1"
+version = "0.1.2"
 description = "An agent system for people who know the problem better than the code."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,4 +24,5 @@ requires = ["uv_build>=0.11.0,<0.12.0"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
+addopts = "-n auto --maxprocesses 6"
 testpaths = ["tests"]
