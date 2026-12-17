@@ -109,6 +109,7 @@ def stopped_owner_task(project, fake_gh, level="stop"):
     ctx.store.replace_task("a", {
         "status": "stopped", "step": "pr_open", "brake": None, "reason": "ready for your review",
         "fix_round": 0, "level": level, "base_sha": base, "branch": ctx.branch,
+        "pushed_sha": gitops.head_sha(ctx.worktree),
         "worktree": ctx.worktree.relative_to(project).as_posix(), "tasks_file": str(tasks_path),
         "pr": {"number": number, "url": "https://github.com/acme/app/pull/1"},
     })
@@ -346,6 +347,9 @@ def test_findings_go_through_triage_and_a_fix_round(repo: Path, fake_codex) -> N
     assert roles == ["builder", "reviewer", "fixer", "reviewer"]
     decisions = [r for r in engine.store.read_log() if r["type"] == "decision"]
     assert decisions[0]["decision"] == "fix"
+    rechecks = [r for r in engine.store.read_log() if r["type"] == "recheck"]
+    assert [(r["role"], r["fix_round"], r["verified"]) for r in rechecks] == [
+        ("builder", 0, "yes"), ("fixer", 1, "yes")]
 
 
 def test_fourth_fix_round_is_refused(repo: Path, fake_codex) -> None:
@@ -420,6 +424,8 @@ def test_failing_test_is_not_verified_even_when_claimed(repo: Path, fake_codex) 
     assert handoff["verified_by_runner"] == "no"
     assert 'tests printed "1 passed"' in handoff["claims"]
     assert worker_records(engine)[0]["verified"] == "no"
+    [record] = [r for r in engine.store.read_log() if r["type"] == "recheck"]
+    assert record["test_exit_code"] != 0 and record["verified"] == "no"
     with pytest.raises(DecisionError, match="did not pass"):
         apply_decision(engine.store, "t1", {"decision": "accept"})
 
@@ -625,3 +631,142 @@ def test_an_already_failed_task_is_not_recorded_again(repo: Path, fake_codex) ->
     engine.update(status="failed", error="old")
     engine.run()
     assert not any(r["type"] == "failed" for r in engine.store.read_log())
+
+
+def prepared_push(project, fake_codex):
+    engine = make_engine(project)
+    fake_codex.set({"builder": [PASS], "reviewer": [CLEAN]})
+    engine.run()
+    engine.update(status="running", step="push")
+    return engine
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_push_refuses_files_committed_after_review(project, fake_codex, monkeypatch, resumed):
+    engine = prepared_push(project, fake_codex)
+    if resumed:
+        original = gitops.git
+
+        def interrupted(cwd, *args, **kwargs):
+            if args[0] == "push":
+                raise OSError("interrupted push")
+            return original(cwd, *args, **kwargs)
+
+        monkeypatch.setattr(gitops, "git", interrupted)
+        engine.handlers["push"] = engine.step_push
+        assert engine.run()["status"] == "failed"
+        monkeypatch.setattr(gitops, "git", original)
+    (engine.worktree / "extra.txt").write_text("unreviewed", encoding="utf-8")
+    gitops.commit_all(engine.worktree, "extra files")
+    engine.update(status="running")
+    engine.step_push(engine.state())
+    assert engine.state()["status"] == "failed"
+    assert engine.state()["error"] == "branch files differ from the reviewed tree; not pushing"
+    assert not git(engine.worktree, "ls-remote", "origin", "refs/heads/task/0001-t1")
+
+
+@pytest.mark.parametrize("case", ["dirty", "empty", "missing_tree", "unsettled"])
+def test_push_refuses_unsafe_state(project, fake_codex, case):
+    engine = prepared_push(project, fake_codex)
+    if case == "dirty":
+        (engine.worktree / "extra.txt").write_text("dirty", encoding="utf-8")
+        reason = "dirty worktree"
+    elif case == "empty":
+        engine.update(base_sha=gitops.head_sha(engine.worktree))
+        reason = "no commit over the task base"
+    elif case == "missing_tree":
+        engine.update(reviewed_tree=None)
+        reason = "branch files differ from the reviewed tree; not pushing"
+    else:
+        stem = engine.state()["handoffs"][-1]
+        path = engine.store.handoffs_dir / f"{stem}.json"
+        review = engine.load_handoff(stem)
+        review["findings"] = [FINDING]
+        path.write_text(json.dumps(review), encoding="utf-8")
+        reason = "latest review is not settled; not pushing"
+    engine.step_push(engine.state())
+    assert engine.state()["status"] == "failed"
+    assert reason in engine.state()["error"]
+    assert not git(engine.worktree, "ls-remote", "origin", "refs/heads/task/0001-t1")
+
+
+@pytest.mark.parametrize("interrupt", [None, "commit-tree", "update-ref"])
+def test_first_push_squashes_and_resumes(project, fake_codex, monkeypatch, interrupt):
+    engine = prepared_push(project, fake_codex)
+    (engine.worktree / "result.txt").write_text("fixed", encoding="utf-8")
+    gitops.commit_all(engine.worktree, "fixer")
+    tree = git(engine.worktree, "rev-parse", "HEAD^{tree}")
+    engine.update(reviewed_tree=tree, fix_round=1)
+    original = gitops.git
+    interrupted = False
+
+    def run(cwd, *args, **kwargs):
+        nonlocal interrupted
+        result = original(cwd, *args, **kwargs)
+        if args[0] == interrupt and not interrupted:
+            interrupted = True
+            raise OSError("interrupted")
+        return result
+
+    monkeypatch.setattr(gitops, "git", run)
+    if interrupt:
+        with pytest.raises(OSError, match="interrupted"):
+            engine.step_push(engine.state())
+    engine.step_push(engine.state())
+    state = engine.state()
+    assert state["step"] == "pr", state
+    assert git(engine.worktree, "rev-parse", "HEAD^{tree}") == tree
+    assert git(engine.worktree, "rev-parse", "HEAD^") == state["base_sha"]
+    assert git(engine.worktree, "rev-list", "--count", f"{state['base_sha']}..HEAD") == "1"
+    assert git(engine.worktree, "log", "-1", "--format=%s") == "t1: squashed before first push (rounds: builder, fixer (fix round 1))"
+    remote = Path(git(project, "remote", "get-url", "origin"))
+    assert git(remote, "rev-parse", "task/0001-t1") == state["pushed_sha"]
+
+
+def test_push_keeps_one_commit_and_later_history_and_logs(project, fake_codex):
+    engine = prepared_push(project, fake_codex)
+    first_sha = gitops.head_sha(engine.worktree)
+    engine.step_push(engine.state())
+    assert engine.state()["pushed_sha"] == first_sha
+    (engine.worktree / "extra.txt").write_text("reviewed later", encoding="utf-8")
+    gitops.commit_all(engine.worktree, "later fix")
+    later_sha = gitops.head_sha(engine.worktree)
+    engine.update(step="push", reviewed_tree=git(engine.worktree, "rev-parse", "HEAD^{tree}"))
+    engine.step_push(engine.state())
+    assert engine.state()["pushed_sha"] == later_sha
+    assert git(engine.worktree, "rev-parse", "HEAD^") == first_sha
+    pushes = [r for r in engine.store.read_log() if r["type"] == "push"]
+    assert [(r["first"], r["sha"], r["commits_over_base"]) for r in pushes] == [(True, first_sha, 1), (False, later_sha, 2)]
+    assert all(r["task"] == "t1" and r["at"] for r in pushes)
+    [record] = [r for r in engine.store.read_log() if r["type"] == "recheck"]
+    assert record["task"] == "t1" and record["role"] == "builder" and record["fix_round"] == 0
+    assert record["start"] <= record["end"] and record["duration_s"] >= 0
+    assert record["test_exit_code"] == 0 and record["verified"] == "yes"
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_push_resume_preserves_only_published_history(project, fake_codex, monkeypatch, published):
+    engine = prepared_push(project, fake_codex)
+    original = gitops.git
+    before = gitops.head_sha(engine.worktree)
+
+    def interrupted(cwd, *args, **kwargs):
+        if args[0] == "push":
+            if published:
+                original(cwd, *args, **kwargs)
+            raise OSError("lost push response")
+        return original(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(gitops, "git", interrupted)
+    with pytest.raises(OSError, match="lost push response"):
+        engine.step_push(engine.state())
+    monkeypatch.setattr(gitops, "git", original)
+    (engine.worktree / "result.txt").write_text("fixed", encoding="utf-8")
+    gitops.commit_all(engine.worktree, "fixer")
+    tree = git(engine.worktree, "rev-parse", "HEAD^{tree}")
+    engine.update(reviewed_tree=tree, fix_round=1)
+    engine.step_push(engine.state())
+    assert engine.state()["step"] == "pr"
+    expected_parent = before if published else engine.state()["base_sha"]
+    assert git(engine.worktree, "rev-parse", "HEAD^") == expected_parent
+    assert git(engine.worktree, "rev-parse", "HEAD^{tree}") == tree

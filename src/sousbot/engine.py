@@ -347,6 +347,7 @@ class Engine:
     def step_recheck(self, state: dict) -> None:
         pending = state["pending"]
         log_path = self.store.workers_dir / f"{self.task_id}-recheck-{len(state.get('handoffs', [])) + 1:02d}.log"
+        started = now()
         result = recheck(
             self.worktree,
             base=state["base_sha"],
@@ -358,6 +359,13 @@ class Engine:
             timeout_s=self.test_timeout_s,
             on_start=lambda pid: self.update(worker_pid=pid),  # stopped by task start if we die
         )
+        ended = now()
+        self.store.append_log({
+            "type": "recheck", "task": self.task_id, "role": pending["role"],
+            "fix_round": int(state.get("fix_round", 0)), "start": iso(started), "end": iso(ended),
+            "duration_s": round((ended - started).total_seconds(), 1),
+            "test_exit_code": result.test.exit_code, "verified": result.verified,
+        })
         self.update(worker_pid=None)
         round_base = state.get("round_bases", {}).get(str(int(state.get("fix_round", 0))))
         round_files = (
@@ -429,13 +437,17 @@ class Engine:
         ruling = state.get("ruling")
         if ruling:
             prompt += f"\n## The planner's ruling\n\n{ruling}\n"
+        reviewed_commit = gitops.head_sha(self.worktree)
+        reviewed_tree = gitops.tree_sha(self.worktree, reviewed_commit)
+        self.update(reviewed_commit=reviewed_commit, reviewed_tree=reviewed_tree,
+                    reviewed_handoff=None, review_accepted=None)
         ran = self.run_worker(state, "reviewer", prompt)
         if ran is None:
             return
         output, result = ran
         if output is None:
             return
-        notes = []
+        notes = [f"reviewed commit {reviewed_commit}, tree {reviewed_tree}"]
         if gitops.has_changes(self.worktree):
             gitops.discard_changes(self.worktree)
             notes.append("the reviewer changed files; the runner discarded the changes")
@@ -450,7 +462,8 @@ class Engine:
             files_changed=[],
         )
         handoff["claims"].extend(f"runner note: {n}" for n in notes)
-        self.save_handoff(handoff)
+        stem = self.save_handoff(handoff)
+        self.update(reviewed_handoff=stem)
         self.update(attempt=0, worker=None)
         if handoff["status"] != "done":
             questions = handoff["questions"] or ["(no question given)"]
@@ -460,6 +473,23 @@ class Engine:
             self.needs_planner("triage", f"the review has {len(handoff['findings'])} finding(s)", handoff["findings"])
             return
         self.update(step="push", review_passed_at=iso(now()))
+
+    def review_settled(self, state: dict) -> bool:
+        """Only the latest completed review, or its planner acceptance, counts."""
+        reviews = [(stem, h) for stem in state.get("handoffs", [])
+                   if (h := self.load_handoff(stem))["role"] == "reviewer"]
+        if not reviews:
+            return False
+        stem, review = reviews[-1]
+        return (stem == state.get("reviewed_handoff") and review["status"] == "done"
+                and (not review["findings"] or state.get("review_accepted") == stem))
+
+    def push_check(self, state: dict, sha: str) -> str | None:
+        if not state.get("reviewed_tree") or gitops.tree_sha(self.worktree, sha) != state["reviewed_tree"]:
+            return "branch files differ from the reviewed tree; not pushing"
+        if not self.review_settled(state):
+            return "latest review is not settled; not pushing"
+        return None
 
     def step_push(self, state: dict) -> None:
         """Push the task branch. Only `task/` branches are ever pushed."""
@@ -471,18 +501,54 @@ class Engine:
         if current != branch:
             self.update(status=FAILED, error=f"worktree is on {current!r}, not {branch!r}")
             return
-        lease = self._abandoned_remote_lease(branch, state)
-        if lease is None:
-            return  # _abandoned_remote_lease recorded why
+        if gitops.has_changes(self.worktree):
+            self.update(status=FAILED, error="dirty worktree; not pushing")
+            return
+        count = gitops.commits_over_base(self.worktree, state["base_sha"])
+        if count == 0:
+            self.update(status=FAILED, error="no commit over the task base; not pushing")
+            return
+        # Persist a prepared push before publishing. If the answer is lost, resume
+        # must not rewrite a commit that may already be on the remote.
+        first = not state.get("pushed_sha")
+        may_be_published = bool(state.get("push_prepared_sha"))
+        if first and may_be_published and count > 1:
+            remote = gitops.git(self.worktree, "ls-remote", "origin", f"refs/heads/{branch}").stdout.split()
+            may_be_published = bool(remote and (
+                remote[0] != state.get("abandoned_remote_sha")
+                or remote[0] == state["push_prepared_sha"]))
+        if first and not may_be_published and count > 1:
+            rounds = ["builder"] + [f"fixer (fix round {i})" for i in range(1, int(state.get("fix_round", 0)) + 1)]
+            gitops.squash_before_push(
+                self.worktree, branch, state["base_sha"],
+                f"{self.task_id}: squashed before first push (rounds: {', '.join(rounds)})",
+            )
+        lease = None
         last = ""
         for attempt in range(3):
+            sha = gitops.head_sha(self.worktree)
+            reason = self.push_check(self.state(), sha)
+            if reason:
+                self.update(status=FAILED, error=reason)
+                return
+            if gitops.has_changes(self.worktree):
+                self.update(status=FAILED, error="dirty worktree; not pushing")
+                return
+            if lease is None:
+                lease = self._abandoned_remote_lease(branch, state)
+                if lease is None:
+                    return  # _abandoned_remote_lease recorded why
+            count = gitops.commits_over_base(self.worktree, state["base_sha"])
+            self.update(push_prepared_sha=sha)
             result = gitops.git(
                 self.worktree, "push", "-u", *lease, "origin",
-                f"refs/heads/{branch}:refs/heads/{branch}", check=False,
+                f"{sha}:refs/heads/{branch}", check=False,
             )
             if result.returncode == 0:
-                self.update(step="pr", pushed_sha=gitops.head_sha(self.worktree),
-                            pushed_at=iso(now()), codex_started_sha=None)
+                at = iso(now())
+                self.update(step="pr", pushed_sha=sha, pushed_at=at, codex_started_sha=None)
+                self.store.append_log({"type": "push", "task": self.task_id, "sha": sha,
+                                       "commits_over_base": count, "first": first, "at": at})
                 return
             last = (result.stderr or result.stdout).strip()
             if "rejected" in last:
@@ -722,7 +788,7 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         if codex:
             settled = _settle_codex_findings(state, all_findings, "accept", decision)
             return dict(common, status=RUNNING, step="pr_open", codex_accepted=settled)
-        return dict(common, status=RUNNING, step="push")
+        return dict(common, status=RUNNING, step="push", review_accepted=state.get("reviewed_handoff"))
 
     chosen = decision.get("findings")
     indexes = list(range(len(all_findings)))

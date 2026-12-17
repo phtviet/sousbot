@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6 - 2026-12-17
+
+- Record the reviewed commit and tree, and require settled reviews of matching files
+  before each push, merge or owner review notice.
+- Squash task commits before the first push without changing their files, refuse
+  dirty or empty branches, and preserve published history when resuming.
+- Record runner re-check durations and pushes in the run log.
+
 ## 0.1.5 - 2026-12-17
 
 - Replace the home folder with `~` in runner payloads sent to GitHub, including
