@@ -1,4 +1,4 @@
-"""Close-out evidence comes from GitHub, never local run progress."""
+"""Close-out combines GitHub evidence with the brief's local run log."""
 
 import json
 
@@ -7,6 +7,80 @@ import pytest
 from sousbot import cli, github
 
 API_LIST = github.api_list
+
+
+def test_codex_inline_comments_include_all_attempts_and_log_status(evidence, monkeypatch):
+    from sousbot.closeout import draft_closeout
+    from sousbot.codex_review import BOT
+
+    root, path, _ = evidence
+    original = github.api_list
+    comments = {
+        1: [{"id": 101, "user": {"login": BOT},
+             "body": "**<sub>![P2 Badge](https://example.com/badge)</sub> Check totals**\nDetails",
+             "path": "app.py", "line": 12, "commit_id": "older",
+             "html_url": "https://github.com/acme/app/pull/1#discussion_r101"}],
+        2: [{"id": 102, "user": {"login": BOT}, "body": "**Check export**\nP3",
+             "path": "export.py", "line": None, "original_line": 7,
+             "html_url": "https://github.com/acme/app/pull/2#discussion_r102"},
+            {"id": 103, "user": {"login": "reviewer"}, "body": "Human inline note"}],
+        9: [{"id": 104, "user": {"login": BOT}, "body": "Check old attempt",
+             "path": "old.py", "line": 4,
+             "html_url": "https://github.com/acme/app/pull/9#discussion_r104"}],
+    }
+
+    def api_list(endpoint, **kwargs):
+        for number, items in comments.items():
+            if endpoint.endswith(f"/pulls/{number}/comments"):
+                return items
+        if endpoint.endswith("/pulls?state=all"):
+            return list(reversed(original(endpoint, **kwargs)))
+        return original(endpoint, **kwargs)
+
+    monkeypatch.setattr(github, "api_list", api_list)
+    log = root / ".sousbot/runs/brief-0002/run-log.jsonl"
+    records = [{"type": "codex_comment", "comment_id": 101},
+               {"type": "other", "comment_id": 102}]
+    log.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+    draft = draft_closeout(root, path, "1.0.0")
+    section = draft.split("## Codex inline comments\n", 1)[1].split("\n## ", 1)[0]
+    lines = [line for line in section.splitlines() if line.startswith("- ")]
+    assert len(lines) == 3
+    for line, number, priority, title, location, logged in zip(
+        lines, [1, 2, 9], ["P2", "P3", "none"],
+        ["Check totals", "Check export", "Check old attempt"],
+        ["app.py:12", "export.py:7", "old.py:4"], ["yes", "no", "no"], strict=True,
+    ):
+        comment = comments[number][0]
+        for text in [f"#{number}", priority, title, location,
+                     comment["html_url"], f"in run log: {logged}"]:
+            assert text in line
+    followups = draft.split("## Follow-ups\n", 1)[1].split("\n## ", 1)[0]
+    for number, priority in [(1, "P2"), (2, "P3"), (9, "none")]:
+        assert any(priority in line and comments[number][0]["html_url"] in line
+                   for line in followups.splitlines())
+    assert "Human inline note" not in section
+    assert "Human inline note" not in followups
+
+
+def test_no_codex_inline_comments(evidence):
+    from sousbot.closeout import draft_closeout
+
+    root, path, _ = evidence
+    draft = draft_closeout(root, path, "1.0.0")
+    section = draft.split("## Codex inline comments\n", 1)[1].split("\n## ", 1)[0]
+    assert section.strip() == "No Codex inline comments."
+
+
+def test_missing_run_log_refuses_with_task_list_number(evidence):
+    from sousbot.closeout import CloseoutError, draft_closeout
+
+    root, path, calls = evidence
+    (root / ".sousbot/runs/brief-0002/run-log.jsonl").unlink()
+    with pytest.raises(CloseoutError) as exc:
+        draft_closeout(root, path, "1.0.0")
+    assert str(exc.value) == "run log not found: .sousbot/runs/brief-0002/run-log.jsonl"
+    assert calls == []
 
 
 @pytest.fixture
@@ -42,6 +116,9 @@ def evidence(tmp_path, monkeypatch):
         return []
 
     monkeypatch.setattr(github, "api_list", api_list)
+    log = tmp_path / ".sousbot/runs/brief-0002/run-log.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text("", encoding="utf-8")
     return tmp_path, path, calls
 
 
@@ -149,6 +226,7 @@ def test_ignores_prs_from_forks_or_other_bases(evidence, monkeypatch, repo, base
 
 def test_cli_draft_is_read_only(evidence, monkeypatch, capsys):
     root, path, _ = evidence
+    before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
     fake_list = github.api_list
     methods = []
 
@@ -166,6 +244,7 @@ def test_cli_draft_is_read_only(evidence, monkeypatch, capsys):
     assert exc.value.code == 0
     assert "Status: Done" in capsys.readouterr().out
     assert methods and set(methods) == {"GET"}
+    assert {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
 
 
 def test_missing_real_use_check_refuses(evidence):

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.11 - 2026-12-18
+
+- List every Codex inline comment from all task PR attempts in close-out drafts,
+  with priority, location, link and run-log status, and include them in follow-ups.
+  Refuse the draft when the brief's numbered run log is missing.
+- Share the merge engine fixture through tests/conftest.py.
+
 ## 0.1.10 - 2026-12-18
 
 - Record every Codex inline review comment in the run log, including comments on

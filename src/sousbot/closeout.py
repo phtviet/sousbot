@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 
 from sousbot import github
+from sousbot.codex_review import BOT, codex_comment_record
+from sousbot.state import RunStore
 from sousbot.tasks import load_task_list
 
 
@@ -71,6 +73,11 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
         raise CloseoutError("brief needs a Real-use check")
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][\w.-]+)?", version):
         raise CloseoutError("version must be X.Y.Z, optionally with a suffix")
+    store = RunStore.for_brief(root, tasks.number)
+    if not store.log_path.is_file():
+        raise CloseoutError(f"run log not found: {store.log_path.relative_to(root).as_posix()}")
+    logged_ids = {record.get("comment_id") for record in store.read_log()
+                  if record.get("type") == "codex_comment"}
     slug = github.repo_slug(root)
     all_prs = github.api_list(f"repos/{slug}/pulls?state=all")
     branches = {tasks.branch(task.id): task.id for task in tasks.tasks}
@@ -85,6 +92,7 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
             raise CloseoutError(f"{task_id}: no merged PR")
 
     evidence: list[tuple[int, str, str]] = []
+    codex_comments: list[tuple[int, dict]] = []
     for pr in prs:
         number = pr["number"]
         evidence.append((number, "description", str(pr.get("body") or "")))
@@ -93,6 +101,8 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
                          f"pulls/{number}/comments"):
             for item in github.api_list(f"repos/{slug}/{endpoint}"):
                 evidence.append((number, endpoint, str(item.get("body") or "")))
+                if endpoint == f"pulls/{number}/comments" and (item.get("user") or {}).get("login") == BOT:
+                    codex_comments.append((number, codex_comment_record(item)))
 
     merged: dict[str, tuple[str, list[int]]] = {}
     for number, _, body in evidence:
@@ -126,8 +136,19 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
         lines.append(f"- {finding} (sources: {', '.join(f'#{n}' for n in sources)}). "
                      "Kind: [technical or business]. "
                      "Recommendation: [keep, drop or fold into a brief; reason].")
-    if not merged:
+    for number, comment in codex_comments:
+        lines.append(f"- #{number}: {comment['priority']} {comment['title']} ({comment['url']}). "
+                     "Kind: [technical or business]. "
+                     "Recommendation: [keep, drop or fold into a brief; reason].")
+    if not merged and not codex_comments:
         lines.append("- No bullet findings found. Check the full evidence for prose findings.")
+    lines += ["", "## Codex inline comments", ""]
+    for number, comment in codex_comments:
+        logged = "yes" if comment['comment_id'] in logged_ids else "no"
+        lines.append(f"- #{number}: {comment['priority']} {comment['title']} "
+                     f"{comment['file']}:{comment['line']} {comment['url']}; in run log: {logged}")
+    if not codex_comments:
+        lines.append("No Codex inline comments.")
     lines += ["", "## Owner questions", "", "What is your estimate of hands-on minutes?",
               "", "## Map issue proposal", "", f"- [ ] in real use? {real_use}", "",
               "Ask the owner to tick any earlier brief's box whose real-use check "

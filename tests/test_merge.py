@@ -5,38 +5,7 @@ import pytest
 
 from sousbot.engine import Engine, DecisionError, apply_decision
 from sousbot.state import RunStore, iso, now
-from sousbot.stoplist import SousbotConfig
-from sousbot.tasks import Task, TaskList
 from test_codex_review import marker, BOT, inline_comment
-
-
-@pytest.fixture
-def merge_engine(tmp_path, fake_gh, monkeypatch):
-    from sousbot import gitops
-    from sousbot.events import EventSummary
-    from sousbot.handoff import build_handoff
-
-    monkeypatch.setattr(gitops, "tree_sha", lambda cwd, commit="HEAD": "tree")
-    task = Task(id="a", goal="x", done_when="x", files=["x"], depends_on=[], level="go", test_command="x")
-    tasks = TaskList(path=tmp_path / "0001-tasks.json", brief="x", tasks=[task], worker_run_budget=20)
-    store = RunStore(tmp_path, "merge")
-    store.replace_task("a", {"status": "running", "step": "pr_open", "level": "go", "fix_round": 2,
-        "pr": {"number": 1, "url": "url"}, "pushed_sha": "head",
-        "base_sha": "base", "reviewed_tree": "tree",
-        "pushed_at": iso(now() - timedelta(seconds=601)), "last_recheck": {"verified": "yes"}})
-    fake_gh.add_pr("task/0001-a", sha="head")
-    data = fake_gh.state()
-    data.update(ci={"state": "success", "statuses": [{"state": "success"}]}, checks={"check_runs": []})
-    data["comments"]["1"] = []
-    fake_gh.set(data)
-    engine = Engine(tmp_path, tasks, task, store, SousbotConfig(), tmp_path / "worktree", None)
-    stem = engine.save_handoff(build_handoff(
-        task="a", role="reviewer", attempt=1, fix_round=2,
-        output={"status": "done", "summary": "Checked.", "door": "two-way", "blast_radius": "Task files."},
-        events=EventSummary(), worker_exit="0", files_changed=[],
-    ))
-    engine.update(reviewed_handoff=stem)
-    return engine
 
 
 def resumed_engine(engine):
