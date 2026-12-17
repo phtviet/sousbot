@@ -606,3 +606,17 @@ def test_planner_one_way_stop_waits_for_owner():
     assert len(text.splitlines()) < 150
     stopped = " ".join(text.split("- `stopped`:", 1)[1].split("- `failed`:", 1)[0].split())
     assert "one-way door waits for the owner, not the advisor" in stopped
+
+
+def test_checkpoint_file_lines_and_task_sizing_guidance():
+    review = read("skills/planner/review.md")
+    sizing = read("skills/to-tasks/SKILL.md")
+    for phrase in ("Brief: docs/briefs/", "Tasks: docs/briefs/", "Run: .sousbot/runs/",
+                   "whenever", "exists", "before the brief is written"):
+        assert phrase in review
+    for phrase in ("fixed overhead", "worktree set-up", "re-check", "review and CI",
+                   "related small low-risk changes", "one task rather than several",
+                   "small enough to review"):
+        assert phrase in " ".join(sizing.split())
+    assert len(review.splitlines()) < 150
+    assert len(sizing.splitlines()) < 150
