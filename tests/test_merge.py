@@ -7,7 +7,7 @@ from sousbot.engine import Engine, DecisionError, apply_decision
 from sousbot.state import RunStore, iso, now
 from sousbot.stoplist import SousbotConfig
 from sousbot.tasks import Task, TaskList
-from test_codex_review import marker, BOT
+from test_codex_review import marker, BOT, inline_comment
 
 
 @pytest.fixture
@@ -37,6 +37,99 @@ def merge_engine(tmp_path, fake_gh, monkeypatch):
     ))
     engine.update(reviewed_handoff=stem)
     return engine
+
+
+def resumed_engine(engine):
+    return Engine(engine.repo_root, engine.tasks, engine.task,
+                  RunStore(engine.repo_root, engine.store.run_id), engine.config,
+                  engine.worktree, engine.worker)
+
+
+def comment_records(engine):
+    return [r for r in engine.store.read_log() if r.get("type") == "codex_comment"
+            and r.get("task") == engine.task_id]
+
+
+@pytest.mark.parametrize("level", ["go", "stop"])
+def test_codex_comments_logged_once_across_polls_and_resume(merge_engine, fake_gh, monkeypatch, level):
+    from sousbot import merge
+
+    merge_engine.update(level=level)
+    data = fake_gh.state()
+    data["comments"]["1"] = [marker(status="running")]
+    data["review_comments"] = [inline_comment(101), inline_comment(102, sha="old"),
+                               dict(inline_comment(103), user={"login": "reviewer"})]
+    fake_gh.set(data)
+    # Neither another record type nor another task may suppress this task's comment.
+    merge_engine.store.append_log({"type": "other", "task": "a", "comment_id": 101})
+    merge_engine.store.append_log({"type": "codex_comment", "task": "other", "comment_id": 102})
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    before = merge_engine.state()
+    merge.step_merge(merge_engine, before)
+    first = comment_records(merge_engine)
+    assert [r["comment_id"] for r in first] == [101, 102]
+    for record, sha in zip(first, ["head", "old"], strict=True):
+        assert record == {
+            "type": "codex_comment", "task": "a", "pr": 1,
+            "comment_id": record["comment_id"], "commit_id": sha,
+            "original_commit_id": "original", "priority": "P2",
+            "title": "Detect Ruff configuration in the task worktree",
+            "file": "src/sousbot/prompts.py", "line": 42,
+            "url": f"https://github.com/example/app/pull/1#discussion_r{record['comment_id']}",
+            "created_at": "2026-12-17T07:05:10Z", "at": record["at"],
+        }
+        assert record["at"].endswith("Z")
+    merge.step_merge(merge_engine, merge_engine.state())
+    resumed = resumed_engine(merge_engine)
+    merge.step_merge(resumed, resumed.state())
+    assert comment_records(resumed) == first
+    assert set(resumed.state()) - set(before) == {"codex_started_sha"}
+    # Each poll uses the existing inline-comment request exactly once.
+    assert sum(call["path"].endswith("/pulls/1/comments") for call in fake_gh.calls()) == 3
+
+
+def test_codex_comments_not_repeated_after_interrupted_log_write(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+
+    data = fake_gh.state()
+    data["comments"]["1"] = [marker(status="running")]
+    data["review_comments"] = [inline_comment(101), inline_comment(102, sha="old")]
+    fake_gh.set(data)
+    before = merge_engine.store.state_path.read_bytes()
+    append = merge_engine.store.append_log
+
+    def interrupt_after_write(record):
+        append(record)
+        if record["type"] == "codex_comment":
+            raise KeyboardInterrupt("interrupted after log write")
+
+    monkeypatch.setattr(merge_engine.store, "append_log", interrupt_after_write)
+    with pytest.raises(KeyboardInterrupt, match="after log write"):
+        merge.step_merge(merge_engine, merge_engine.state())
+    assert [r["comment_id"] for r in comment_records(merge_engine)] == [101]
+    assert merge_engine.store.state_path.read_bytes() == before
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    resumed = resumed_engine(merge_engine)
+    merge.step_merge(resumed, resumed.state())
+    merge.step_merge(resumed, resumed.state())
+    assert [r["comment_id"] for r in comment_records(resumed)] == [101, 102]
+
+
+@pytest.mark.parametrize("priority,expected", [("P2", "done"), ("P3", "done"), ("P0", "needs_planner")])
+def test_recording_codex_comments_preserves_merge_decision(merge_engine, fake_gh, monkeypatch, priority, expected):
+    from sousbot import merge
+
+    data = fake_gh.state()
+    data["comments"]["1"] = [marker(unresolved=True)]
+    data["review_comments"] = [inline_comment(priority=priority)]
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "remove_worktree", lambda engine: [])
+    state = merge_engine.run()
+    assert state["status"] == expected
+    assert [r["priority"] for r in comment_records(merge_engine)] == [priority]
+    assert bool(fake_gh.state()["pulls"][0].get("merged")) == (expected == "done")
+    if expected == "needs_planner":
+        assert state["needs"]["findings"][0]["priority"] == "P0"
 
 
 @pytest.mark.parametrize("role,fix_round", [("builder", 0), ("reviewer", 1), ("fixer", 2)])
