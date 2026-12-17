@@ -1,4 +1,4 @@
-Status: Done | Version: 0.0.86 | Task PRs: #134, #135, #136, #137 | Real use: pending owner confirmation
+Status: Done | Version: 0.0.86 | Task PRs: #134, #135, #136, #137 | Real use: confirmed 2026-12-17
 
 # Brief: PR text and one-way doors before the tag
 

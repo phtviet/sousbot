@@ -24,7 +24,9 @@ The map issue holds the current plan and open questions.
   personal paths (such as a home folder with a username), emails, internal URLs,
   hostnames, account or store IDs, or business data (prices, SKUs, supplier terms,
   real records). This covers files, commit messages, PR and issue text, and test
-  fixtures. When unsure, ask the owner.
+  fixtures. When unsure, ask the owner. One intended exception: the `author` field in
+  `.claude-plugin/plugin.json` carries the owner's full name, by the owner's choice
+  (decision 0081); scans should not flag it.
 
 ## Review guidelines
 
@@ -42,7 +44,9 @@ brief's start and end (decisions 0068 to 0070).
 - **The advisor may:** answer TECHNICAL questions, rule on brakes, and review and merge
   stop tasks marked "loosens a guard: no" in the approved task list, only when CI is
   green, Codex's review is clean or settled, and its own review of the final diff finds
-  nothing that loosens a guard. Otherwise the task waits for the owner.
+  nothing that loosens a guard. Otherwise the task waits for the owner. It does not
+  merge changes to its own handbook or notes file (`docs/advisor.md`,
+  `docs/advisor-notes.md`); those wait for the owner.
 - **The owner keeps:** business decisions, one-way doors, live writes to real systems,
   secrets, keys and money, and the approval and merge of planning PRs and close-out PRs.
   The advisor may review those and recommend.
@@ -56,7 +60,9 @@ brief's start and end (decisions 0068 to 0070).
   relays them in the planner session. The planner records a relayed ruling with
   `sousbot task decide` (run log) and a PR comment naming the advisor. A durable one
   becomes a decision record only through a planning or change-course docs PR, as
-  `Decided by: agent default`.
+  `Decided by: agent default`. Its report notes and continuity notes reach the repo
+  the same way: it posts them on the close-out PR, and the owner points the planner to
+  the comment.
 
 ## sousbot
 
@@ -70,6 +76,8 @@ stop-files:
 - `docs/briefs/**`
 - `docs/brief-review.md`
 - `docs/decisions/**`
+- `docs/advisor.md`
+- `docs/advisor-notes.md`
 - `agents/**`
 - `CONTEXT.md`
 - `.claude/settings.json`

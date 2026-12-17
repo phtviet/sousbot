@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.9 - 2026-12-18
+
+- Plan brief 0009, brief reports and the advisor handbook
+  (`docs/briefs/0009-reports-and-handbook.md`, four tasks): one report per brief at
+  the close-out, every Codex inline comment recorded in the run log and listed at the
+  close-out, and an advisor handbook with continuity notes that doubles as the fixed
+  template for brief 0010's advisor subagent.
+- Make `docs/advisor.md` and `docs/advisor-notes.md` stop files; the advisor does not
+  merge changes to them, and its notes reach the repo through a close-out PR comment
+  the owner points the planner to (decision 0079).
+- Add the owner's source drafts and the advisor's merge comments under
+  `docs/briefs/0009-sources/` (the anecdote reworded without figures and the private
+  playbook citations dropped, at the owner's request), decision records 0078 to 0081,
+  and the glossary terms "advisor notes" and "brief report".
+- Note in AGENTS.md that `.claude-plugin/plugin.json`'s `author` keeps the owner's full
+  name as an intended exception to the naming rule (decision 0081).
+- Confirm brief 0007's real use (2026-12-17).
+
 ## 0.1.8 - 2026-12-17
 
 - Close out brief 0008, faster tasks, delivered in 0.1.7 (#145 to #150): the test

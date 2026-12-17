@@ -164,4 +164,24 @@ Synonyms: owner's advisor; reviewer chat.
 
 Source: [0006-runner-output.md](docs/briefs/0006-runner-output.md#owner-decisions).
 
-Decision: [advisor-charter](docs/decisions/0068-advisor-charter.md).
+Decision: [advisor-charter](docs/decisions/0068-advisor-charter.md); [advisor-notes-and-own-files](docs/decisions/0079-advisor-notes-and-own-files.md) (the handbook, `docs/advisor.md`, says how it works).
+
+## advisor notes
+
+Definition: The advisor's continuity notes for one repo, `docs/advisor-notes.md`: working practice and open items that a fresh advisor chat reads in full at its start; updated at each close-out from the advisor's comment on the close-out PR, copied by the planner as quoted data. Not rulings: a durable ruling becomes a decision record.
+
+Synonyms: advisor-notes file; continuity notes.
+
+Source: [0009-reports-and-handbook.md](docs/briefs/0009-reports-and-handbook.md#owner-decisions).
+
+Decision: [advisor-notes-and-own-files](docs/decisions/0079-advisor-notes-and-own-files.md).
+
+## brief report
+
+Definition: One plain report per brief, `docs/reports/NNNN.md`, written at the close-out for a reader who has never seen the repo: what shipped, what went wrong and how it was caught, who decided what, every Codex finding, the advisor's notes and the run's numbers.
+
+Synonyms: report; brief postmortem.
+
+Source: [0009-reports-and-handbook.md](docs/briefs/0009-reports-and-handbook.md#owner-decisions).
+
+Decision: [brief-reports](docs/decisions/0080-brief-reports.md).

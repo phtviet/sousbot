@@ -6,3 +6,4 @@ Date: 2026-12-17
 Decided by: owner
 Source: [0008-faster-tasks.md: Owner decisions](../briefs/0008-faster-tasks.md#owner-decisions)
 Supersedes: [freeze-after-0007](0073-freeze-after-0007.md)
+Superseded by: [brief-order-after-0008](0078-brief-order-after-0008.md)
