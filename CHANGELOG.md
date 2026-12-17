@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.8 - 2026-12-17
+
+- Close out brief 0008, faster tasks, delivered in 0.1.7 (#145 to #150): the test
+  suite runs in parallel (about 3.5 minutes instead of 9.5 on the owner's machine),
+  test repos are copied from a per-session template, the runner and its children run
+  at below-normal priority, Ruff runs in CI and before each handoff, no commit is
+  published before review and every push and merge needs the reviewed files, the run
+  log records re-checks and pushes, runner text to GitHub has the home folder replaced
+  with `~`, and checkpoint folders get the brief, task list and run evidence.
+- Add review checklist item 13: every "done when" item names who can check it, since
+  the task reviewer sees only the diff and the runner's re-check.
+
 ## 0.1.7 - 2026-12-17
 
 - Copy explicitly named briefs, task lists and run evidence into checkpoint folders,
