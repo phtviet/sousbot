@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 - 2026-12-17
+
+- Run the full pytest suite in parallel by default, capped at six workers.
+
 ## 0.1.1 - 2026-12-17
 
 - Plan brief 0008, faster tasks (`docs/briefs/0008-faster-tasks.md`,

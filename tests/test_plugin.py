@@ -38,6 +38,11 @@ def test_marketplace_resolves_local_plugin():
     assert (ROOT / entry["source"] / ".claude-plugin/plugin.json").is_file()
 
 
+def test_pytest_runs_in_parallel_with_capped_workers():
+    options = tomllib.loads(read("pyproject.toml"))["tool"]["pytest"]["ini_options"]
+    assert options.get("addopts") == "-n auto --maxprocesses 6"
+
+
 def test_manifest_paths_version_and_default_hooks():
     plugin = json.loads(read(".claude-plugin/plugin.json"))
     assert plugin["name"] == "sousbot"
