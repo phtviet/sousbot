@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from time import sleep
 
-from sousbot import github, gitops, worktree
+from sousbot import github, worktree
 from sousbot.codex_review import BOT, review_state
 from sousbot.state import now, parse_iso
 

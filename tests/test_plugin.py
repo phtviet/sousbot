@@ -43,6 +43,21 @@ def test_pytest_runs_in_parallel_with_capped_workers():
     assert options.get("addopts") == "-n auto --maxprocesses 6"
 
 
+def test_ruff_selects_error_rules_and_excludes_local_tools():
+    options = tomllib.loads(read("pyproject.toml"))["tool"]["ruff"]
+    assert options["lint"]["select"] == ["E4", "E7", "E9", "F"]
+    assert options["extend-exclude"] == [".uv-python", ".uv-cache", ".tools", ".tmp"]
+
+
+def test_ci_runs_ruff_before_tests():
+    workflow = read(".github/workflows/ci.yml")
+    assert workflow.index("run: uv run ruff check") < workflow.index("- name: Run tests")
+
+
+def test_gitignore_excludes_ruff_cache():
+    assert ".ruff_cache/" in read(".gitignore").splitlines()
+
+
 def test_manifest_paths_version_and_default_hooks():
     plugin = json.loads(read(".claude-plugin/plugin.json"))
     assert plugin["name"] == "sousbot"

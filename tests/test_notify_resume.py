@@ -219,7 +219,10 @@ def test_pr_open_failure_and_merged_cleanup_resume(project, fake_gh):
     store.replace_task("a", {"status": "failed", "step": "pr_open", "error": "network",
                              "pr": {"number": pr}})
     spawned = []
-    spawn = lambda ctx: spawned.append(ctx.task.id) or 42
+
+    def spawn(ctx):
+        return spawned.append(ctx.task.id) or 42
+
     assert start_task(project, path, "a", spawn=spawn).code == 0
     data = fake_gh.state()
     data["pulls"][0].update(state="closed", merged_at=iso(now()))
