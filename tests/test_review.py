@@ -193,3 +193,113 @@ def test_failed_review_keeps_logs_without_reports(checkpoint, review_gh, fake_co
 
 def test_default_timeout():
     assert build_parser().parse_args(["review", "checkpoint.md"]).timeout == 540
+
+
+@pytest.mark.parametrize("prepare_only", [False, True])
+def test_checkpoint_copies_named_files_and_scrubbed_run(
+    checkpoint, review_gh, fake_codex, monkeypatch, prepare_only,
+):
+    root = checkpoint.parents[4]
+    briefs = root / "docs/briefs"
+    briefs.mkdir(parents=True)
+    (briefs / "example.md").write_text("# Example brief\n", encoding="utf-8")
+    (briefs / "example-tasks.json").write_text('{"tasks": []}\n', encoding="utf-8")
+    run = root / ".sousbot/runs/example"
+    run.mkdir(parents=True)
+    home = root / "example-home"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    log = json.dumps({"path": str(home / "workers"), "type": "worker_run"}) + "\n"
+    (run / "run-log.jsonl").write_text(log, encoding="utf-8")
+    task = {"level": "stop", "base_sha": "base-sha", "round_bases": {"1": "round-sha"},
+            "fix_round": 1, "pr": {"number": 23}, "reviewed_commit": "reviewed-sha",
+            "reviewed_tree": "reviewed-tree", "pushed_sha": "pushed-sha"}
+    # An extra round key exercises home removal in the excerpt as well as the log.
+    task["round_bases"][str(home / "round")] = "other-round-sha"
+    (run / "state.json").write_text(
+        json.dumps({"tasks": {"t01-example": task, "t02-pending": {"level": "go"}}}),
+        encoding="utf-8",
+    )
+    checkpoint.write_text(
+        "Brief: docs/briefs/example.md\nTasks: docs/briefs/example-tasks.json\n"
+        "Run: .sousbot/runs/example\n\n## Planner verdict\nProceed.\n", encoding="utf-8",
+    )
+    fake_codex.set({"reviewer": [{"raw_output": json.dumps(report())}]})
+    assert invoke(checkpoint, *(["--prepare-only"] if prepare_only else [])) == 0
+    assert checkpoint.with_name("example.md").read_bytes() == (briefs / "example.md").read_bytes()
+    assert checkpoint.with_name("example-tasks.json").read_bytes() == (briefs / "example-tasks.json").read_bytes()
+    copied_log = checkpoint.with_name("run-log.jsonl").read_text(encoding="utf-8")
+    assert json.loads(copied_log)["path"].startswith("~")
+    excerpt = checkpoint.with_name("state-excerpt.md").read_text(encoding="utf-8")
+    for value in ("t01-example", "t02-pending", "stop", "go", "base-sha", "round-sha",
+                  "fix_round", "23", "reviewed-sha", "reviewed-tree", "pushed-sha", "~"):
+        assert value in excerpt
+    for field, value in (("level", '"stop"'), ("base_sha", '"base-sha"'),
+                         ("fix_round", "1"), ("pr", "23"),
+                         ("reviewed_commit", '"reviewed-sha"'),
+                         ("reviewed_tree", '"reviewed-tree"'), ("pushed_sha", '"pushed-sha"')):
+        assert f"- {field}: {value}" in excerpt
+    for content in (copied_log, excerpt):
+        assert str(home) not in content
+        assert str(home).replace("\\", "\\\\") not in content
+    assert len(fake_codex.calls()) == (0 if prepare_only else 1)
+
+
+@pytest.mark.parametrize("prepare_only", [False, True])
+@pytest.mark.parametrize("label,named", [
+    ("Brief", "docs/briefs/missing.md"),
+    ("Tasks", "docs/briefs/missing.json"),
+    ("Run", ".sousbot/runs/missing"),
+    ("Brief", "/docs/briefs/absolute.md"),
+    ("Tasks", "C:/docs/briefs/absolute.json"),
+    ("Brief", "docs/briefs/../outside.md"),
+    ("Run", ".sousbot/runs/../outside"),
+    ("Brief", "docs/elsewhere.md"),
+    ("Tasks", ".sousbot/runs/tasks.json"),
+    ("Run", "docs/briefs/example"),
+])
+def test_named_path_refused_before_reviewer(
+    checkpoint, review_gh, fake_codex, capsys, label, named, prepare_only,
+):
+    root = checkpoint.parents[4]
+    if "absolute" in named:
+        named = str(root / "docs/briefs/absolute.md")
+    if "missing" not in named:
+        source = root / named
+        if label == "Run":
+            source.mkdir(parents=True)
+            (source / "state.json").write_text('{"tasks": {}}', encoding="utf-8")
+            (source / "run-log.jsonl").write_text("", encoding="utf-8")
+        else:
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("Existing evidence\n", encoding="utf-8")
+    checkpoint.write_text(f"{label}: {named}\n## Planner verdict\nProceed.\n", encoding="utf-8")
+    assert invoke(checkpoint, *(["--prepare-only"] if prepare_only else [])) != 0
+    assert named in capsys.readouterr().out
+    assert fake_codex.calls() == []
+    assert not review_gh.exists()
+
+
+@pytest.mark.parametrize("missing", ["state.json", "run-log.jsonl"])
+def test_missing_run_evidence_refused(checkpoint, review_gh, fake_codex, capsys, missing):
+    run = checkpoint.parents[4] / ".sousbot/runs/example"
+    run.mkdir(parents=True)
+    for filename, text in (("state.json", '{"tasks": {}}'), ("run-log.jsonl", "")):
+        if filename != missing:
+            (run / filename).write_text(text, encoding="utf-8")
+    checkpoint.write_text("Run: .sousbot/runs/example\n## Planner verdict\nProceed.\n", encoding="utf-8")
+    assert invoke(checkpoint) != 0
+    output = capsys.readouterr().out
+    assert ".sousbot/runs/example" in output and missing in output
+    assert fake_codex.calls() == []
+
+
+def test_brief_mentioned_only_in_prose_is_not_copied(checkpoint, review_gh, fake_codex):
+    brief = checkpoint.parents[4] / "docs/briefs/example.md"
+    brief.parent.mkdir(parents=True)
+    brief.write_text("# Example\n", encoding="utf-8")
+    checkpoint.write_text(
+        "Read docs/briefs/example.md. Brief: docs/briefs/missing.md\n"
+        "## Planner verdict\nProceed.\n", encoding="utf-8",
+    )
+    assert invoke(checkpoint, "--prepare-only") == 0
+    assert not checkpoint.with_name("example.md").exists()

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7 - 2026-12-17
+
+- Copy explicitly named briefs, task lists and run evidence into checkpoint folders,
+  refuse missing or out-of-folder paths before review, and scrub the home folder
+  from copied run logs and state excerpts.
+- Tell planners to name checkpoint evidence and group related small low-risk changes
+  to account for each task's fixed overhead while keeping tasks reviewable.
+
 ## 0.1.6 - 2026-12-17
 
 - Record the reviewed commit and tree, and require settled reviews of matching files

@@ -23,6 +23,13 @@ Read this file at each checkpoint, including questions not named above.
 2. Write `checkpoint.md` and your own non-empty recommendation under
    `## Planner verdict` before running any review or reading any report.
    Do not edit the verdict afterward.
+   Add these lines at the start of their own lines whenever the named file exists:
+   `Brief: docs/briefs/NNNN-slug.md`, `Tasks: docs/briefs/NNNN-tasks.json`,
+   and, for run evidence, `Run: .sousbot/runs/<run-id>` (the run folder).
+   Use repo-relative paths inside those folders, with no `..` components.
+   An interview round held before the brief is written has none.
+   The command copies the named brief, task list, run log and state excerpt into
+   the checkpoint folder; missing or refused paths must be resolved before review.
 3. For subagent-only checkpoints (interview rounds, build questions and
    change-course approvals), use:
    `sousbot review <checkpoint.md> --prepare-only`.

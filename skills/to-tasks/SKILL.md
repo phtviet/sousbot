@@ -39,6 +39,9 @@ PR description; the runner shows it verbatim under `## Note from the brief`.
 
 Keep tasks small and reviewable, normally no more than 10 files. If a wider task
 cannot be split, add a one-line `wide_reason` and show the owner the warning.
+Each task carries a fixed overhead: worktree set-up, re-check, review and CI.
+Put related small low-risk changes in one task rather than several, while keeping
+tasks small enough to review.
 The release files are not counted toward the 10-file limit: `pyproject.toml`,
 `uv.lock`, `CHANGELOG.md` and `.claude-plugin/plugin.json`. Keep them in `files`.
 Compare files with AGENTS.md's stop-files globs and planned commands with its

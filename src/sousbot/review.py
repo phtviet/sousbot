@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from sousbot import github
 from sousbot.handoff import load_schema, validate
@@ -104,6 +104,47 @@ def _markdown(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _checkpoint_files(root: Path, text: str) -> dict[str, bytes]:
+    """Read explicitly named evidence, refusing paths outside its allowed folder."""
+    copies = {}
+    for line in text.splitlines():
+        match = re.match(r"^(Brief|Tasks|Run): (.*)$", line)
+        if not match:
+            continue
+        kind, named = match.groups()
+        named = named.strip()
+        relative = PurePosixPath(named.replace("\\", "/"))
+        allowed = PurePosixPath(".sousbot/runs" if kind == "Run" else "docs/briefs")
+        if (relative.is_absolute() or PureWindowsPath(named).anchor
+                or ".." in relative.parts or not relative.is_relative_to(allowed)
+                or relative == allowed):
+            raise ValueError(f"refused checkpoint path: {named}")
+        source = root.joinpath(*relative.parts).resolve()
+        if not source.is_relative_to((root / str(allowed)).resolve()):
+            raise ValueError(f"refused checkpoint path: {named}")
+        try:
+            if kind != "Run":
+                copies[source.name] = source.read_bytes()
+                continue
+            log = (source / "run-log.jsonl").read_text(encoding="utf-8")
+            state = json.loads((source / "state.json").read_text(encoding="utf-8"))
+            lines = ["# State excerpt", "", "<!-- sousbot state excerpt v1 -->", ""]
+            for task_id, task in state["tasks"].items():
+                lines.extend([f"## {task_id}", ""])
+                for field in ("level", "base_sha", "round_bases", "fix_round", "pr",
+                              "reviewed_commit", "reviewed_tree", "pushed_sha"):
+                    value = task.get(field)
+                    if field == "pr":
+                        value = (value or {}).get("number")
+                    lines.append(f"- {field}: {json.dumps(value, ensure_ascii=False)}")
+                lines.append("")
+            copies["run-log.jsonl"] = github._without_home(log).encode("utf-8")
+            copies["state-excerpt.md"] = github._without_home("\n".join(lines)).encode("utf-8")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ValueError(f"cannot read checkpoint path {named}: {exc}") from exc
+    return copies
+
+
 def review_checkpoint(checkpoint: Path, *, prepare_only: bool = False, timeout: float = 540) -> int:
     from sousbot.cli import find_repo_root
 
@@ -142,9 +183,14 @@ def review_checkpoint(checkpoint: Path, *, prepare_only: bool = False, timeout: 
             return 2
         try:
             with handle:
+                evidence = _checkpoint_files(root, text)
+                copies = []
+                for name, content in evidence.items():
+                    destination = folder / name
+                    destination.write_bytes(content)
+                    copies.append(destination)
                 slug = github.repo_slug(root)
                 numbers = {map_issue, *(int(n) for n in re.findall(r"#(\d+)\b", text))}
-                copies = []
                 for number in sorted(numbers):
                     try:
                         copies.append(copy_issue(slug, number, folder))
