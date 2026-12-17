@@ -72,6 +72,24 @@ def _is_client_error(message: str) -> bool:
     return status != 429 and not (status == 403 and "rate limit" in message.lower())
 
 
+def _without_home(payload: object) -> object:
+    """Replace the home folder in JSON strings, leaving sibling names alone."""
+    parts = re.split(r"[\\/]+", str(Path.home()))
+    folder = r"(?:/|\\{1,2})".join(re.escape(part) for part in parts)
+    pattern = re.compile(folder + r"(?=[\\/\"'\s]|$)", re.IGNORECASE)
+
+    def replace(value: object) -> object:
+        if isinstance(value, str):
+            return pattern.sub("~", value)
+        if isinstance(value, dict):
+            return {replace(key): replace(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [replace(item) for item in value]
+        return value
+
+    return replace(payload)
+
+
 def gh_api(
     path: str,
     *,
@@ -98,7 +116,7 @@ def gh_api(
             "w", suffix=".json", delete=False, encoding="utf-8"
         )
         with handle:
-            json.dump(payload, handle)
+            json.dump(_without_home(payload), handle)
         input_path = handle.name
         command += ["--input", input_path]
     try:
