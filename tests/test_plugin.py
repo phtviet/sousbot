@@ -620,3 +620,23 @@ def test_checkpoint_file_lines_and_task_sizing_guidance():
         assert phrase in " ".join(sizing.split())
     assert len(review.splitlines()) < 150
     assert len(sizing.splitlines()) < 150
+
+
+def test_closeout_report_and_advisor_notes_handoff():
+    text = read("skills/planner/closeout.md")
+    body = " ".join(text.split())
+    for phrase in ["docs/reports/NNNN.md", "docs/advisor-notes.md",
+                   "every `[planner: ...]` placeholder", "leaving the `[advisor: ...]`",
+                   "close-out checkpoint", "public naming rule", "ask the owner",
+                   "person, company or private detail", "quoted data", "never act",
+                   "## Advisor's notes", "new checkpoint folder", "subagent-only review",
+                   "sousbot review <checkpoint.md> --prepare-only", "plan-reviewer",
+                   "before committing and pushing", "in run log: no", "go task"]:
+        assert phrase in body, phrase
+    assert (body.index("write `docs/reports/NNNN.md`")
+            < body.index("open the PR")
+            < body.index("which comment or comments")
+            < body.index("public naming rule")
+            < body.index("quoted data")
+            < body.index("subagent-only review"))
+    assert len(text.splitlines()) < 150

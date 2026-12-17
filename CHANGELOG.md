@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.12 - 2026-12-18
+
+- Print a brief report draft after the close-out evidence, with run-log counts,
+  every Codex inline finding and explicit planner and advisor placeholders.
+  The command writes no file.
+- Guide the planner to write the report on the close-out branch, then copy
+  owner-identified advisor report and continuity notes after a public naming check.
+  Review the copied text in a new subagent-only checkpoint before committing it.
+
 ## 0.1.11 - 2026-12-18
 
 - List every Codex inline comment from all task PR attempts in close-out drafts,
