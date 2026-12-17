@@ -16,6 +16,7 @@ from pathlib import Path
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 CREATE_NO_WINDOW = 0x08000000
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 STILL_ACTIVE = 259
 
 
@@ -31,7 +32,7 @@ def spawn_detached(argv: list[str], cwd: Path, log_path: Path) -> int:
             "close_fds": True,
         }
         if os.name == "nt":
-            flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+            flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | BELOW_NORMAL_PRIORITY_CLASS
             try:
                 process = subprocess.Popen(
                     argv, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, **kwargs
@@ -40,8 +41,18 @@ def spawn_detached(argv: list[str], cwd: Path, log_path: Path) -> int:
                 # The job the parent runs in does not allow breaking away.
                 process = subprocess.Popen(argv, creationflags=flags, **kwargs)
         else:
-            process = subprocess.Popen(argv, start_new_session=True, **kwargs)
+            process = subprocess.Popen(
+                argv,
+                start_new_session=True,
+                preexec_fn=_lower_priority,  # noqa: PLW1509 - CLI launch has no threads.
+                **kwargs,
+            )
     return process.pid
+
+
+def _lower_priority() -> None:
+    """Run in the POSIX child, leaving the parent's niceness unchanged."""
+    os.nice(10)
 
 
 def runner_argv(*args: str) -> list[str]:

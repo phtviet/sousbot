@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import sys
 from pathlib import Path
@@ -13,10 +14,32 @@ import pytest
 FAKES = Path(__file__).resolve().parent / "fakes"
 
 
+def pytest_report_header() -> str:
+    if os.name != "nt":
+        return f"Test process priority: niceness {os.nice(0)}"
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel32.GetPriorityClass.argtypes = [ctypes.c_void_p]
+    kernel32.GetPriorityClass.restype = ctypes.c_ulong
+    priority = kernel32.GetPriorityClass(kernel32.GetCurrentProcess())
+    names = {
+        0x00000040: "IDLE_PRIORITY_CLASS",
+        0x00004000: "BELOW_NORMAL_PRIORITY_CLASS",
+        0x00000020: "NORMAL_PRIORITY_CLASS",
+        0x00008000: "ABOVE_NORMAL_PRIORITY_CLASS",
+        0x00000080: "HIGH_PRIORITY_CLASS",
+        0x00000100: "REALTIME_PRIORITY_CLASS",
+    }
+    return f"Test process priority: {names.get(priority, 'UNKNOWN')} (0x{priority:08X})"
+
+
 @pytest.fixture(autouse=True)
 def fast_merge_clock(monkeypatch):
     """Merge waits advance a virtual clock, never wall time."""
     from datetime import timedelta
+
     from sousbot import merge
     from sousbot.state import now
 
@@ -109,9 +132,14 @@ def init_repo(path: Path) -> Path:
     return path
 
 
+@pytest.fixture(scope="session")
+def repo_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return init_repo(tmp_path_factory.mktemp("repo-template"))
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    return init_repo(tmp_path / "repo")
+def repo(tmp_path: Path, repo_template: Path) -> Path:
+    return Path(shutil.copytree(repo_template, tmp_path / "repo"))
 
 
 class FakeGitHub:
@@ -179,12 +207,13 @@ def simple_task(task_id: str, depends_on: list[str] | None = None) -> dict:
     }
 
 
-@pytest.fixture
-def project(tmp_path: Path, fake_codex, fake_gh, monkeypatch) -> Path:
-    """An app repo with a sousbot section, a task list and a local `origin`."""
-    origin = tmp_path / "origin.git"
-    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
-    repo = init_repo(tmp_path / "app")
+@pytest.fixture(scope="session")
+def project_template(tmp_path_factory: pytest.TempPathFactory, repo_template: Path) -> Path:
+    """Seed the project and its remote once per session (once per xdist worker)."""
+    folder = tmp_path_factory.mktemp("project-template")
+    origin = folder / "origin.git"
+    git(folder, "init", "-q", "--bare", "-b", "main", str(origin))
+    repo = Path(shutil.copytree(repo_template, folder / "app"))
     (repo / "AGENTS.md").write_text(
         "# App\n\n## sousbot\n\nmap-issue: 90\n\nstop-files:\n- `hooks/**`\n\nstop-commands:\n",
         encoding="utf-8",
@@ -198,6 +227,16 @@ def project(tmp_path: Path, fake_codex, fake_gh, monkeypatch) -> Path:
     git(repo, "commit", "-q", "-m", "set up")
     git(repo, "remote", "add", "origin", str(origin))
     git(repo, "push", "-q", "origin", "main")
+    return folder
+
+
+@pytest.fixture
+def project(tmp_path: Path, project_template: Path, fake_codex, fake_gh, monkeypatch) -> Path:
+    """A private copy of the app and remote, with per-test fake tool state."""
+    origin = tmp_path / "origin.git"
+    shutil.copytree(project_template / "origin.git", origin)
+    repo = Path(shutil.copytree(project_template / "app", tmp_path / "app"))
+    git(repo, "remote", "set-url", "origin", str(origin))
     monkeypatch.setenv("FAKE_GH_REPO", str(repo))
     # Runners started as real processes cannot use a virtual clock: a task that
     # pauses must not keep them waiting for the planner in real time.
