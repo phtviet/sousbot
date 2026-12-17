@@ -242,7 +242,13 @@ def test_cli_draft_is_read_only(evidence, monkeypatch, capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(["closeout", str(path), "--version", "1.0.0"])
     assert exc.value.code == 0
-    assert "Status: Done" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Status: Done" in output
+    assert "## Brief report draft (docs/reports/0002.md)" in output
+    assert output.index("## Full PR evidence") < output.index("## Brief report draft")
+    assert 'brief: "0002"' in output
+    assert "## Codex findings" in output
+    assert "## Advisor's notes" in output
     assert methods and set(methods) == {"GET"}
     assert {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
 
