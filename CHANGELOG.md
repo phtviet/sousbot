@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 - 2026-12-17
+
+- Copy test repos and their local remotes from session templates.
+- Start detached runners at below-normal priority on Windows and raise child
+  niceness by 10 elsewhere; show the test process priority in the pytest header.
+
 ## 0.1.2 - 2026-12-17
 
 - Run the full pytest suite in parallel by default, capped at six workers.
