@@ -9,7 +9,7 @@ import pytest
 
 from sousbot.state import RunStore, iso, now
 from sousbot.taskcmd import format_report, wait_task
-from test_merge import merge_engine
+from test_merge import merge_engine  # noqa: F401 - registers the shared pytest fixture.
 
 
 def store(tmp_path: Path) -> RunStore:
@@ -72,7 +72,7 @@ def test_end_states(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("merged_by", ["runner", "owner"])
-def test_wait_reports_final_step_after_merge(merge_engine, fake_gh, monkeypatch, merged_by):
+def test_wait_reports_final_step_after_merge(merge_engine, fake_gh, monkeypatch, merged_by):  # noqa: F811 - pytest injects the imported fixture by name.
     from sousbot import merge
 
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: [])

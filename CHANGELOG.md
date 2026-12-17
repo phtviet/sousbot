@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 - 2026-12-17
+
+- Check pyflakes and pycodestyle errors with Ruff locally and before tests in CI.
+- Remove unused code and preserve uncertain warnings with explained suppressions
+  for planner decisions before merge.
+
 ## 0.1.3 - 2026-12-17
 
 - Copy test repos and their local remotes from session templates.
