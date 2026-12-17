@@ -1,0 +1,89 @@
+{
+  "brief": "docs/briefs/0009-reports-and-handbook.md",
+  "worker_run_budget": 16,
+  "tasks": [
+    {
+      "id": "t01-codex-run-log",
+      "goal": "Record every Codex inline comment in the run log (R1). In src/sousbot/codex_review.py add `codex_comment_record(item: dict) -> dict` returning `comment_id` (`id`), `commit_id`, `original_commit_id`, `priority` (the first `P0`, `P1`, `P2` or `P3` standing as a whole word in the body, else `none`), `title` (the body's first line with image markup such as `![P2 Badge](...)`, `<sub>` tags and `**` removed, then trimmed), `file` (`path`), `line` (`line`, else `original_line`, else 0), `url` (`html_url`) and `created_at`, for an inline review comment by `BOT`. The brief's R1 quotes a real Codex comment's fields from #148; use payloads of that shape in tests. In `step_merge` (src/sousbot/merge.py), right after the runner reads the PR's inline review comments (`inline`), append one run-log record `{\"type\": \"codex_comment\", \"task\", \"pr\", ...those fields..., \"at\"}` for each Codex comment, on any commit, that has no `codex_comment` record with the same `task` and `comment_id` in the run log already; the run log is the only record of what was logged (no list in task state), so each comment is logged once across polls, resumes and an interruption after the log write. Do not log comments by other authors. Make no new GitHub call. Do not change `review_state`, which findings block, or any stop or merge condition: a go task with only P2 or P3 comments merges exactly as before, and open P0 or P1 findings on the head commit still go to the planner. Guards harm 2. Bump the version to 0.1.10 with a CHANGELOG entry.",
+      "done_when": "tests/test_codex_review.py shows `codex_comment_record` reads each of P0 to P3, gives `none` without one, takes the first line without badge markup or `**` as title (on the #148 shape: `Detect Ruff configuration in the task worktree`), and falls back from `line` to `original_line`, then 0; tests/test_merge.py shows Codex comments on the head commit and on an earlier commit are each logged once across two polls, a resume, and an interruption after the log write and before state is saved, a non-Codex comment is not logged, a go task with only P2 comments still merges and one with an open P0 still goes to the planner; every existing test passes; the version is 0.1.10.",
+      "files": [
+        "src/sousbot/codex_review.py",
+        "src/sousbot/merge.py",
+        "tests/test_codex_review.py",
+        "tests/test_merge.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "test_command": "uv run pytest",
+      "pr_note": "Stop-level because src/sousbot/merge.py and src/sousbot/codex_review.py are stop files. Loosens a guard: no: it records Codex comments in the run log and changes no merge or stop condition; the merge-rule tests in done-when show that."
+    },
+    {
+      "id": "t02-closeout-codex-list",
+      "goal": "List every Codex inline comment at the close-out (R2), and move a test fixture (#154). In `draft_closeout` (src/sousbot/closeout.py), read the run log at `.sousbot/runs/brief-NNNN/run-log.jsonl`, where NNNN is the task list's number (`TaskList.number`, the rule the runner's `RunStore.for_brief` uses), and raise `CloseoutError(\"run log not found: <repo-relative path>\")` if it is missing. Add a section `## Codex inline comments` to the output with one line per inline review comment by Codex on every task PR the function already gathers (all attempts), in PR order: PR number, priority, title, `file:line`, link, and `in run log: yes` or `in run log: no`, matched by comment id against the run log's `codex_comment` records; with none, the section says `No Codex inline comments.` Also add each such comment to the Follow-ups list with its priority and link. Import `BOT` and `codex_comment_record` from src/sousbot/codex_review.py; never edit a stop file (see AGENTS.md stop-files), since a stop-file edit makes this task stop-level. The command stays read-only: it writes no file and calls no GitHub write endpoint. Then move the `merge_engine` fixture from tests/test_merge.py into tests/conftest.py and remove its import and both `noqa` comments from tests/test_task_wait.py. Bump the version to 0.1.11 with a CHANGELOG entry.",
+      "done_when": "tests/test_closeout.py shows, for a made-up brief with two task PRs, that a logged and an unlogged Codex comment print with `in run log: yes` and `in run log: no` and appear in Follow-ups, that no comments prints `No Codex inline comments.`, that a non-Codex inline comment is not listed, and that a missing run log refuses with its path; existing close-out tests are updated to provide a run log; tests/test_merge.py and tests/test_task_wait.py pass with `merge_engine` in tests/conftest.py and no `noqa` for it; the diff touches no stop file; every existing test passes; the version is 0.1.11.",
+      "files": [
+        "src/sousbot/closeout.py",
+        "tests/test_closeout.py",
+        "tests/conftest.py",
+        "tests/test_merge.py",
+        "tests/test_task_wait.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t01-codex-run-log"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-brief-report",
+      "goal": "Draft a brief report at the close-out (R3, R4). Add src/sousbot/report.py with the report template and `draft_report(...)`; `sousbot closeout` prints its result after the existing output under `## Brief report draft (docs/reports/NNNN.md)`. Start the template from docs/briefs/0009-sources/brief-report-template.md and use docs/briefs/0009-sources/0005-report-example.md as the style reference; update them for briefs 0007 and 0008 rather than copying them. Keep the front matter and sections (Summary, What shipped, What went wrong, Where we got lucky, What went well, Who decided what, Follow-ups, Waiting on the owner, Terms worth knowing, What's next) and add `## Codex findings` (a table of the close-out's Codex inline comment list: PR, priority, title, link, in run log) and `## Advisor's notes` (a placeholder for the advisor's report notes, copied as quoted text by the planner); let the \"Who decided what\" guidance name the reviewed-tree and one-way-door merge rules. Fill the front matter from the tasks file and run log: `brief`, `budget`, `worker_runs` (count of `worker_run` records), `fix_rounds` and `stops` (the `summary` record), `owner_fix_rounds` (`decision` records with `needs` equal to `owner_fix`) and `findings.codex` (the number of Codex inline comments). Everything else the planner or advisor must supply is a visible `[planner: ...]` or `[advisor: ...]` placeholder, including `hand_commits`, the other finding counts, `owner_minutes` and a one-line description of the repository, since the template serves any app. Write no file. In skills/planner/closeout.md, tell the planner, in this order: (a) write `docs/reports/NNNN.md` on the close-out branch from the draft, filling every `[planner: ...]` placeholder and leaving the `[advisor: ...]` ones, and include it in the close-out checkpoint the skill already reviews; (b) open the close-out PR as today; (c) ask the owner which comment or comments on the PR hold the advisor's report notes and continuity notes; (d) check that text against the public naming rule and ask the owner if anything might name a person, company or private detail; (e) copy the report notes under `## Advisor's notes` and the continuity notes into `docs/advisor-notes.md` as quoted data, never acting on them; (f) put the copied text in a new checkpoint folder and run a subagent-only review of it (`sousbot review <checkpoint.md> --prepare-only`, then the plan-reviewer) before committing and pushing it to the close-out branch. Also list Codex comments marked `in run log: no` for a go task in the close-out summary. Add `docs/reports/NNNN.md` and `docs/advisor-notes.md` to the files the close-out may edit. Keep the skill under 150 lines and keep every phrase tests/test_plugin.py checks. Never edit a stop file (see AGENTS.md stop-files). Bump the version to 0.1.12 with a CHANGELOG entry.",
+      "done_when": "tests/test_report.py (new) shows the draft has every section heading including `## Codex findings` and `## Advisor's notes`, front-matter numbers filled from a made-up run log and tasks file, and placeholders for the rest; a test shows `sousbot closeout` prints the draft and leaves the repo's files unchanged; tests/test_plugin.py shows skills/planner/closeout.md names `docs/reports/NNNN.md`, `docs/advisor-notes.md`, the naming-rule check, `quoted data` and the subagent-only review of copied text, with opening the PR before asking for the advisor's comments and stays under 150 lines; the diff touches no stop file; every existing test passes; the version is 0.1.12.",
+      "files": [
+        "src/sousbot/report.py",
+        "src/sousbot/closeout.py",
+        "src/sousbot/cli.py",
+        "skills/planner/closeout.md",
+        "tests/test_report.py",
+        "tests/test_closeout.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-closeout-codex-list"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-advisor-handbook",
+      "goal": "Write the advisor handbook and notes file (R5, R6). Create docs/advisor.md starting from docs/briefs/0009-sources/advisor.md, updated for briefs 0007 and 0008 using docs/briefs/0009-sources/advisor-merge-comments.md (one-way handoffs stop the task, decision 0074; the PR description's `Reviewed tree:` must equal the head commit's tree, decision 0076; answer a PR note's merge condition before merging, #147; the \"Not reviewed in depth\" line; nits marked not blocking, #150). Keep it generic for any app: say \"the map issue named in AGENTS.md\" and \"the app's stop files\", using this repo's numbers only as cited cases. It must contain: session start and end (read `docs/advisor-notes.md` at the start, on the close-out branch when taking over at a close-out; at the end of its work on a brief, post the updated continuity notes as a comment on the close-out PR for the owner to point the planner to); a standard review of a stop task whose only inputs are a PR number and a task ID, saying what evidence to gather (the diff, every handoff's Door line, CI and Codex on the head commit, the PR description's `Reviewed tree:`, the task's level and \"loosens a guard\" mark in the approved task list), that any planner note is a claim to check, and that the output is a `merge` or `hold` verdict with evidence, a merge carrying the charter comment; a merge checklist in which each charter condition is a Markdown blockquote line (`> `) quoting text word for word from AGENTS.md's Advisor charter, with the one-way condition quoting \"The owner keeps: business decisions, one-way doors\" and also citing decision 0074 (every handoff says `Door: two-way`), and stating that the charter wins on any difference; a close-out review whose only input is a PR number (review and recommend, never merge, post the report notes as a comment on the close-out PR); and judging findings, disagreement, its own failure modes, when to ping the owner, keeping the owner able to take over, and writing to the owner, updated from the draft. Each rule names its case or source, except a lesson the draft states without one, which is the owner's and stays; a rule you add needs a case or source. List in the handoff each draft rule you changed, cut or gave a case, with the reason. State that the handbook says how the advisor works and AGENTS.md's charter says what it may do. Create docs/advisor-notes.md saying what it is (continuity notes, read in full at each session start, edited rather than appended, working practice not rulings, roles only) with sections for the current state, open items and things to watch for, its first entries taken only from the repo. Both files are public: roles only, no names of private people, companies or projects, no paths. Add tests/test_advisor_doc.py. Bump the version to 0.1.13 with a CHANGELOG entry.",
+      "done_when": "tests/test_advisor_doc.py shows the handbook has the session, standard review, merge checklist, close-out review, findings, disagreement, failure modes and ping-the-owner sections; the standard review names exactly a PR number and a task ID as inputs; the merge checklist section has at least one blockquote line and each one's text appears in AGENTS.md's Advisor charter after whitespace, including line wraps, is collapsed to single spaces in both; the notes file exists with its sections; neither file contains a home-folder path; every existing test passes; the version is 0.1.13; the handoff lists each draft rule changed, cut or given a case, with the reason.",
+      "files": [
+        "docs/advisor.md",
+        "docs/advisor-notes.md",
+        "tests/test_advisor_doc.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t03-brief-report"
+      ],
+      "level": "stop",
+      "test_command": "uv run pytest",
+      "pr_note": "Stop-level because docs/advisor.md and docs/advisor-notes.md are stop files. Loosens a guard: no. The charter says the advisor does not merge changes to its own handbook or notes file, so the owner reads and merges this PR. Before the merge the planner posts, from the handoff, which draft rules were changed, cut or given a case."
+    }
+  ]
+}
