@@ -5,8 +5,8 @@ from __future__ import annotations
 from time import sleep
 
 from sousbot import github, gitops, worktree
-from sousbot.codex_review import BOT, review_state
-from sousbot.state import now, parse_iso
+from sousbot.codex_review import BOT, codex_comment_record, review_state
+from sousbot.state import iso, now, parse_iso
 
 POLL_SECONDS = 15
 CI_TIMEOUT_SECONDS = 30 * 60
@@ -121,6 +121,14 @@ def step_merge(engine, state: dict) -> None:
     comments = github.api_list(f"repos/{slug}/issues/{number}/comments")
     reactions = github.api_list(f"repos/{slug}/issues/{number}/reactions")
     inline = github.api_list(f"repos/{slug}/pulls/{number}/comments")
+    logged = {record.get("comment_id") for record in engine.store.read_log()
+              if record.get("type") == "codex_comment" and record.get("task") == engine.task_id}
+    for item in inline:
+        if (item.get("user") or {}).get("login") != BOT or item.get("id") in logged:
+            continue
+        engine.store.append_log({"type": "codex_comment", "task": engine.task_id, "pr": number,
+                                 **codex_comment_record(item), "at": iso(now())})
+        logged.add(item.get("id"))
     closed = settle_codex_findings(slug, number, state.get("codex_accepted") or [],
                                    github.review_threads(slug, number))
     review = review_state(comments, reactions, inline, pr.head_sha,

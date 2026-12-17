@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10 - 2026-12-18
+
+- Record every Codex inline review comment in the run log, including comments on
+  earlier commits and P2 or P3 findings. Use the log to avoid duplicates across polls,
+  resumes and interruptions after a log write. Keep the existing merge conditions.
+
 ## 0.1.9 - 2026-12-18
 
 - Plan brief 0009, brief reports and the advisor handbook

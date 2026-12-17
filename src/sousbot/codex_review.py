@@ -25,6 +25,26 @@ def _bot(item: dict) -> bool:
     return (item.get("user") or {}).get("login") == BOT
 
 
+def codex_comment_record(item: dict) -> dict:
+    """Return the run-log fields for one Codex inline review comment."""
+    body = item.get("body") or ""
+    priority = re.search(r"\b(P[0-3])\b", body)
+    title = body.splitlines()[0] if body else ""
+    title = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", title)
+    title = re.sub(r"</?sub>", "", title).replace("**", "").strip()
+    return {
+        "comment_id": item.get("id"),
+        "commit_id": item.get("commit_id"),
+        "original_commit_id": item.get("original_commit_id"),
+        "priority": priority[1] if priority else "none",
+        "title": title,
+        "file": item.get("path", ""),
+        "line": item.get("line") or item.get("original_line") or 0,
+        "url": item.get("html_url", ""),
+        "created_at": item.get("created_at"),
+    }
+
+
 def review_state(comments: list[dict], reactions: list[dict], review_comments: list[dict],
                  sha: str, age: float, *, pushed_at: str | None = None,
                  eyes_seen: bool = False, closed_ids: Collection[int] = ()) -> ReviewState:

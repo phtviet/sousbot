@@ -5,6 +5,61 @@ import pytest
 from sousbot.codex_review import BOT, review_state
 
 
+def inline_comment(comment_id=4958468224, sha="head", priority="P2"):
+    """REST inline comment shaped like the Codex finding on PR #148."""
+    return {
+        "id": comment_id, "commit_id": sha, "original_commit_id": "original",
+        "user": {"login": BOT}, "path": "src/sousbot/prompts.py",
+        "line": 42, "original_line": 42,
+        "html_url": f"https://github.com/example/app/pull/1#discussion_r{comment_id}",
+        "created_at": "2026-12-17T07:05:10Z",
+        "body": (f"**<sub><sub>![{priority} Badge](https://img.shields.io/badge/{priority}-yellow?style=flat)"
+                 "</sub></sub>  Detect Ruff configuration in the task worktree**\n\nDetails."),
+    }
+
+
+@pytest.mark.parametrize("priority", ["P0", "P1", "P2", "P3"])
+def test_codex_comment_record_rest_payload(priority):
+    from sousbot.codex_review import codex_comment_record
+
+    item = inline_comment(priority=priority)
+    assert codex_comment_record(item) == {
+        "comment_id": 4958468224, "commit_id": "head", "original_commit_id": "original",
+        "priority": priority, "title": "Detect Ruff configuration in the task worktree",
+        "file": "src/sousbot/prompts.py", "line": 42,
+        "url": item["html_url"], "created_at": "2026-12-17T07:05:10Z",
+    }
+
+
+@pytest.mark.parametrize("body,priority,title", [
+    ("No priority\nP4 XP0 P1suffix _P2 P30", "none", "No priority"),
+    ("**Plain title**\nP3 before P0 and P1", "P3", "Plain title"),
+    ("[P2] First, then P1", "P2", "[P2] First, then P1"),
+    ("", "none", ""),
+])
+def test_codex_comment_record_priority_words_and_first_line(body, priority, title):
+    from sousbot.codex_review import codex_comment_record
+
+    record = codex_comment_record(dict(inline_comment(), body=body))
+    assert record["priority"] == priority
+    assert record["title"] == title
+
+
+@pytest.mark.parametrize("locations,expected", [
+    ({"line": 7, "original_line": 8}, 7),
+    ({"line": None, "original_line": 8}, 8),
+    ({"original_line": 8}, 8),
+    ({"line": None, "original_line": None}, 0),
+    ({}, 0),
+])
+def test_codex_comment_record_line_fallback(locations, expected):
+    from sousbot.codex_review import codex_comment_record
+
+    item = inline_comment()
+    del item["line"], item["original_line"]
+    assert codex_comment_record(dict(item, **locations))["line"] == expected
+
+
 def marker(sha="head", status="completed", unresolved=False, reason="", nested=True):
     """Codex's marker. Codex nests the code review under "code_review" (seen on PRs #17 to #26)."""
     review = {"commit_sha": sha, "status": status, "has_unresolved_findings": unresolved, "reason": reason}
