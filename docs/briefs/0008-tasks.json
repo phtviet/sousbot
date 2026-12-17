@@ -1,0 +1,117 @@
+{
+  "brief": "docs/briefs/0008-faster-tasks.md",
+  "worker_run_budget": 24,
+  "tasks": [
+    {
+      "id": "t01-parallel-tests",
+      "goal": "Run the test suite in parallel (R1). In pyproject.toml's `[tool.pytest.ini_options]`, add `addopts = \"-n auto --maxprocesses 6\"` (pytest-xdist is already in the dev group and uv.lock; do not add or change dependencies). Make every test pass under parallel runs: a test that shares the working folder, environment variables, git config or fixed files is changed to use its own temporary state. If that cannot be done, set the handoff status to `blocked` with a question naming the test; do not use `xdist_group`, change `addopts` or add a locking dependency. Name every test file you change in the handoff. Run the suite once serially (`uv run pytest -n 0`; not `-p no:xdist`, which leaves the `-n` option in addopts unrecognised) and five times in parallel (`uv run pytest`), and quote all six summary lines, wall times and worker counts in the handoff's claims. Keep test-run output in the console or under `.tmp`; never add an output file to the diff. Guards harm 2 (tests reported as passing that did not run) and harm 3 (flaky tests).",
+      "done_when": "With the new addopts, `uv run pytest` runs in parallel and exits 0; five parallel runs each pass with the same passed and skipped counts as one serial `uv run pytest -n 0` run, quoted in the handoff with worker counts; no test uses `xdist_group` and `addopts` is exactly `-n auto --maxprocesses 6`; no test-output file is in the diff; every existing test passes.",
+      "files": [
+        "tests/conftest.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t02-test-repos-priority",
+      "goal": "Cut per-test set-up cost and lower the runner's priority (R2). First profile one slow end-to-end test (for example in tests/test_pr_step.py or tests/test_task_start.py), keeping any profile output under `.tmp/` or pytest's temporary folders and none of it in the diff, and report what its time goes to. In tests/conftest.py, build the git repos tests use by copying a template made once per session (per xdist worker) under `tmp_path_factory`, instead of running `git init` and the set-up commits for every test; each test still gets its own fresh repo. Report the serial suite time (`uv run pytest -n 0`) before and after in the handoff. In src/sousbot/background.py, make `spawn_detached` start the process at below-normal priority: add the below-normal priority class to the creation flags on Windows (on both Popen paths), as a hex constant `0x00004000` defined like the module's other flags, since `subprocess` defines it only on Windows, and raise niceness by 10 elsewhere. Add a `pytest_report_header` hook in tests/conftest.py that prints one line naming the test process's priority (Windows priority class, or niceness elsewhere).",
+      "done_when": "A test shows `spawn_detached` passes the below-normal flag (`0x00004000`) on Windows on both Popen paths and raises niceness by 10 elsewhere, with `subprocess.Popen` replaced by a fake; a test shows two tests get separate repos copied from one template; the pytest session header includes the priority line; the handoff quotes the serial suite times before and after and the profiling result; no profile or template files are in the diff; every existing test passes in parallel and serially.",
+      "files": [
+        "tests/conftest.py",
+        "src/sousbot/background.py",
+        "tests/test_background.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t01-parallel-tests"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-ruff",
+      "goal": "Add Ruff (R3). pyproject.toml gains `[tool.ruff.lint]` with `select = [\"E4\", \"E7\", \"E9\", \"F\"]` (pyflakes and pycodestyle errors; Ruff's documented default set is now much longer, so select these explicitly). Ruff is already in the dev group and uv.lock; do not add or change dependencies. Add `extend-exclude = [\".uv-python\", \".uv-cache\", \".tools\", \".tmp\"]`, the worktree folders git ignores only through its own exclude file. Fix existing warnings without changing behaviour, such as unused imports and variables. Never fix these silently; give each `# noqa: <code>` with a short reason and list it in the handoff's `questions`, keeping status `done` (the planner answers them in a PR comment at this task's stop, before anyone merges): an undefined name (F821), since fixing it changes what the line does; an unused import that may be a re-export or a side-effect import (in `__init__.py`, or named in `__all__`); and any warning in a stop file (see AGENTS.md stop-files) other than an unused import or unused variable. List every changed stop file in the handoff with its changes. Do not reformat code beyond what a fix needs. Add `.ruff_cache/` to .gitignore. In .github/workflows/ci.yml, add a step `uv run ruff check` before the `Run tests` step. In the handoff, list each rule code fixed with its count. Guards harm 4 (the clean-up changing behaviour).",
+      "done_when": "`uv run ruff check` exits 0 on the branch; a test (in tests/test_plugin.py or a new test) shows .github/workflows/ci.yml runs `uv run ruff check` before the tests, pyproject.toml selects exactly E4, E7, E9 and F, and .gitignore lists `.ruff_cache/`; every `noqa` has a reason; no F821 or possible re-export was changed without a `noqa` and a handoff question; the handoff lists the rule codes fixed and every changed stop file; every existing test passes.",
+      "files": [
+        "pyproject.toml",
+        ".gitignore",
+        ".github/workflows/ci.yml",
+        "tests/test_plugin.py",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t02-test-repos-priority"],
+      "level": "stop",
+      "test_command": "uv run pytest",
+      "wide_reason": "The clean-up touches every file Ruff warns about, which is not known until it runs; each change is a style or dead-code fix.",
+      "pr_note": "Stop-level because .github/workflows/** is a stop file. Loosens a guard: no (it adds a CI check). The clean-up is meant to change no behaviour; the handoff lists each rule fixed and every changed stop file. Merge only after the planner's PR comment answering the handoff's questions."
+    },
+    {
+      "id": "t04-worker-text",
+      "goal": "Remove the home folder from runner text and add two worker rules (R7). In src/sousbot/github.py, make `gh_api` replace the home folder with `~` in every string of its payload (recursively through dicts and lists) before writing the JSON input file: the folder from `Path.home()`, matched in any letter case, with either slash direction, and with doubled backslashes as in escaped JSON, and only where the folder ends at a path separator, a quote, whitespace or the end of the string, so a longer sibling folder name is left alone. This covers handoff comments, PR descriptions and notices, which all go through `gh_api`. The rule guards honest mistakes; other forms (8.3 short names, `%USERPROFILE%`, `/c/Users/...`, WSL paths) are out of scope. In `_rules` in src/sousbot/prompts.py add: for Python longer than one simple expression, pipe a here-string to `uv run python -`, never `python -c`; if a script file is unavoidable, delete it before handoff, since the runner commits every file left in the worktree. When the repo configures Ruff (its pyproject.toml has a `[tool.ruff` section), also add: run `uv run ruff check` before handoff and report its result; a repo without it does not get that line, since workers cannot install Ruff. Both must appear in the builder, reviewer and fixer prompts.",
+      "done_when": "tests/test_github.py shows a payload whose strings hold a made-up home folder (set with monkeypatch) with backslashes, forward slashes, another letter case and doubled backslashes is written to the JSON input file with `~` in each place, that a longer sibling folder name (the home folder plus extra letters) is unchanged, and that text without it is unchanged; tests/test_worker.py shows the builder, reviewer and fixer prompts each contain the `python -c` rule with the delete-before-handoff line, and contain `uv run ruff check` for a repo whose pyproject.toml has `[tool.ruff` and not for one without it; `uv run ruff check` exits 0; every existing test passes.",
+      "files": [
+        "src/sousbot/github.py",
+        "src/sousbot/prompts.py",
+        "tests/test_github.py",
+        "tests/test_worker.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t03-ruff"],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t05-review-before-push",
+      "goal": "Make sure no commit is published before review and the merge matches the reviewed files (R4, R5, R6). (R4) When the reviewer starts (`step_review` in src/sousbot/engine.py), record HEAD's SHA and tree (`git rev-parse HEAD^{tree}`) in task state; add `runner note: reviewed commit <sha>, tree <tree>` to the reviewer handoff's claims; show `Reviewed tree: <tree>` in the PR description (src/sousbot/prbody.py). In `step_push`, push only when HEAD's tree equals the reviewed tree and the latest review's findings are none or were accepted by a planner decision; otherwise fail with `branch files differ from the reviewed tree; not pushing` (or the unsettled-review reason) and publish nothing, also on a resume after an interrupted or failed push. In `step_merge` (src/sousbot/merge.py), merge, or send a stop-level \"ready for your review\", only when the PR head's tree equals the reviewed tree and the review is settled in the same way; otherwise stop with `PR files differ from the reviewed tree; do not merge as is; an owner fix round re-reviews it` (or the unsettled-review reason) and never merge. A task with no recorded reviewed tree stops with that reason rather than pushing or merging. (R5) In `step_push`, when no push is recorded in task state and the branch has more than one commit over the task base, replace them with one commit: `git commit-tree` with HEAD's tree, the task base as parent and the message `<task id>: squashed before first push (rounds: ...)` listing the rounds, then `git update-ref` of the branch with the old HEAD as the expected value (helpers in src/sousbot/gitops.py). Refuse to push a dirty worktree, or a branch with no commit over the base, with a failure naming the reason. Run the R4 push check after the squash and before every push. Never rewrite commits after the first push. (R6) Append a `recheck` run-log record after each re-check (task, role, fix round, start, end, `duration_s`, test exit code, verified) and a `push` record after each successful push (task, SHA, `commits_over_base`, `first`, time). Do not change existing run-log record types or the handoff schema.",
+      "done_when": "tests/test_merge.py shows: a go task whose PR head tree equals the reviewed tree merges; one whose tree differs stops with the reason and is not merged; one with no recorded reviewed tree stops; a stop-level task gets \"ready for your review\" only when the trees match; accepted review findings count as settled. tests/test_engine.py shows a clean commit added after the review, and one added before a resumed push, are refused by the push check with nothing pushed. tests/test_pr_step.py shows the description contains `Reviewed tree: <tree>`. tests/test_engine.py (or tests/test_pr_step.py) shows: a branch with a builder and a fixer commit is pushed as one commit with the same tree and the task base as parent; a one-commit branch is pushed unchanged; a later push adds commits without rewriting; a dirty worktree and a branch with no commit over the base are refused; a run interrupted after `commit-tree` and one interrupted after `update-ref` each resume to one correct pushed commit; a re-check appends a `recheck` record and the first and a later push append `push` records with `first` true and false. `uv run ruff check` exits 0; every existing test passes.",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/merge.py",
+        "src/sousbot/prbody.py",
+        "src/sousbot/gitops.py",
+        "tests/test_engine.py",
+        "tests/test_merge.py",
+        "tests/test_pr_step.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t04-worker-text"],
+      "level": "stop",
+      "test_command": "uv run pytest",
+      "pr_note": "Stop-level because src/sousbot/merge.py is a stop file. Loosens a guard: no (it adds a merge condition: the PR's files must equal the reviewed commit's). The squash rewrites only unpushed commits and keeps the tree."
+    },
+    {
+      "id": "t06-checkpoint-files",
+      "goal": "Give checkpoint reviewers the files they rely on, and add task-sizing guidance (R8, R9). In src/sousbot/review.py, make `sousbot review <checkpoint.md>` (with or without `--prepare-only`) read lines in checkpoint.md that start with `Brief: `, `Tasks: ` or `Run: `, and copy the named brief and task list into the checkpoint folder. For a `Run:` line, copy the run's `run-log.jsonl` and write `state-excerpt.md` (per task: level, base SHA, round bases, fix round, PR number, reviewed commit and tree, last pushed SHA), with the home folder replaced by `~` in both. Paths must be relative to the repo root and inside `docs/briefs/` (`Brief:`, `Tasks:`) or `.sousbot/runs/` (`Run:`); an absolute path, a `..` path or one elsewhere is refused. A refused or missing path makes the command exit non-zero with a message naming it, before any reviewer starts. Briefs mentioned anywhere else in the text are not matched. The parser guards the planner's honest mistakes, not deliberate evasion. In skills/planner/review.md, tell the planner to add these lines whenever the named file exists (an interview round held before the brief is written has none); keep it under 150 lines. In skills/to-tasks/SKILL.md, say each task carries a fixed overhead (worktree set-up, re-check, review and CI), so related small low-risk changes go in one task rather than several, while tasks stay small enough to review; keep it under 150 lines.",
+      "done_when": "tests/test_review.py shows: a made-up checkpoint with `Brief:`, `Tasks:` and `Run:` lines gets the brief, task list, run log and state excerpt copied, with a made-up home folder (set with monkeypatch) replaced by `~`, and the excerpt carries the reviewed tree and last pushed SHA; a missing named file, an absolute path, a `..` path and a path outside the two folders each exit non-zero with the path in the message and no reviewer runs; a brief named only in prose is not copied. tests/test_plugin.py shows skills/planner/review.md names the three lines and skills/to-tasks/SKILL.md carries the sizing guidance, both under 150 lines. `uv run ruff check` exits 0; every existing test passes.",
+      "files": [
+        "src/sousbot/review.py",
+        "skills/planner/review.md",
+        "skills/to-tasks/SKILL.md",
+        "tests/test_review.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "CHANGELOG.md",
+        "uv.lock",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": ["t05-review-before-push"],
+      "level": "stop",
+      "test_command": "uv run pytest",
+      "pr_note": "Stop-level because src/sousbot/review.py and skills/planner/review.md are stop files. Loosens a guard: no (it gives checkpoint reviewers more evidence and changes no permission)."
+    }
+  ]
+}

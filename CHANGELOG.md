@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1 - 2026-12-17
+
+- Plan brief 0008, faster tasks (`docs/briefs/0008-faster-tasks.md`,
+  `docs/briefs/0008-tasks.json`): parallel tests with pytest-xdist, template test repos
+  and below-normal priority, Ruff in CI, a squash before a task's first push with push
+  and merge checks against the reviewed tree, `recheck` and `push` run-log records, the
+  home folder shown as `~`, safer worker Python, and checkpoint file copies. Decisions
+  0075 (this brief before the GitHub inbox brief, superseding 0073), 0076 (squash
+  before the first push) and 0077 (parallel tests and Ruff). Adds pytest-xdist and Ruff
+  to the dev group. Brief 0006's real use is confirmed. CONTEXT.md gains "reviewed
+  commit".
+
 ## 0.1.0 - 2026-12-17
 
 - This is the freeze release from decision 0073 (`docs/decisions/0073-freeze-after-0007.md`).

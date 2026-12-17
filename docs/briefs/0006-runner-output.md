@@ -1,4 +1,4 @@
-Status: Done | Version: 0.0.80 | Task PRs: #119, #120, #121, #122, #123, #124, #125, #126 | Real use: pending owner confirmation
+Status: Done | Version: 0.0.80 | Task PRs: #119, #120, #121, #122, #123, #124, #125, #126 | Real use: confirmed 2026-12-17
 
 # Brief: runner output and start checks before the freeze
 

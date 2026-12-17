@@ -6,3 +6,4 @@ Date: 2026-12-16
 Decided by: owner
 Source: [0007-pr-truth-before-tag.md: Owner decisions](../briefs/0007-pr-truth-before-tag.md#owner-decisions)
 Supersedes: [freeze-after-0006](0065-freeze-after-0006.md)
+Superseded by: [brief-order-after-tag](0075-brief-order-after-tag.md)
