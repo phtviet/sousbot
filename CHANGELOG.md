@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.13 - 2026-12-18
+
+- Add the advisor handbook with stop-task and close-out review procedures,
+  charter quotes checked against AGENTS.md, and lessons from briefs 0007 and 0008.
+- Add continuity notes and document their owner-mediated close-out handoff.
+  Keep handbook and notes merges with the owner under the existing charter.
+
 ## 0.1.12 - 2026-12-18
 
 - Print a brief report draft after the close-out evidence, with run-log counts,
