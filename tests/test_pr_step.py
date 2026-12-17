@@ -45,6 +45,10 @@ def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_g
     assert not pr.get("merged")
     assert pr["title"] == "a: Make the check pass"
     body = pr["body"]
+    assert f"Reviewed tree: {state['reviewed_tree']}" in body
+    store = RunStore.for_brief(project, "0001")
+    review = json.loads((store.handoffs_dir / f"{state['handoffs'][-1]}.json").read_text(encoding="utf-8"))
+    assert f"runner note: reviewed commit {state['reviewed_commit']}, tree {state['reviewed_tree']}" in review["claims"]
     assert "\nDoor: two-way\n" in body
     assert "\nBlast radius: result.txt only.\n" in body
     assert "## Suggested follow-ups\n\n- Add logging.\n" in body

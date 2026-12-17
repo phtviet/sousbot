@@ -29,6 +29,27 @@ def head_sha(cwd: Path) -> str:
     return git(cwd, "rev-parse", "HEAD").stdout.strip()
 
 
+def tree_sha(cwd: Path, commit: str = "HEAD") -> str:
+    return git(cwd, "rev-parse", f"{commit}^{{tree}}").stdout.strip()
+
+
+def commits_over_base(cwd: Path, base: str) -> int:
+    if git(cwd, "merge-base", "--is-ancestor", base, "HEAD", check=False).returncode:
+        raise GitError("task base is not an ancestor of HEAD; not pushing")
+    return int(git(cwd, "rev-list", "--count", f"{base}..HEAD").stdout.strip())
+
+
+def squash_before_push(cwd: Path, branch: str, base: str, message: str) -> None:
+    """Replace the task commits atomically, keeping the index and files intact.
+
+    An interruption leaves either the old branch or the one-commit branch.
+    Repeating the caller's commit-count check handles both cases.
+    """
+    old = head_sha(cwd)
+    commit = git(cwd, "commit-tree", tree_sha(cwd, old), "-p", base, "-m", message).stdout.strip()
+    git(cwd, "update-ref", f"refs/heads/{branch}", commit, old)
+
+
 def check_local_main(cwd: Path) -> str:
     """Fetch main and return its short SHA only when HEAD contains it."""
     git(cwd, "fetch", "origin", "main")

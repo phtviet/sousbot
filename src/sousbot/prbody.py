@@ -64,6 +64,7 @@ def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> s
         lines.append("- None.")
 
     lines += ["", "## Verification", ""]
+    lines.append(f"Reviewed tree: {state.get('reviewed_tree') or '(not recorded)'}")
     if last_maker is not None:
         lines.append(
             f"- Runner's own test run of `{task.test_command}`: exit code "

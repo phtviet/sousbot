@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 
 import pytest
@@ -10,19 +11,32 @@ from test_codex_review import marker, BOT
 
 
 @pytest.fixture
-def merge_engine(tmp_path, fake_gh):
+def merge_engine(tmp_path, fake_gh, monkeypatch):
+    from sousbot import gitops
+    from sousbot.events import EventSummary
+    from sousbot.handoff import build_handoff
+
+    monkeypatch.setattr(gitops, "tree_sha", lambda cwd, commit="HEAD": "tree")
     task = Task(id="a", goal="x", done_when="x", files=["x"], depends_on=[], level="go", test_command="x")
     tasks = TaskList(path=tmp_path / "0001-tasks.json", brief="x", tasks=[task], worker_run_budget=20)
     store = RunStore(tmp_path, "merge")
     store.replace_task("a", {"status": "running", "step": "pr_open", "level": "go", "fix_round": 2,
         "pr": {"number": 1, "url": "url"}, "pushed_sha": "head",
+        "base_sha": "base", "reviewed_tree": "tree",
         "pushed_at": iso(now() - timedelta(seconds=601)), "last_recheck": {"verified": "yes"}})
     fake_gh.add_pr("task/0001-a", sha="head")
     data = fake_gh.state()
     data.update(ci={"state": "success", "statuses": [{"state": "success"}]}, checks={"check_runs": []})
     data["comments"]["1"] = []
     fake_gh.set(data)
-    return Engine(tmp_path, tasks, task, store, SousbotConfig(), tmp_path / "worktree", None)
+    engine = Engine(tmp_path, tasks, task, store, SousbotConfig(), tmp_path / "worktree", None)
+    stem = engine.save_handoff(build_handoff(
+        task="a", role="reviewer", attempt=1, fix_round=2,
+        output={"status": "done", "summary": "Checked.", "door": "two-way", "blast_radius": "Task files."},
+        events=EventSummary(), worker_exit="0", files_changed=[],
+    ))
+    engine.update(reviewed_handoff=stem)
+    return engine
 
 
 @pytest.mark.parametrize("role,fix_round", [("builder", 0), ("reviewer", 1), ("fixer", 2)])
@@ -37,7 +51,9 @@ def test_one_way_handoff_never_merges(merge_engine, fake_gh, role, fix_round, le
                 "blast_radius": "Task output."},
         events=EventSummary(), worker_exit="0", files_changed=[],
     )
-    merge_engine.save_handoff(handoff)
+    stem = merge_engine.save_handoff(handoff)
+    if role == "reviewer":
+        merge_engine.update(reviewed_handoff=stem)
     if legacy:
         merge_engine.update(level="go")  # State saved before one-way promotion existed.
     state = merge_engine.run()
@@ -464,6 +480,8 @@ def test_push_resets_codex_wait_for_new_commit(merge_engine, monkeypatch):
     monkeypatch.setattr(gitops, "git", lambda cwd, *args, **kwargs: SimpleNamespace(
         stdout="task/0001-a", stderr="", returncode=0))
     monkeypatch.setattr(gitops, "head_sha", lambda cwd: "new-head")
+    monkeypatch.setattr(gitops, "has_changes", lambda cwd: False)
+    monkeypatch.setattr(gitops, "commits_over_base", lambda cwd, base: 2)
     merge_engine.step_push(merge_engine.state())
     state = merge_engine.state()
     assert state["pushed_sha"] == "new-head"
@@ -635,3 +653,36 @@ def test_stop_task_ci_failure_precedes_wait_or_triage(merge_engine, fake_gh, rev
     assert state["status"] == "stopped"
     assert f"CI: failed: tests (failure); Codex: {codex}" in state["reason"]
     assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
+
+
+@pytest.mark.parametrize("level", ["go", "stop"])
+@pytest.mark.parametrize("case", ["different", "missing", "unsettled", "accepted"])
+def test_reviewed_tree_merge_gate(merge_engine, fake_gh, monkeypatch, level, case):
+    from sousbot import merge
+    monkeypatch.setattr(merge, "remove_worktree", lambda engine: [])
+    merge_engine.update(level=level)
+    if case == "different":
+        merge_engine.update(reviewed_tree="different")
+    elif case == "missing":
+        merge_engine.update(reviewed_tree=None)
+    else:
+        review = {"role": "reviewer", "status": "done", "door": "two-way", "findings": [{"title": "Bug"}]}
+        path = merge_engine.store.handoffs_dir / "review.json"
+        path.write_text(json.dumps(review), encoding="utf-8")
+        merge_engine.update(handoffs=["review"], reviewed_handoff="review")
+        if case == "accepted":
+            merge_engine.update(status="needs_planner", needs={"kind": "triage", "step": "review", "findings": review["findings"]})
+            apply_decision(merge_engine.store, "a", {"decision": "accept", "reason": "Deferred", "later": ["Bug"]})
+            merge_engine.update(step="pr_open")
+    state = merge_engine.run()
+    if case == "accepted":
+        assert state["status"] == ("done" if level == "go" else "stopped")
+        if level == "stop":
+            assert "ready for your review" in state["reason"]
+    else:
+        assert state["status"] == "stopped"
+        reason = ("latest review is not settled" if case == "unsettled" else
+                  "PR files differ from the reviewed tree; do not merge as is; an owner fix round re-reviews it")
+        assert reason in state["reason"]
+        assert "ready for your review" not in state["reason"]
+        assert not fake_gh.state()["pulls"][0].get("merged")

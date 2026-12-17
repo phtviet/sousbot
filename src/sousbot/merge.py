@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from time import sleep
 
-from sousbot import github, worktree
+from sousbot import github, gitops, worktree
 from sousbot.codex_review import BOT, review_state
 from sousbot.state import now, parse_iso
 
@@ -94,6 +94,19 @@ def step_merge(engine, state: dict) -> None:
         return
     if pr.state != "open":
         engine.stop("PR was closed without merging")
+        return
+    # The SHA identifies immutable git objects already present from our push.
+    # The merge request below pins that same PR head against concurrent changes.
+    try:
+        head_tree = (gitops.tree_sha(engine.worktree, pr.head_sha)
+                     if state.get("reviewed_tree") and pr.head_sha else None)
+    except (gitops.GitError, OSError):
+        head_tree = None
+    if not state.get("reviewed_tree") or head_tree != state["reviewed_tree"]:
+        engine.stop("PR files differ from the reviewed tree; do not merge as is; an owner fix round re-reviews it")
+        return
+    if not engine.review_settled(state):
+        engine.stop("latest review is not settled; do not merge as is; an owner fix round re-reviews it")
         return
     if not pr.head_sha or pr.head_sha != state.get("pushed_sha"):
         stop("PR head differs from the runner's latest push; ready for your review")
