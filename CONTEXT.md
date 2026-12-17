@@ -146,6 +146,16 @@ Source: [0005-stop-task-fixes.md](docs/briefs/0005-stop-task-fixes.md#required-b
 
 Decision: [owner-fix-rounds](docs/decisions/0066-owner-fix-rounds.md).
 
+## reviewed commit
+
+Definition: The commit the runner's reviewer read, recorded with its git tree when the review starts; the runner pushes, and a task merges, only when the branch's files (its git tree) equal the reviewed tree and the review is settled.
+
+Synonyms: reviewed SHA; reviewed tree.
+
+Source: [0008-faster-tasks.md](docs/briefs/0008-faster-tasks.md#required-behavior).
+
+Decision: [squash-before-first-push](docs/decisions/0076-squash-before-first-push.md).
+
 ## advisor
 
 Definition: A separate Claude chat session, acting for the owner between a brief's start and end under the charter in AGENTS.md: it may answer TECHNICAL questions, rule on brakes and merge stop tasks marked "loosens a guard: no", leaving a PR comment for each merge; it never merges planning or close-out PRs or guard-loosening changes.
