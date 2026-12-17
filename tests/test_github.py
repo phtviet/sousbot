@@ -1,8 +1,45 @@
+import json
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from conftest import git
 from sousbot import github
 from sousbot.github import GitHubError
+
+
+@pytest.mark.parametrize("home", [r"C:\Users\worker.test", "/home/worker.test"])
+def test_gh_api_removes_home_from_json_payload(monkeypatch, home) -> None:
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path(home)))
+    monkeypatch.setattr(github, "_gh", lambda: "gh")
+    forward = home.replace("\\", "/")
+    backward = forward.replace("/", "\\")
+    doubled = backward.replace("\\", "\\\\")
+    payload = {
+        "body": f"Files: {backward}\\repo and {forward}/repo",
+        "nested": [{"text": f"{forward.upper()}/repo {doubled}\\\\repo"}],
+        "boundaries": [home, f'"{home}"', f"'{home}'", f"{home} \t{home}\n"],
+        "unchanged": [f"{home}extra/repo", f"{home}.backup", "ordinary text", 7, False, None],
+        home: "path in a key",
+    }
+    written = []
+
+    def run(command, **kwargs):
+        input_path = Path(command[command.index("--input") + 1])
+        written.append(json.loads(input_path.read_text(encoding="utf-8")))
+        return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(github.subprocess, "run", run)
+    github.gh_api("repos/example/app/issues/1/comments", method="POST", payload=payload)
+    assert written == [{
+        "body": "Files: ~\\repo and ~/repo",
+        "nested": [{"text": "~/repo ~\\\\repo"}],
+        "boundaries": ["~", '"~"', "'~'", "~ \t~\n"],
+        "unchanged": payload["unchanged"],
+        "~": "path in a key",
+    }]
+    assert payload["boundaries"][0] == home, "the caller's payload is not changed"
 
 
 def test_task_pr_state(fake_gh) -> None:

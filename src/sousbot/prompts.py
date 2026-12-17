@@ -7,6 +7,8 @@ plus the repo's own AGENTS.md, which Codex reads by itself.
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 from sousbot.handoff import QUALITY_WORDS
 from sousbot.tasks import Task
@@ -34,11 +36,19 @@ def _task_block(task: Task, brief: str) -> str:
 
 def _rules(role: str) -> str:
     words = ", ".join(f'"{w}"' for w in QUALITY_WORDS)
+    pyproject = Path("pyproject.toml")
+    ruff_rule = ""
+    if pyproject.is_file() and re.search(
+        r"^\s*\[tool\.ruff(?:\]|\.)", pyproject.read_text(encoding="utf-8"), re.MULTILINE
+    ):
+        ruff_rule = "\n- Run `uv run ruff check` before handoff and report its result."
     return f"""\
 ## Rules
 
 - Read AGENTS.md first and follow it.
 - Run Python as `uv run python`, never a bare `python`.
+- For Python longer than one simple expression, pipe a here-string to `uv run python -`, never `python -c`.
+- If a script file is unavoidable, delete it before handoff, since the runner commits every file left in the worktree.{ruff_rule}
 - Read and write text files as UTF-8: in Python, pass `encoding="utf-8"` to `open()`, `read_text()` and `write_text()`.
 - You work only inside the current folder. The sandbox blocks writes elsewhere and
   has no network. Dependencies are already installed; you cannot add new ones. If

@@ -135,12 +135,25 @@ def test_prompts_carry_the_rules() -> None:
 @pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
 @pytest.mark.parametrize("rule", [
     "Run Python as `uv run python`, never a bare `python`.",
+    "For Python longer than one simple expression, pipe a here-string to `uv run python -`, never `python -c`.",
+    "If a script file is unavoidable, delete it before handoff, since the runner commits every file left in the worktree.",
     'Read and write text files as UTF-8: in Python, pass `encoding="utf-8"` to `open()`, `read_text()` and `write_text()`.',
     "- `follow_ups`: work that should happen later, outside this task; exclude reviewing or merging this task.",
 ])
 def test_prompts_carry_worker_execution_and_follow_up_rules(tmp_path: Path, role: str, rule: str) -> None:
     prompt = request(tmp_path, role).prompt
     assert rule in prompt
+
+
+@pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
+@pytest.mark.parametrize("config", [None, "[project]\nname = 'example'\n", "[tool.ruff]\n", "[tool.ruff.lint]\n"])
+def test_prompts_require_ruff_only_when_configured(tmp_path, monkeypatch, role, config) -> None:
+    monkeypatch.chdir(tmp_path)
+    if config is not None:
+        (tmp_path / "pyproject.toml").write_text(config, encoding="utf-8")
+    prompt = request(tmp_path, role).prompt
+    rule = "Run `uv run ruff check` before handoff and report its result."
+    assert (rule in prompt) == (config is not None and "[tool.ruff" in config)
 
 
 def test_schema_file_is_valid_json() -> None:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5 - 2026-12-17
+
+- Replace the home folder with `~` in runner payloads sent to GitHub, including
+  nested strings, either slash direction, case changes and doubled backslashes.
+- Tell workers to pipe multi-line Python through a here-string, remove temporary
+  scripts before handoff, and run Ruff when the repo configures it.
+
 ## 0.1.4 - 2026-12-17
 
 - Check pyflakes and pycodestyle errors with Ruff locally and before tests in CI.
