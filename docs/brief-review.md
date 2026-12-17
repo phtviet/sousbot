@@ -48,6 +48,13 @@ This is the checklist both reviewers apply to each checkpoint.
     brief, the task list and every other file whose content the checkpoint states
     are in the checkpoint folder or in the reviewer's allowed sources. Fail when a
     reviewer has to report that it could not read one, so a claim went unchecked.
+13. **Does every "done when" item name who can check it?** The task reviewer sees
+    only the diff, the files around it and the runner's re-check, never the
+    builder's handoff, and the runner merges a go task without the planner. Pass
+    when each item can be checked from those, or the task is stop-level with a PR
+    note saying who checks its handoff-only evidence (quoted runs, timings, counts,
+    questions) before the merge. Fail when a go task, or a stop task without such a
+    note, relies on handoff-only evidence: it goes unchecked before the merge.
 
 The checklist grows from each close-out's retro, through the close-out PR.
 Propose additions for lessons from the run in that PR, which a person merges.
