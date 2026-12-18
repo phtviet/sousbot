@@ -94,6 +94,32 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_task_advise(args: argparse.Namespace) -> int:
+    from sousbot.advise import AdviseError, record_verdict, void_verdict
+    from sousbot.github import GitHubError
+    from sousbot.gitops import GitError
+
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("not a git repository")
+        return 1
+    store = find_store_for_task(root, args.id)
+    if store is None:
+        print(f"no run has a task {args.id}")
+        return 1
+    try:
+        if args.task_command == "advise":
+            record_verdict(store, args.id, args.verdict, head=args.head, reason=args.reason)
+            print(f"{args.id}: advisor verdict {args.verdict} on {args.head}")
+        else:
+            void_verdict(store, args.id, head=args.head, reason=args.reason)
+            print(f"{args.id}: advisor verdict on {args.head} voided")
+    except (AdviseError, GitHubError, GitError, OSError) as exc:
+        print(f"advisor command refused: {exc}")
+        return 1
+    return 0
+
+
 def cmd_task_start(args: argparse.Namespace) -> int:
     from sousbot.github import GitHubError
     from sousbot.taskcmd import start_task
@@ -214,8 +240,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     task = commands.add_parser("task", help="run one task")
     task_commands = task.add_subparsers(
-        dest="task_command", required=True, metavar="{start,wait,decide}"
+        dest="task_command", required=True, metavar="{start,wait,decide,advise,advisor-void}"
     )
+    advise = task_commands.add_parser("advise", help="record an advisor verdict without merging")
+    advise.add_argument("id")
+    advise.add_argument("verdict", choices=["merge", "hold"])
+    advise.add_argument("--head", required=True)
+    advise.add_argument("--reason", required=True)
+    advise.set_defaults(func=cmd_task_advise)
+
+    advisor_void = task_commands.add_parser("advisor-void", help="void a recorded advisor verdict")
+    advisor_void.add_argument("id")
+    advisor_void.add_argument("--head", required=True)
+    advisor_void.add_argument("--reason", required=True)
+    advisor_void.set_defaults(func=cmd_task_advise)
+
     decide = task_commands.add_parser(
         "decide", help="record a planner decision or an owner fix on a stopped open PR"
     )

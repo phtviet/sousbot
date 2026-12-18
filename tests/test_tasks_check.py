@@ -34,6 +34,21 @@ def test_valid_list_has_no_errors() -> None:
     assert check_task_list(data, STOP_FILES) == []
 
 
+@pytest.mark.parametrize("fields, expected", [({}, True), ({"loosens_guard": False}, False),
+                                              ({"loosens_guard": True}, True)])
+def test_loosens_guard_loads(tmp_path: Path, fields: dict, expected: bool) -> None:
+    path = tmp_path / "0003-tasks.json"
+    path.write_text(json.dumps(task_list(task("a", **fields))), encoding="utf-8")
+    assert load_task_list(path).get("a").loosens_guard is expected
+
+
+@pytest.mark.parametrize("value", ["false", None, 0, 1, [], {}])
+def test_loosens_guard_requires_a_boolean(value: object) -> None:
+    assert check_task_list(task_list(task("a", loosens_guard=value)), []) == [
+        "task a, field loosens_guard: must be true or false"
+    ]
+
+
 @pytest.mark.parametrize("count", [6, 7, 8])
 def test_task_count_warning_is_not_an_error(count: int) -> None:
     data = task_list(*(task(f"t{i}") for i in range(count)))
