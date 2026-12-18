@@ -71,8 +71,9 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   guidelines for the threat model, then stop case-by-case fixes and ask the owner
   what the check must defend against. In t13 command parsing took four rounds.
   If only the owner can decide, prepare and review an owner decision with question
-  and at least two options. Recommend for TECHNICAL questions; show BUSINESS
-  options without a pick, following review.md. The runner posts it on the map issue; show it
+  and at least two options. Recommend for TECHNICAL questions.
+  Apply decision 0082 to BUSINESS questions, following review.md.
+  The runner posts it on the map issue; show it
   in the session and pause until answered. Submit the answer as a ruling to resume.
 - `done`: verify the PR is merged on GitHub, then proceed to the next task.
 - `stopped`: show the reason and PR. A task stopped for a one-way door waits for

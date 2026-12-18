@@ -747,8 +747,8 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         if (not isinstance(question, str) or not question.strip() or not isinstance(options, list)
                 or len(options) < 2 or not all(isinstance(o, str) and o.strip() for o in options)
                 or (recommended is not None and recommended not in options)):
-            # BUSINESS questions are shown without a pick, so a recommendation is
-            # optional; when one is given it must be one of the options.
+            # A recommendation is optional: one-way doors and direction-setting
+            # choices come without one (decision 0082). If given, it must be an option.
             raise DecisionError("owner needs a question and at least two options; "
                                 "a recommended option, if given, must be one of them")
         return dict(common, status=NEEDS_PLANNER, needs={

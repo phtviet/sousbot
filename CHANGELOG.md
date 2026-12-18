@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.16 - 2026-12-19
+
+- Apply decision 0082 to planner and interview BUSINESS questions and plan reviews:
+  give a recommendation with its reason and risk by default, keeping options first
+  for one-way doors and direction-setting choices, including suggestion mode.
+  Answer a request for a pick at once and keep the size check's pick.
+- Update wording checks and clarify why owner-question recommendations are optional;
+  runner behavior is unchanged.
+
 ## 0.1.15 - 2026-12-19
 
 - Plan brief 0010 (the advisor in the planner session): the brief, its approved

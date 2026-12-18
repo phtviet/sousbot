@@ -13,9 +13,14 @@ import pytest
 
 from sousbot.cli import build_parser
 from sousbot.engine import DecisionError, _decision_changes
+from sousbot.review import PROMPT
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_plan_review_prompt_uses_decision_0082():
+    assert "BUSINESS questions following decision 0082" in " ".join(PROMPT.split())
 
 
 def read(path):
@@ -146,7 +151,7 @@ DECISIONS = [
     ("stop", ["or stop, with a reason"],
      {"decision": "stop", "reason": "Scope needs a decision."}, "ruling", None),
     ("owner without pick", ["owner decision with question", "at least two options",
-                              "BUSINESS options without a pick"],
+                              "Apply decision 0082 to BUSINESS questions"],
      {"decision": "owner", "question": "Which scope?", "options": ["Small", "Large"]},
      "ruling", None),
     ("owner with pick", ["owner decision with question", "at least two options",
@@ -193,10 +198,18 @@ def test_planner_decision_shapes(name, phrases, decision, need, step):
                                 "needs_planner" if decision["decision"] == "owner" else "running")
 
 
-EXCEPTIONS = [
-    ("suggestion mode", "Suggestion mode", "may say which option you would start with"),
-    ("the size check", "the size check", "may say which option you would start with"),
-    ("once the owner asks for one", 'owner asks "what would you pick?"', "answer at once"),
+BUSINESS_RULES = [
+    ("decision 0082", "decision 0082", "recommendation"),
+    ("reason in a full sentence", "reason in a full sentence", "any risk"),
+    ("never cutting what could change the decision", "never cutting what could change the decision",
+     "recommendation"),
+    ("one-way doors and direction-setting choices", "one-way doors and direction-setting choices",
+     "options first without a pick"),
+    ("recommendation after the owner answers", "recommendation after the owner answers",
+     "which brief to run next, charter or guard changes"),
+    ("Suggestion mode", "Suggestion mode", "options first without a pick"),
+    ("the size check keeps its pick", "the size check keeps its pick", "which option"),
+    ("when asked", 'When the owner asks "what would you pick?", answer at once.', "answer at once"),
 ]
 
 
@@ -208,17 +221,21 @@ def assert_allowed_pick(checklist, interview, checklist_phrase, skill_phrase, pe
     assert skill_phrase in body and permission in body, f"interview allowed pick: {skill_phrase}"
 
 
-@pytest.mark.parametrize("checklist_phrase,skill_phrase,permission", EXCEPTIONS)
-def test_checklist_exceptions_are_allowed_picks(checklist_phrase, skill_phrase, permission):
+@pytest.mark.parametrize("checklist_phrase,skill_phrase,permission", BUSINESS_RULES)
+def test_checklist_and_interview_follow_decision_0082(checklist_phrase, skill_phrase, permission):
     checklist = read("docs/brief-review.md")
     interview = read("skills/interview/SKILL.md")
+    assert_allowed_pick(checklist, interview, checklist_phrase, skill_phrase, permission)
+
+    def remove_phrase(text, phrase):
+        return re.sub(re.escape(phrase).replace(r"\ ", r"\s+"), "removed", text)
+
     with pytest.raises(AssertionError, match="interview allowed pick"):
-        assert_allowed_pick(checklist, interview.replace(skill_phrase, "removed"),
+        assert_allowed_pick(checklist, remove_phrase(interview, skill_phrase),
                             checklist_phrase, skill_phrase, permission)
     with pytest.raises(AssertionError, match="interview allowed pick"):
-        assert_allowed_pick(checklist, interview.replace(permission, "removed"),
+        assert_allowed_pick(checklist, remove_phrase(interview, permission),
                             checklist_phrase, skill_phrase, permission)
     with pytest.raises(AssertionError, match=re.escape(checklist_phrase)):
-        assert_allowed_pick(checklist.replace(checklist_phrase, "removed"), interview,
+        assert_allowed_pick(remove_phrase(checklist, checklist_phrase), interview,
                             checklist_phrase, skill_phrase, permission)
-    assert_allowed_pick(checklist, interview, checklist_phrase, skill_phrase, permission)
