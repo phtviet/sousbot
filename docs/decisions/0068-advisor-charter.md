@@ -6,3 +6,4 @@ Date: 2026-12-15
 Decided by: owner
 Source: [0006-runner-output.md: Owner decisions](../briefs/0006-runner-output.md#owner-decisions)
 Supersedes: [go-stop-levels](0007-go-stop-levels.md)
+Superseded by: [in-session-advisor](0083-in-session-advisor.md)

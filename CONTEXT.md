@@ -158,23 +158,43 @@ Decision: [squash-before-first-push](docs/decisions/0076-squash-before-first-pus
 
 ## advisor
 
-Definition: A separate Claude chat session, acting for the owner between a brief's start and end under the charter in AGENTS.md: it may answer TECHNICAL questions, rule on brakes and merge stop tasks marked "loosens a guard: no", leaving a PR comment for each merge; it never merges planning or close-out PRs or guard-loosening changes.
+Definition: From brief 0010, a fresh subagent in the planner session for each review (`agents/advisor.md`, model `fable`), acting for the owner between a brief's start and end under the charter in AGENTS.md: it gives binding verdicts on stop tasks marked "loosens a guard: no", reviews the planner's checkpoints (brief start, interview rounds, approval, close-out), writes the owner's summaries at approval and close-out, and keeps the advisor notes. It never merges; the runner merges on its recorded verdict. Before brief 0010 the advisor was a separate chat (see "advisor chat").
 
-Synonyms: owner's advisor; reviewer chat.
+Synonyms: owner's advisor; in-session advisor.
 
-Source: [0006-runner-output.md](docs/briefs/0006-runner-output.md#owner-decisions).
+Source: [0010-in-session-advisor.md](docs/briefs/0010-in-session-advisor.md#owner-decisions).
 
-Decision: [advisor-charter](docs/decisions/0068-advisor-charter.md); [advisor-notes-and-own-files](docs/decisions/0079-advisor-notes-and-own-files.md) (the handbook, `docs/advisor.md`, says how it works).
+Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md) (the handbook, `docs/advisor.md`, says how it works).
+
+## advisor chat
+
+Definition: The separate Claude chat session that was the owner's advisor before brief 0010. Its charter duties are to answer TECHNICAL questions and rule on brakes, its answers reaching the planner only through the owner's relay; they end with brief 0011. It reads the advisor notes and merges nothing. An audit of advisor-path merges, or a second read of a close-out, by an outside chat is the owner's own check, not one of its duties.
+
+Synonyms: separate advisor chat; reviewer chat.
+
+Source: [0010-in-session-advisor.md](docs/briefs/0010-in-session-advisor.md#owner-decisions).
+
+Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md); [advisor-rulings](docs/decisions/0070-advisor-rulings.md).
+
+## advisor verdict
+
+Definition: The advisor's `merge` or `hold` on one stop task's PR at one head commit, recorded with `sousbot task advise` (with the head and its git tree) and posted as a PR comment. One verdict per head; a `hold`, or a verdict voided after a model warning, stands until a new head from an owner fix round. The runner merges only on a recorded `merge` verdict for the PR's current head, after re-checking every charter condition.
+
+Synonyms: binding verdict.
+
+Source: [0010-in-session-advisor.md](docs/briefs/0010-in-session-advisor.md#required-behavior).
+
+Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md).
 
 ## advisor notes
 
-Definition: The advisor's continuity notes for one repo, `docs/advisor-notes.md`: working practice and open items that a fresh advisor chat reads in full at its start; updated at each close-out from the advisor's comment on the close-out PR, copied by the planner as quoted data. Not rulings: a durable ruling becomes a decision record.
+Definition: The advisor's continuity notes for one repo, `docs/advisor-notes.md`: working practice and open items, read in full at the start of each advisor run and by the advisor chat. From brief 0010 the in-session advisor returns updated notes in its close-out report and the planner copies them as quoted data after a naming check (brief 0010's own close-out first copies the advisor chat's final notes from a PR comment). Not rulings: a durable ruling becomes a decision record.
 
 Synonyms: advisor-notes file; continuity notes.
 
-Source: [0009-reports-and-handbook.md](docs/briefs/0009-reports-and-handbook.md#owner-decisions).
+Source: [0009-reports-and-handbook.md](docs/briefs/0009-reports-and-handbook.md#owner-decisions); [0010-in-session-advisor.md](docs/briefs/0010-in-session-advisor.md#owner-decisions).
 
-Decision: [advisor-notes-and-own-files](docs/decisions/0079-advisor-notes-and-own-files.md).
+Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md) (superseding [advisor-notes-and-own-files](docs/decisions/0079-advisor-notes-and-own-files.md)).
 
 ## brief report
 

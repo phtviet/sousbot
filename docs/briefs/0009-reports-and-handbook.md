@@ -70,8 +70,11 @@ Evidence:
 Passes when all three hold. Fails on any correction comment, a notes file or report
 without that advisor text, or a Codex comment missing from either list. Inconclusive:
 if no go task that a runner including t01 merged gets a Codex inline comment, the
-run-log part of item 3 waits for the next brief with go tasks, and the box is not
-ticked until it is judged.
+run-log part of item 3 is inconclusive. The owner judges the box from the evidence
+the planner shows at brief 0010's close-out, with no expiry rule, and it stays
+unticked unless the owner says otherwise (decision 0084, 2026-12-18, replacing
+"waits for the next brief with go tasks, and the box is not ticked until it is
+judged").
 
 Brief 0008's real-use check is judged on this brief's run (owner decision below), so
 this brief starts before brief 0008's box is ticked, as briefs 0003 to 0008 did. Its

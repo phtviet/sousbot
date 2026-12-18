@@ -1,4 +1,4 @@
-Status: Done | Version: 0.1.7 | Task PRs: #145, #146, #147, #148, #149, #150 | Real use: pending owner confirmation
+Status: Done | Version: 0.1.7 | Task PRs: #145, #146, #147, #148, #149, #150 | Real use: confirmed 2026-12-18 (part 2 inconclusive)
 
 # Brief: faster tasks
 
