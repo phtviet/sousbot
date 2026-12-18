@@ -15,9 +15,10 @@ planner checks naming and copies them as quoted data (decision 0079).
 - Briefs 0007, 0008 and 0009 have shipped. Version 0.1.0 is tagged as the freeze
   release. After the freeze, the core loop is stable and new briefs add features
   without breaking it (map issue).
-- The advisor's merges so far: in brief 0007, #134 and #137; in brief 0008, #147,
-  #149 and #150. Brief 0009 had none. The owner merged #158 (one-way) and #161
-  (the advisor's own handbook) (charter comments; brief 0009 close-out).
+- The advisor's merges so far: in brief 0006, #119; in brief 0007, #134 and #137;
+  in brief 0008, #147, #149 and #150. Brief 0009 had none. The owner merged #158
+  (one-way) and #161 (the advisor's own handbook) (charter comments; brief 0009
+  close-out).
 - The first live one-way handoff happened on #158 (brief 0009, t01). The runner
   stopped the task and the owner merged it, as decision 0074 requires. Both workers
   labelled an additive change to a local, git-ignored run log as one-way, which the
