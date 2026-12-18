@@ -113,7 +113,7 @@ wheels = [
 
 [[package]]
 name = "sousbot"
-version = "0.1.13"
+version = "0.1.14"
 source = { editable = "." }
 
 [package.dev-dependencies]
