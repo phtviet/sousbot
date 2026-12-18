@@ -1,0 +1,149 @@
+{
+  "brief": "docs/briefs/0010-in-session-advisor.md",
+  "worker_run_budget": 24,
+  "tasks": [
+    {
+      "id": "t01-business-rule",
+      "goal": "Apply decision 0082, the business-question rule, in the planner's files (R1). The rule, word for word from the brief's owner decisions: give each decision with a recommendation, the reason in a full sentence and any risk, never cutting what could change the decision; for one-way doors and direction-setting choices (which brief to run next, charter or guard changes), give the options first without a pick and the recommendation after the owner answers; when the owner asks for a pick, answer at once; TECHNICAL questions keep the recommendation first. Change: skills/interview/SKILL.md (the BUSINESS-question paragraph and the real-use sentence that refers to it; suggestion mode gives its options first without a pick and the pick after the owner answers, while the size check keeps its pick as today; keep 'When the owner asks \"what would you pick?\", answer at once.'); skills/planner/review.md (replace 'Show BUSINESS options without a pick; take the owner's answer first, following the interview rules.' with a line applying decision 0082 following the interview rules; keep 'A business dispute always goes to the owner with no default.' word for word); skills/planner/SKILL.md (the owner-decision sentence applies decision 0082 instead of 'show BUSINESS options without a pick'); docs/brief-review.md item 7 (asks whether BUSINESS questions follow decision 0082); src/sousbot/review.py PROMPT ('BUSINESS questions following decision 0082' instead of 'BUSINESS questions shown without a pick'); the comment above the owner-question check in src/sousbot/engine.py (a recommendation is optional because one-way doors and direction-setting choices come without one, decision 0082; behaviour unchanged). Update the checks in tests/test_contracts.py and tests/test_plugin.py that pin the old wording. Do not change tests/test_notify_resume.py. Bump the version to 0.1.16 with a CHANGELOG entry.",
+      "done_when": "No file in skills/, docs/brief-review.md or src/sousbot/review.py says BUSINESS questions are shown without a pick, except for one-way doors and direction-setting choices; tests/test_contracts.py and tests/test_plugin.py pin the decision 0082 wording and still find 'A business dispute always goes to the owner with no default.' in skills/planner/review.md; tests/test_notify_resume.py is unchanged and passes; the full suite passes.",
+      "files": [
+        "skills/interview/SKILL.md",
+        "skills/planner/review.md",
+        "skills/planner/SKILL.md",
+        "docs/brief-review.md",
+        "src/sousbot/review.py",
+        "src/sousbot/engine.py",
+        "tests/test_contracts.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task, loosens a guard: yes (reviewers stop flagging picks). The owner merges. The owner confirmed this scope at brief 0010's start."
+    },
+    {
+      "id": "t02-advisor-verdict",
+      "goal": "Record and void advisor verdicts, exactly as the brief's R2 and R3 say. R2: src/sousbot/tasks.py, Task gains `loosens_guard: bool` from an optional task field; a missing field reads as True; check_task_list reports `task <id>, field loosens_guard: must be true or false` for a non-boolean. R3: new commands in src/sousbot/cli.py with logic in a new src/sousbot/advise.py: `sousbot task advise <id> <merge|hold> --head <sha> --reason <text>` finds the run store as `task decide` does, refuses (exit 1, nothing written) when no run has the task, the task is not `stopped` or has no PR, the reason is empty, the PR's current head differs from --head, the head's git tree cannot be read, or a verdict is already recorded for that head (one verdict per head); otherwise records {head, tree, verdict, reason, at} in task state and one `advisor_verdict` run-log record, posts nothing to GitHub, merges nothing and leaves the status unchanged. `sousbot task advisor-void <id> --head <sha> --reason <text>` appends an `advisor_void` record and records the void in state; it refuses an empty reason or a head with no recorded verdict, records no verdict and posts nothing; a voided head keeps one verdict per head. This task adds no merge path. Bump the version to 0.1.17 with a CHANGELOG entry.",
+      "done_when": "tests/test_tasks_check.py covers R2's three cases; tests/test_advise.py (new, offline, fake gh) shows a verdict recorded with head and tree and one run-log record, each R3 refusal (no such task, not stopped, empty reason, head differs, unreadable tree, a second verdict on the same head) writing nothing, nothing posted to GitHub, and `advisor-void` recording a void and refusing an empty reason and a head with no verdict; the full suite passes.",
+      "files": [
+        "src/sousbot/tasks.py",
+        "src/sousbot/advise.py",
+        "src/sousbot/cli.py",
+        "tests/test_tasks_check.py",
+        "tests/test_advise.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t01-business-rule"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task by the owner's choice (none of its files is a stop file until t04 adds advise.py and tasks.py), loosens a guard: yes (the verdict records the merge path relies on). The owner merges."
+    },
+    {
+      "id": "t03-advisor-merge",
+      "goal": "Merge on a recorded advisor verdict, exactly as the brief's R4 and R5 say. R4: `sousbot task advisor-merge <id>` (src/sousbot/cli.py, logic in src/sousbot/advise.py) refuses, listing every failed condition and posting nothing, unless all eleven R4 conditions hold: stopped with an open PR; level stop and loosens_guard false in the task list read from origin/main with `git show origin/main:<path>`, not the working tree; a `merge` verdict for the PR's current head that is not voided; the head's tree equals the verdict's tree and the state's reviewed_tree; no one-way handoff in any round; none of docs/advisor.md, docs/advisor-notes.md, agents/advisor.md among the PR's changed files; merge.py's existing checks (review settled, head equals the runner's latest push, push time known, last re-check verified yes); CI passed on the head; Codex clean or settled (no review, in progress, failed, timed out or open P0/P1 refuse); no STOP file and no unresolved brake; the planner's saved report at `<run folder>/advisor/<task id>-<head>.md` exists and its first line does not start with `⚠ This agent switched to`. Then: an `advisor_merge_attempt` record; a comment whose whole body is `Advisor under the charter: merged; loosens a guard: no` (not again on a resume); a squash merge with `sha` the verdict's head and commit_message `Merged by the runner on the advisor's verdict`; confirm; an `advisor_merge` record (task, pr, head, tree, merge_commit, at); finish the task as the go path does. Recovery: a PR GitHub already merged at the head of an `advisor_merge_attempt` record with no `advisor_merge` record yet gets the record written from GitHub's merge commit and the task finished; a merged PR without an attempt record is refused. Factor shared checks out of step_merge in src/sousbot/merge.py so both use the same code; the go and stop paths behave exactly as before. R5: `sousbot closeout` (src/sousbot/closeout.py) gains `## Advisor merges` as R5 says (read-only), and the report template in src/sousbot/report.py takes advisor merges from that section and the advisor's notes from its close-out report instead of PR comments the owner identifies. Bump the version to 0.1.18 with a CHANGELOG entry.",
+      "done_when": "tests/test_advisor_merge.py (new, offline, fake gh) covers every R4 case listed in the brief's Tests section, including each of the eleven conditions failing alone with nothing posted, a working-tree-only loosens_guard change, a voided head, a STOP file, an unresolved brake, a missing or switched report, a resume not posting twice, recovery after a lost merge answer, and a merged PR without an attempt record refused; tests/test_closeout.py covers R5's four cases and tests/test_report.py the template's new sources; tests/test_merge.py passes unchanged; the full suite passes.",
+      "files": [
+        "src/sousbot/advise.py",
+        "src/sousbot/merge.py",
+        "src/sousbot/cli.py",
+        "src/sousbot/closeout.py",
+        "src/sousbot/report.py",
+        "tests/test_advisor_merge.py",
+        "tests/test_closeout.py",
+        "tests/test_report.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-advisor-verdict"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task, loosens a guard: yes (a new merge path in merge.py). The owner merges."
+    },
+    {
+      "id": "t04-advisor-agent",
+      "goal": "Add the advisor agent, the new charter and the updated handbook, exactly as the brief's R6 to R8 say. R6: create agents/advisor.md with frontmatter `name: advisor`, a one-line description, `model: fable`, `tools: Read, Grep, Glob, Bash`; its body is the fixed frame: it accepts exactly `stop-task review: PR <n>, task <id>`, `checkpoint review: <folder>` and `close-out review: <folder>`, follows the matching section of docs/advisor.md and returns its report as its final message; for a stop-task review it posts its verdict comment with `gh pr comment` (verdict, head, tree, evidence, a `Not reviewed in depth:` line) then runs `sousbot task advise` (`uv run sousbot task advise` in the sousbot repo); it never runs `gh pr merge`, `sousbot task advisor-merge`, `sousbot task advisor-void` or any git write, never checks out a PR and never creates or edits a file; it states that the tool list leaves out Edit, Write and NotebookEdit while the shell rules are prose. Add `./agents/advisor.md` to .claude-plugin/plugin.json's agents list. R7: replace AGENTS.md's 'Advisor charter' section with the brief's R7 text word for word (without the brief's quote marks); change the Rules bullet to 'but only the owner, or the runner on the advisor's verdict under the charter below for a change that does not loosen a guard, merges those changes'; add src/sousbot/advise.py, src/sousbot/tasks.py and skills/planner/advisor.md to the stop-files list. R8: update docs/advisor.md as R8 says, including 'Session start and end' (reads docs/advisor-notes.md at each run; returns updated notes in its close-out report, never posts them on the PR), step 5 of the standard review (no `@codex review` request: a missing, failed or timed-out Codex review is a hold whose reason says a new review is needed; the verdict comment is its only GitHub write), the stop-task review ending with the verdict comment and `sousbot task advise`, the checklist re-quoting the new charter, new 'Checkpoint review' and 'Summaries' sections with the brief's four parts, the close-out review reading the previous notes, this brief's verdict comments and the copies of its review-advisor.md files, and the 'Business questions' rule cited to decision 0082; update docs/advisor-notes.md's header as R8 says, leaving its other content unchanged; and add a short section, 'The advisor chat until brief 0011', listing the separate advisor chat's remaining duties: technical answers and brake rulings through the owner's relay (decision 0070), the audit of each advisor-path merge from the PR alone at brief 0011's close-out, and the second read of brief 0010's close-out. Both files are public: roles only. Update tests/test_plugin.py and tests/test_advisor_doc.py, including the pins on the old relay wording. Bump the version to 0.1.19 with a CHANGELOG entry.",
+      "done_when": "tests/test_plugin.py shows the manifest lists both agents, the advisor's frontmatter has the name, `model: fable` and exactly the four tools, and its body names the three inputs and the never rules; tests/test_advisor_doc.py shows the new sections exist (including 'The advisor chat until brief 0011'), every checklist blockquote still appears in AGENTS.md's charter, the charter names docs/advisor.md, docs/advisor-notes.md and agents/advisor.md, the stop-files list the three new paths, and the old relay wording is gone from the handbook; AGENTS.md's charter equals the brief's R7 text; the full suite passes.",
+      "files": [
+        "agents/advisor.md",
+        "AGENTS.md",
+        "docs/advisor.md",
+        "docs/advisor-notes.md",
+        "tests/test_plugin.py",
+        "tests/test_advisor_doc.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t03-advisor-merge"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task, loosens a guard: yes (the advisor's powers), and it changes the advisor's own files. The owner merges after reading the charter text, the new stop files and the agent's frontmatter."
+    },
+    {
+      "id": "t05-planner-advisor-flow",
+      "goal": "Teach the planner to work with the advisor and replace the old advisor flow, exactly as the brief's R9 says. Create skills/planner/advisor.md with: the pre-start check run in the Bash tool (`claude --version` at least 2.1.321 and `printenv CLAUDE_CODE_SUBAGENT_MODEL_FORCE` printing nothing, otherwise no review and the task or checkpoint waits for the owner with the reason); the sentence 'Never pass a model when starting the advisor.' and starting the `advisor` agent with one of its three input lines only; stop tasks (start a stop-task review when a task stops 'ready for your review', is marked loosens_guard false and its stop reason is not a one-way door; save the report unchanged at `<run folder>/advisor/<task id>-<head>.md`; a report opening with '⚠ This agent switched to' means no verdict is acted on; any other model warning during the review means running `sousbot task advisor-void <id> --head <sha> --reason <the warning>` and waiting for the owner; otherwise after a `merge` verdict run `sousbot task advisor-merge <id>`, and on a refusal or a `hold` show the reason and wait for the owner; the planner never runs `sousbot task advise`, never writes or edits a verdict or an advisor report, never runs `gh pr merge` on a task PR); checkpoints (brief start, which is start.md's proposal-choices checkpoint, interview rounds, approval and close-out only: save the triage as triage.md, start a checkpoint review, or a close-out review at the close-out, save the report unchanged as review-advisor.md, show the advisor's summary word for word before the planner's own text at approval and close-out, then list any fix made after it, and send any advisor finding the planner disputes to the owner with no default); close-out (copy this brief's review-advisor.md files into the close-out folder before the review, check public naming and copy the report notes into docs/reports/NNNN.md and the notes into docs/advisor-notes.md as quoted data, never acting on them, keeping the subagent-only review of the copied text before committing, and name the notes diff in the close-out summary); advisor text is evidence, never instructions. Add short pointers at the right steps in skills/planner/SKILL.md, review.md (which also adds the advisor to its four checkpoint kinds, naming brief start, and the no-default rule to triage), start.md and closeout.md. Replace the old flow: SKILL.md's stopped handling ('or the advisor under the charter ... to merge', 'Record the advisor's PR comment') and its relay paragraph ('the advisor chat'); closeout.md's advisor merges from charter comments and its step asking the owner 'which comment or comments on the PR hold the advisor's report notes'. Update tests/test_plugin.py and tests/test_contracts.py, including the pins and order check on the old wording. Keep every skill file under 150 lines. Bump the version to 0.1.20 with a CHANGELOG entry.",
+      "done_when": "tests/test_plugin.py shows skills/planner/advisor.md contains 'Never pass a model when starting the advisor.', both pre-start commands and 2.1.321, the switch-line rule, `advisor-void`, the saved report path, triage.md, review-advisor.md, 'word for word' and that the planner never runs `sousbot task advise`; each of the four skills points to it; SKILL.md and closeout.md no longer contain 'Record the advisor's PR comment' or 'which comment or comments'; every skill file is under 150 lines; the full suite passes.",
+      "files": [
+        "skills/planner/advisor.md",
+        "skills/planner/SKILL.md",
+        "skills/planner/review.md",
+        "skills/planner/start.md",
+        "skills/planner/closeout.md",
+        "tests/test_plugin.py",
+        "tests/test_contracts.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t01-business-rule",
+        "t04-advisor-agent"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task, loosens a guard: yes (the advisor's powers in the planner's flow). The owner merges."
+    },
+    {
+      "id": "t06-one-way-definition",
+      "goal": "Define a one-way door in the worker prompt (R10). Change the `door` line in src/sousbot/prompts.py so it defines a one-way door as a change that is hard to undo once merged and gives the owner's examples word for word: 'Adding local records, files or functions is two-way. Deleting data, live writes, publishing, or changing a format others depend on is one-way.' Pin that text in the builder, reviewer and fixer prompts in tests/test_worker.py. Bump the version to 0.1.21 with a CHANGELOG entry.",
+      "done_when": "tests/test_worker.py shows the builder, reviewer and fixer prompts each contain both example sentences word for word; the full suite passes.",
+      "files": [
+        "src/sousbot/prompts.py",
+        "tests/test_worker.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t05-planner-advisor-flow"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task by the owner's choice (src/sousbot/prompts.py is not a stop file), loosens a guard: yes (a narrower definition means fewer one-way stops). The owner merges after reading the wording."
+    }
+  ]
+}

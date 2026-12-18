@@ -5,3 +5,4 @@ Reason: No charter power changes in this brief (brief 0010 revisits how the advi
 Date: 2026-12-18
 Decided by: owner
 Source: [0009-reports-and-handbook.md: Owner decisions](../briefs/0009-reports-and-handbook.md#owner-decisions)
+Superseded by: [in-session-advisor](0083-in-session-advisor.md)

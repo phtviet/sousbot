@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.15 - 2026-12-19
+
+- Plan brief 0010 (the advisor in the planner session): the brief, its approved
+  six-task list, and decision records 0082 (business questions get a
+  recommendation by default; supersedes 0051), 0083 (the in-session advisor;
+  supersedes 0068, 0069 and 0079) and 0084 (brief 0009's real-use judgement).
+- Define "advisor chat" and "advisor verdict" in CONTEXT.md, and redefine
+  "advisor" and "advisor notes" for the in-session advisor.
+- Mark brief 0008's real use confirmed (part 2 inconclusive) and update brief
+  0009's inconclusive case to the owner's judgement at brief 0010's close-out.
+
 ## 0.1.14 - 2026-12-18
 
 - Close out brief 0009 (brief reports and the advisor handbook), delivered in
