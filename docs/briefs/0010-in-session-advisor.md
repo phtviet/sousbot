@@ -34,10 +34,11 @@ not define a one-way door, which stopped #158 for an additive local change.
   (decision 0082); the worker prompt defines a one-way door with examples.
 
 ### Real-use check
-Real-use check: brief 0011's run. The owner checks; the planner gathers the evidence.
-Before brief 0011 starts, the owner updates the plugin to brief 0010's release (so the
-advisor agent is installed) and sets `/config` "Switch models when a message is
-flagged" to "Ask each time". Evidence:
+Real-use check: brief 0011's run, and for item 2 the first brief that has an
+advisor-path merge. The owner checks; the planner gathers the evidence. Before brief
+0010's close-out, the owner updates the plugin to brief 0010's release (as the
+close-out skill asks, so the advisor agent is installed) and sets `/config` "Switch
+models when a message is flagged" to "Ask each time". Evidence:
 1. **Model.** During the first advisor review, the owner runs `/tasks`, which names a
    subagent's model on its row (Claude Code docs, "Create custom subagents", "Seeing
    which model a subagent is running on"; v2.1.242 or later). The owner also confirms
@@ -46,14 +47,14 @@ flagged" to "Ask each time". Evidence:
    that review's task waits for the owner, who merges it (no verdict is acted on), and
    the check is repeated at the next advisor review, whose row decides the item the
    same way.
-2. **Merges.** For every brief 0011 stop task marked "loosens a guard: no" whose
-   handoffs all say two-way, the advisor reviewed it from the PR number and task ID
-   only and posted its verdict; on `merge` the runner posted the charter line and
-   merged; on `hold` the task waited for the owner. At brief 0011's close-out the
-   separate advisor chat audits each advisor-path merge from the PR alone. Fails on any
-   merge without a recorded `merge` verdict, on a merge decision the owner had to
-   relay for such a task, or on any advisor-path merge the chat says it would have
-   held.
+2. **Merges.** In the first brief that has a stop task marked "loosens a guard: no"
+   whose handoffs all say two-way, the advisor reviewed each such task from the PR
+   number and task ID only and posted its verdict; on `merge` the runner posted the
+   charter line and merged; on `hold` the task waited for the owner. At that brief's
+   close-out the owner has an outside chat audit each advisor-path merge from the PR
+   alone (the owner's check, not a charter duty). Fails on any merge without a
+   recorded `merge` verdict, on a merge decision the owner had to relay for such a
+   task, or on any advisor-path merge the outside chat says it would have held.
 3. **Checkpoints.** Brief 0011's brief-start checkpoint, each interview round, the
    approval and the close-out each hold a `review-advisor.md`. The approval and
    close-out summaries each have all four parts and reached the owner word for word
@@ -62,8 +63,9 @@ flagged" to "Ask each time". Evidence:
    notes or agent should have said, as a comment on brief 0011's close-out PR. Any such
    comment fails the check.
 
-Passes when all four hold. Inconclusive: if brief 0011 has no stop task marked "no"
-with all handoffs two-way, item 2 waits for a later brief, and the box stays unticked
+Passes when all four hold. Brief 0011's tasks will all be the owner's to merge (it
+moves the advisor chat's remaining duties into the session, a charter change), so item
+2 waits for the first brief with an advisor-path merge, and the box stays unticked
 unless the owner says otherwise.
 
 Brief 0010's own tasks are all the owner's to merge (all are marked "loosens a guard:
@@ -197,14 +199,14 @@ this brief's interview.
   0079 keeps its other rules: the advisor's files are stop files, it does not merge
   them, and the handbook quotes the charter word for word.
 - **Setting (T4).** The owner sets "Switch models when a message is flagged" to "Ask
-  each time" before brief 0011.
+  each time" before brief 0010's close-out (changed at the planning PR, 2026-12-19).
 - **Forced model (T5).** Before each advisor start the planner checks that
   `claude --version` is at least 2.1.321 and that `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is
   unset; if not, no review runs and the task waits for the owner.
 - **Brief 0010's close-out (O1)** runs the new flow (after the plugin update the
-  close-out skill already asks for). For this close-out only, the owner also pastes the
-  close-out to the separate advisor chat as a second read; the report records any
-  difference between the two reviews. The separate chat posts its final continuity
+  close-out skill already asks for). For this close-out only, the owner also has an
+  outside chat give the close-out a second read (the owner's check, not a charter
+  duty); the report records any difference between the two reviews. The separate chat posts its final continuity
   notes on the close-out PR as it did for brief 0009.
 - **Decision records.** The record that replaces 0068 says what replaces "a separate
   session that did not plan or build the brief": a fresh subagent each run, fixed
@@ -221,7 +223,7 @@ this brief's interview.
   at brief 0010's close-out, with no expiry rule, and stays unticked unless the owner
   says otherwise.
 - **Real-use check and serious harm** as written above, including the owner's
-  additions (Fable 5.2 only; the separate chat's audit; summaries word for word; the
+  additions (Fable 5.2 only; the outside chat's audit; summaries word for word; the
   head, authorship and naming harms; real-use item 1's no-model case at approval).
 - **Approval (2026-12-19):** the brief and task list together, the "loosens a guard:
   yes" markings on all six tasks and the agent defaults, with five changes: t02 split
@@ -230,6 +232,20 @@ this brief's interview.
   without a pick in record 0082 (the size check keeps its pick); and the lines above on
   records 0083 and 0084. The owner merges the planning PR after the advisor chat has
   read it.
+- **Planning PR changes (2026-12-19),** after the advisor chat read #167: record
+  0082's Reason names the paper by title only (Codex's P1 on #167); t04 adds the naming
+  rule's second exception, for authors of published works cited as a source, marked in
+  its PR note; before the first advisor-merge of each brief the planner asks the owner
+  to confirm that `/tasks` shows Fable 5.2 for the advisor and waits, and no row or no
+  model means that task waits for the owner; the merge audit and the second read of
+  brief 0010's close-out are the owner's checks with an outside chat, not advisor chat
+  duties, and the audit happens at the close-out of the first brief with an
+  advisor-path merge (brief 0011's tasks will all be the owner's); the advisor chat's
+  charter duties still end with brief 0011; the charter text cites decision 0083; the
+  "Ask each time" setting is set before brief 0010's close-out; a checkpoint or
+  close-out report that opens with the model-switch line is shown with the model named,
+  not as a normal summary; and `advisor-void` posts a PR comment saying the verdict on
+  that head was voided and why.
 
 ### Agent defaults
 These were chosen by the planner, not the owner; the owner approved them on
@@ -270,8 +286,8 @@ These were chosen by the planner, not the owner; the owner approved them on
      in-session advisor's close-out review, which reads the notes from step 2 and
      returns the report notes and its updated notes. The planner copies both, the notes
      replacing step 2's text, and names the diff against step 2's version.
-  4. The owner pastes the close-out PR to the advisor chat as a second read; the
-     planner records any difference between the two reviews in the report.
+  4. The owner has an outside chat give the close-out PR a second read; the planner
+     records any difference between the two reviews in the report.
   5. The owner merges.
 - **Worker-run budget 24:** 4 per task.
 - **Versions:** the planning PR is 0.1.15 and the tasks 0.1.16 to 0.1.21.
@@ -340,9 +356,11 @@ For agents: build and review against this.
    **`sousbot task advisor-void <id> --head <sha> --reason <text>`**, run by the
    planner when a model warning appeared during a stop-task review, marks that head's
    verdict unusable: it appends an `advisor_void` record (`task`, `pr`, `head`,
-   `reason`, `at`) and records the void in the task's state. It refuses an empty reason
-   and a head with no recorded verdict. It records no verdict and posts nothing. A
-   voided head keeps "one verdict per head": a new verdict needs a new head.
+   `reason`, `at`) and records the void in the task's state, then posts one PR comment
+   saying that the advisor's verdict on that head was voided and why:
+   `Advisor verdict on <head> voided: <reason>`. It refuses an empty reason and a head
+   with no recorded verdict, and then writes and posts nothing. It records no verdict.
+   A voided head keeps "one verdict per head": a new verdict needs a new head.
 4. **`sousbot task advisor-merge <id>`.** Run by the planner. It refuses, printing every
    failed condition, posting nothing and exiting 1, unless all of these hold:
    1. the task's status is `stopped` and its PR is open;
@@ -419,9 +437,9 @@ For agents: build and review against this.
 
    > The owner's advisor acts for the owner between a brief's start and end. It is a
    > fresh subagent in the planner session for each review (`agents/advisor.md`), started
-   > with fixed inputs only; Codex and CI check the same work independently (decisions
-   > 0068, 0083). A separate advisor chat keeps answering TECHNICAL questions and ruling
-   > on brakes until brief 0011 (decision 0070).
+   > with fixed inputs only; Codex and CI check the same work independently (decision
+   > 0083). A separate advisor chat keeps answering TECHNICAL questions and ruling on
+   > brakes until brief 0011 (decision 0070).
    >
    > - **The advisor may:** review the planner's checkpoints (brief start, interview
    >   rounds, approval, close-out), write the owner's summary at approval and at
@@ -459,7 +477,11 @@ For agents: build and review against this.
    becomes "but only the owner, or the runner on the advisor's verdict under the
    charter below for a change that does not loosen a guard, merges those changes"; and
    the `stop-files` list gains `src/sousbot/advise.py`, `src/sousbot/tasks.py` and
-   `skills/planner/advisor.md`.
+   `skills/planner/advisor.md`; and the public-repo naming rule gains a second intended
+   exception after the `plugin.json` author one: "Authors of published works may be
+   named where the work is cited as a source." (owner decision at the planning PR,
+   2026-12-19; it loosens the naming rule, so t04's PR note asks the owner to read
+   it).
 8. **Handbook and notes header.** `docs/advisor.md` is updated to match: who the
    advisor is (the in-session subagent; the advisor chat's remaining role until brief
    0011); "Session start and end" rewritten for a subagent started once per review: at
@@ -479,11 +501,12 @@ For agents: build and review against this.
    brief's verdict comments and the copies of its `review-advisor.md` files; returns the
    report notes and the full updated continuity notes, and names what changed in the
    notes; never merges). The "Business questions" rule stays as it is, now cited to
-   decision 0082. A short section, "The advisor chat until brief 0011", lists the
-   separate advisor chat's remaining duties: technical answers and brake rulings
-   through the owner's relay (decision 0070); the audit of each advisor-path merge
-   from the PR alone at brief 0011's close-out; and the second read of brief 0010's
-   close-out. `docs/advisor-notes.md`'s header says the in-session advisor returns
+   decision 0082. A short section, "The advisor chat until brief 0011", says the
+   separate advisor chat's charter duties are technical answers and brake rulings
+   through the owner's relay (decision 0070), and that they end with brief 0011. It
+   also says the owner may have an outside chat audit advisor-path merges from the PR
+   alone (at the close-out of the first brief that has one) and give brief 0010's
+   close-out a second read; those are the owner's checks, not charter duties. `docs/advisor-notes.md`'s header says the in-session advisor returns
    updated notes at each close-out and the planner copies them as quoted data (decision
    0083), and the advisor chat reads them. Its other content is unchanged.
    `tests/test_advisor_doc.py`'s pins on the old relay wording ("continuity notes as a
@@ -508,8 +531,13 @@ For agents: build and review against this.
      switched to", act on no verdict: the task waits for the owner, with the reason. If
      any other model warning appeared in the session during the review, run
      `sousbot task advisor-void <id> --head <sha> --reason <the warning>` and wait for
-     the owner. Otherwise, after a `merge` verdict run `sousbot task advisor-merge <id>`;
-     on a refusal, or after a `hold`, show the reason and wait for the owner. The
+     the owner. Before the first `sousbot task advisor-merge` of each brief, ask the
+     owner to confirm that `/tasks` shows Fable 5.2 for the advisor, and wait for the
+     answer (start that review in the background so the row is there to see). If the
+     owner reports no row, no model or another model, run `sousbot task advisor-void`
+     with the owner's report as the reason, and that task waits for the owner.
+     Otherwise, after a `merge` verdict run `sousbot task advisor-merge <id>`; on a
+     refusal, or after a `hold`, show the reason and wait for the owner. The
      planner never runs `sousbot task advise`, never writes or edits a verdict or an
      advisor report, and never runs `gh pr merge` on a task PR.
    - **Brief start** is the proposal-choices checkpoint in `start.md`; it gets an
@@ -517,9 +545,11 @@ For agents: build and review against this.
    - **Checkpoints** (brief start, interview rounds, approval, close-out only): after
      the other reviews and the triage, save the triage as `triage.md` in the folder,
      then start a checkpoint review (a close-out review at the close-out). Save the
-     report unchanged as `review-advisor.md`. Show the owner the advisor's summary word
-     for word before the planner's own text (approval and close-out), then a list of
-     any fix made after the advisor's review. An advisor finding the planner disputes
+     report unchanged as `review-advisor.md`. If the report opens with "⚠ This agent
+     switched to", show it to the owner as a report from the model it names, not as a
+     normal review or summary, and wait for the owner. Otherwise show the owner the
+     advisor's summary word for word before the planner's own text (approval and
+     close-out), then a list of any fix made after the advisor's review. An advisor finding the planner disputes
      goes to the owner with no default.
    - **Close-out:** copy this brief's `review-advisor.md` files into the close-out
      folder before the review; from the advisor's report, check public naming and copy
@@ -635,8 +665,9 @@ For agents: build and review against this.
 - **R3:** `tests/test_advise.py` (new), with a fake `gh`: a verdict is recorded with head
   and tree and one run-log record; each refusal (no such task, not stopped, empty
   reason, head differs, a second verdict on the same head) writes nothing; nothing is
-  posted to GitHub. `advisor-void` records a void and refuses an empty reason and a
-  head with no verdict.
+  posted to GitHub. `advisor-void` records a void and posts exactly one comment,
+  `Advisor verdict on <head> voided: <reason>`; it refuses an empty reason and a head
+  with no verdict, posting nothing.
 - **R4:** `tests/test_advisor_merge.py` (new): a merge with every condition met posts the charter
   line once, merges with the verdict's head as `sha` and the fixed commit message,
   logs `advisor_merge_attempt` then `advisor_merge` and finishes the task; each of
@@ -658,12 +689,16 @@ For agents: build and review against this.
   frontmatter has the name, `model: fable` and exactly the four tools; its body names
   the three inputs and the "never" rules. `tests/test_advisor_doc.py`: the new sections
   exist, the checklist quotes still appear in AGENTS.md's charter, the charter names
-  all three advisor files, AGENTS.md's stop-files list the three new paths, and the old
-  relay wording is gone from the handbook.
+  all three advisor files, AGENTS.md's stop-files list the three new paths, AGENTS.md's
+  naming rule carries the published-authors exception, the handbook's "The advisor chat
+  until brief 0011" section exists, and the old relay wording is gone from the
+  handbook.
 - **R9:** `tests/test_plugin.py`: `skills/planner/advisor.md` contains "Never pass a
   model when starting the advisor.", the pre-start commands and version, the switch
-  line rule, `advisor-void`, the saved report path, `triage.md`, `review-advisor.md`,
-  "word for word" and "never runs `sousbot task advise`"; each pointer exists; SKILL.md
+  line rule, `advisor-void`, the saved report path, the `/tasks` confirmation before the
+  first advisor-merge of each brief, the rule for a checkpoint report that opens with the
+  switch line, `triage.md`, `review-advisor.md`, "word for word" and "never runs
+  `sousbot task advise`"; each pointer exists; SKILL.md
   and closeout.md no longer contain "Record the advisor's PR comment" or "which comment
   or comments"; every skill file is under 150 lines.
 - **R10:** `tests/test_worker.py`: the builder, reviewer and fixer prompts contain the
@@ -674,7 +709,7 @@ Manual checks (not tests):
 - Every task PR is merged by the owner. Before merging t04 the owner reads the charter
   text and the agent's frontmatter; before t06, the one-way wording.
 - Brief 0010's close-out runs the new checkpoint flow in the order set out in the agent
-  defaults, with the owner's second read by the advisor chat.
+  defaults, with the owner's second read by an outside chat.
 - **Forced-model check (case 3), by the owner, once before brief 0011:** start Claude
   Code with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` set to a dummy value, ask the planner to
   run R9's pre-start check, and confirm it refuses; then restart without the variable.

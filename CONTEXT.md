@@ -168,7 +168,7 @@ Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md) (the h
 
 ## advisor chat
 
-Definition: The separate Claude chat session that was the owner's advisor before brief 0010. Until brief 0011 it answers TECHNICAL questions and rules on brakes, its answers reaching the planner only through the owner's relay; it also audits advisor-path merges at brief 0011's close-out and gives the second read of brief 0010's close-out. It reads the advisor notes and merges nothing.
+Definition: The separate Claude chat session that was the owner's advisor before brief 0010. Its charter duties are to answer TECHNICAL questions and rule on brakes, its answers reaching the planner only through the owner's relay; they end with brief 0011. It reads the advisor notes and merges nothing. An audit of advisor-path merges, or a second read of a close-out, by an outside chat is the owner's own check, not one of its duties.
 
 Synonyms: separate advisor chat; reviewer chat.
 
