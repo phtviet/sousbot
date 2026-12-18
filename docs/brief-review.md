@@ -40,6 +40,10 @@ This is the checklist both reviewers apply to each checkpoint.
 10. **Does every file a step tells someone to read exist at that step?** Pass when
     each named file exists, or the step names the task that creates it and runs
     after that task. Fail when a reader is sent to a file that is not there yet.
+    For a worker, exists means in the repo at the task's base commit: workers have
+    no network, so a GitHub comment, issue or web page a task relies on must first
+    be copied into the repo, for example by the planning PR. Fail when a task's
+    goal sends a worker to GitHub for text it must use.
 11. **Does every check that parses text an agent writes say what it defends
     against?** Pass when the brief says whether the check guards honest mistakes or
     deliberate evasion, and how a later bypass is rated. Fail when it does not, so

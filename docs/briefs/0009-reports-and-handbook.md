@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.1.13
+Status: Done | Version: 0.1.13 | Task PRs: #158, #159, #160, #161 | Real use: pending owner confirmation
 
 # Brief: brief reports and the advisor handbook
 

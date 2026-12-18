@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.14 - 2026-12-18
+
+- Close out brief 0009 (brief reports and the advisor handbook), delivered in
+  0.1.13 through #158, #159, #160 and #161: the runner records every Codex inline
+  comment in the run log, `sousbot closeout` lists them and prints a brief report
+  draft, and `docs/advisor.md` and `docs/advisor-notes.md` say how the advisor
+  works and carry its notes between sessions.
+- Add the first brief report, `docs/reports/0009.md`.
+- Extend brief-review item 10: a worker's sources must be in the repo, since
+  workers have no network.
+
 ## 0.1.13 - 2026-12-18
 
 - Add the advisor handbook with stop-task and close-out review procedures,
