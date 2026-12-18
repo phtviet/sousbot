@@ -60,8 +60,8 @@ reading docs. Keep the evidence and reason with the finding. Apply every row:
 At subagent-only checkpoints apply the either-one rows; the nothing row still
 requires every report needed for that checkpoint. A missing reviewer is not a
 reviewer with no findings. A business dispute always goes to the owner with no default.
-Show BUSINESS options without a pick; take the owner's answer first, following
-the interview rules. Do not silently drop findings.
+Apply decision 0082 to BUSINESS questions, following the interview rules.
+Do not silently drop findings.
 
 ## What the owner sees
 

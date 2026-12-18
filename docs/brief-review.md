@@ -22,11 +22,13 @@ This is the checklist both reviewers apply to each checkpoint.
    Pass when each decision can be understood from the brief alone; fail when an
    issue number stands in for a decision. An issue may be cited as a source, but
    workers cannot read issues.
-7. **Are BUSINESS questions shown without a pick?** Pass when options and
-   trade-offs leave the choice to the owner; fail when a recommendation, default
-   or selected option supplies a pick before the owner answers. Exceptions, as in
-   the interview skill: suggestion mode and the size check may say which option
-   the planner would start with, and a pick is fine once the owner asks for one.
+7. **Do BUSINESS questions follow decision 0082?** Pass when each decision has a
+   recommendation, the reason in a full sentence and any risk, never cutting what
+   could change the decision. For one-way doors and direction-setting choices
+   (which brief to run next, charter or guard changes), give options first without
+   a pick and the recommendation after the owner answers. Give a pick at once
+   when asked. Suggestion mode follows this exception; the size check keeps its pick,
+   as in the interview skill. Fail when any of these rules is not followed.
 8. **Does every requirement that relies on an outside tool's format or behavior
    (a manifest key, a CLI flag, a permission rule syntax) cite its source?** Pass
    when it cites the documentation it comes from, or is marked unverified with a

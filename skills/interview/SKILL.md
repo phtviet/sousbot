@@ -14,8 +14,9 @@ When an owner's term is ambiguous or missing from CONTEXT.md, ask for a definiti
 With no request, enter suggestion mode. Read open issues, the map issue's follow-ups
 and Fog, VISION and the last close-out's retro. In an app repo, read the app's own
 map issue too. Propose two or three candidate briefs, each with what it is, why now
-and its rough size. You may say which you would start with. The owner picks one or
-says none; continue the interview from that answer, or wait for a new direction.
+and its rough size. Give the options first without a pick, then the recommendation
+after the owner answers (decision 0082). The owner picks one or says none; continue
+the interview from that answer, or wait for a new direction.
 
 ## Questions
 
@@ -36,11 +37,14 @@ anything only the owner's domain knowledge can decide. TECHNICAL covers design,
 interfaces, dependencies and verification; ground recommendations in existing code.
 Use plain words and explain technical tradeoffs in terms of their effect on users.
 
-For open BUSINESS questions, show options and trade-offs without a pick. Take the
-owner's answer first, then give your own view and push back if it differs. When
-the owner asks "what would you pick?", answer at once. TECHNICAL questions keep the
-recommendation first, with a short reason grounded in the code. Suggestion mode
-and the size check may say which option you would start with.
+For BUSINESS questions, apply decision 0082: give each decision with a recommendation,
+the reason in a full sentence and any risk, never cutting what could change the decision.
+For one-way doors and direction-setting choices (which brief to run next, charter or guard
+changes), give the options first without a pick and the recommendation after the owner answers.
+When the owner asks "what would you pick?", answer at once. Give your own view and
+push back if it differs. TECHNICAL questions keep the recommendation first, with a short
+reason grounded in the code. Suggestion mode follows the options-first exception;
+the size check keeps its pick: you may say which option you would start with.
 
 For anything the files or earlier answers settle (outcome, real-use check, serious
 harm, not in scope, task split, levels), draft an answer with its source and ask the
@@ -49,7 +53,7 @@ When the owner says "you decide", pick, give your reason and record an agent def
 
 Always ask the Real-use check as a BUSINESS question: what observable use by a
 real person will show this feature is working, and who will check it? If settled by
-the files, draft it for confirmation; otherwise use the owner-first rule above.
+the files, draft it for confirmation; otherwise apply decision 0082 above.
 Tests alone are not real use.
 
 Before drafting the brief, check for one outcome covered by a single real-use check.

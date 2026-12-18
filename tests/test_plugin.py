@@ -131,7 +131,8 @@ def test_plan_reviewer_tools_and_review_contract():
      "Save its full report as `review-subagent.md` before triage"],
     ["evidence before argument", "Before disputing a finding", "reading code",
      "running a check", "reading docs"],
-    ["A business dispute always goes to the owner with no default"],
+    ["A business dispute always goes to the owner with no default.",
+     "Apply decision 0082 to BUSINESS questions", "following the interview rules"],
     ["one Review line", "Review: 4 findings: fixed 3 (list); 1 disputed",
      "both views and options", "Fixes are listed so the owner can undo them",
      "as recommended", "accepts the planner's side on defaulted disputes",
@@ -215,7 +216,8 @@ def test_checkpoint_entry_points_read_review_rules(path, reference, checkpoints)
     ["checkpoint text", "planning PR's title, description and files",
      "private person, company, project, path or business detail", "repo is public"],
     ["brief's Owner decisions", "written out in full", "rather than as issue pointers"],
-    ["BUSINESS questions", "without a pick"],
+    ["BUSINESS questions follow decision 0082", "recommendation", "reason in a full sentence",
+     "any risk", "one-way doors and direction-setting choices", "when asked"],
     ["every requirement that relies on an outside tool's format or behavior",
      "a manifest key, a CLI flag, a permission rule syntax",
      "cites the documentation it comes from", "unverified with a manual check"],
@@ -300,11 +302,24 @@ def test_interview_decisions_and_real_use():
                         "no decision", "Real-use check"]:
         assert requirement in body
     assert "BUSINESS" in next(line for line in body.splitlines() if "Real-use check" in line)
+    real_use = " ".join(body.split("Always ask the Real-use check", 1)[1].split("Tests alone", 1)[0].split())
+    assert "decision 0082" in real_use
+
+
+def test_suggestion_mode_defers_its_recommendation():
+    body = " ".join(read("skills/interview/SKILL.md").split("## Suggestion mode", 1)[1]
+                    .split("## Questions", 1)[0].split())
+    assert "options first without a pick" in body
+    assert "recommendation after the owner answers" in body
+    assert "may say which" not in body.lower()
 
 
 @pytest.mark.parametrize("requirements", [
-    ["options and trade-offs without a pick", "owner's answer first",
-     "then give your own view", "push back", "what would you pick?", "answer at once"],
+    ["decision 0082", "recommendation", "reason in a full sentence", "any risk",
+     "never cutting what could change the decision", "one-way doors and direction-setting choices",
+     "which brief to run next, charter or guard changes", "options first without a pick",
+     "recommendation after the owner answers", "push back",
+     'When the owner asks "what would you pick?", answer at once.'],
     ["TECHNICAL questions", "recommendation first", "reason grounded in the code"],
     ["files or earlier answers settle", "draft an answer", "confirm or correct",
      "outcome", "real-use check", "serious harm", "not in scope", "task split", "levels",
@@ -312,7 +327,8 @@ def test_interview_decisions_and_real_use():
     ["With no request", "suggestion mode", "open issues", "map issue's follow-ups and Fog",
      "VISION", "last close-out's retro", "app's own map issue",
      "two or three candidate briefs", "what it is", "why now", "rough size",
-     "which you would start with", "owner picks one or says none"],
+     "options first without a pick", "recommendation after the owner answers",
+     "owner picks one or says none"],
     ["Before drafting the brief", "one outcome", "single real-use check",
      "propose a split into two briefs", "which to do first"],
     ["Read CONTEXT.md and docs/decisions/ before asking anything",
