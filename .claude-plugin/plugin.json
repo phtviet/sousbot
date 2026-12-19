@@ -1,11 +1,11 @@
 {
   "name": "sousbot",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "description": "Plan products and features with an owner and run the sousbot build loop.",
   "author": {"name": "Viet Pham"},
   "repository": "https://github.com/phtviet/sousbot",
   "license": "MIT",
   "commands": "./commands/",
   "skills": "./skills/",
-  "agents": ["./agents/plan-reviewer.md"]
+  "agents": ["./agents/plan-reviewer.md", "./agents/advisor.md"]
 }

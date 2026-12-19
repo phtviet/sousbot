@@ -74,6 +74,7 @@ def test_manifest_paths_version_and_default_hooks():
     # .md files, not directories (Claude Code plugin manifest reference).
     agents = plugin["agents"]
     assert isinstance(agents, list) and agents
+    assert set(agents) == {"./agents/plan-reviewer.md", "./agents/advisor.md"}
     for entry in agents:
         assert entry.startswith("./agents/") and entry.endswith(".md")
         assert (ROOT / entry).is_file()
@@ -89,6 +90,23 @@ def test_manifest_paths_version_and_default_hooks():
         f'uvx --from "${{CLAUDE_PLUGIN_ROOT}}" sousbot hook {name}'
         for name in ("protected-push", "secrets", "stop-commands")
     }
+
+
+def test_advisor_tools_and_fixed_frame():
+    metadata, body = frontmatter(read("agents/advisor.md"))
+    assert metadata["name"] == "advisor"
+    assert metadata["description"]
+    assert metadata["model"] == "fable"
+    assert metadata["tools"].split(", ") == ["Read", "Grep", "Glob", "Bash"]
+    body = " ".join(body.split())
+    for phrase in ["stop-task review: PR <n>, task <id>", "checkpoint review: <folder>",
+                   "close-out review: <folder>", "exactly", "docs/advisor.md",
+                   "final message", "gh pr comment", "verdict", "head", "tree", "evidence",
+                   "Not reviewed in depth:", "uv run sousbot task advise",
+                   "Never run `gh pr merge`", "`sousbot task advisor-merge`",
+                   "`sousbot task advisor-void`", "any git write", "Never check out a PR",
+                   "never create or edit a file", "Edit, Write and NotebookEdit", "prose"]:
+        assert phrase in body, phrase
 
 
 def test_plan_reviewer_tools_and_review_contract():
