@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from time import sleep
 
 from sousbot import github, gitops, worktree
@@ -68,6 +69,51 @@ def _cleanup(engine, slug, pr) -> None:
                   merged_head_sha=pr.head_sha, cleanup_left=left)
 
 
+def merge_checks(engine, state: dict, pr) -> Iterator[str]:
+    """Read shared tree, review, push and recheck gates without posting, version 1."""
+    try:
+        head_tree = (gitops.tree_sha(engine.worktree, pr.head_sha)
+                     if state.get("reviewed_tree") and pr.head_sha else None)
+    except (gitops.GitError, OSError):
+        head_tree = None
+    if not state.get("reviewed_tree") or head_tree != state["reviewed_tree"]:
+        yield "PR files differ from the reviewed tree; do not merge as is; an owner fix round re-reviews it"
+    if not engine.review_settled(state):
+        yield "latest review is not settled; do not merge as is; an owner fix round re-reviews it"
+    if not pr.head_sha or pr.head_sha != state.get("pushed_sha"):
+        yield "PR head differs from the runner's latest push; ready for your review"
+    if not state.get("pushed_at"):
+        yield "latest push time is unknown; ready for your review"
+    if (state.get("last_recheck") or {}).get("verified") != "yes":
+        yield "last recheck is not verified yes; ready for your review"
+
+
+def codex_evidence(engine, state: dict, slug: str, pr, age: float, *, mutate=False):
+    """Read current Codex status; only the existing loop settles remote threads."""
+    number = pr.number
+    comments = github.api_list(f"repos/{slug}/issues/{number}/comments")
+    reactions = github.api_list(f"repos/{slug}/issues/{number}/reactions")
+    inline = github.api_list(f"repos/{slug}/pulls/{number}/comments")
+    logged = {record.get("comment_id") for record in engine.store.read_log()
+              if record.get("type") == "codex_comment" and record.get("task") == engine.task_id}
+    for item in inline if mutate else []:
+        if (item.get("user") or {}).get("login") != BOT or item.get("id") in logged:
+            continue
+        engine.store.append_log({"type": "codex_comment", "task": engine.task_id, "pr": number,
+                                 **codex_comment_record(item), "at": iso(now())})
+        logged.add(item.get("id"))
+    threads = github.review_threads(slug, number)
+    closed = (settle_codex_findings(slug, number, state.get("codex_accepted") or [], threads)
+              if mutate else {int(i["comment_id"]) for i in state.get("codex_accepted") or []}
+              | {cid for thread in threads if thread.resolved for cid in thread.comment_ids})
+    review = review_state(comments, reactions, inline, pr.head_sha,
+                          age,
+                          pushed_at=state.get("pushed_at"),
+                          eyes_seen=state.get("codex_started_sha") == pr.head_sha,
+                          closed_ids=closed)
+    return review, comments, inline, closed
+
+
 def step_merge(engine, state: dict) -> None:
     source = next((h for stem in state.get("handoffs", [])
                    if (h := engine.load_handoff(stem))["door"] == "one-way"), None)
@@ -95,47 +141,15 @@ def step_merge(engine, state: dict) -> None:
     if pr.state != "open":
         engine.stop("PR was closed without merging")
         return
-    # The SHA identifies immutable git objects already present from our push.
-    # The merge request below pins that same PR head against concurrent changes.
-    try:
-        head_tree = (gitops.tree_sha(engine.worktree, pr.head_sha)
-                     if state.get("reviewed_tree") and pr.head_sha else None)
-    except (gitops.GitError, OSError):
-        head_tree = None
-    if not state.get("reviewed_tree") or head_tree != state["reviewed_tree"]:
-        engine.stop("PR files differ from the reviewed tree; do not merge as is; an owner fix round re-reviews it")
-        return
-    if not engine.review_settled(state):
-        engine.stop("latest review is not settled; do not merge as is; an owner fix round re-reviews it")
-        return
-    if not pr.head_sha or pr.head_sha != state.get("pushed_sha"):
-        stop("PR head differs from the runner's latest push; ready for your review")
-        return
-    if not state.get("pushed_at"):
-        stop("latest push time is unknown; ready for your review")
-        return
-    if (state.get("last_recheck") or {}).get("verified") != "yes":
-        stop("last recheck is not verified yes; ready for your review")
+    reason = next(merge_checks(engine, state, pr), None)
+    if reason:
+        if reason.startswith(("PR files differ", "latest review is not settled")):
+            engine.stop(reason)
+        else:
+            stop(reason)
         return
     age = (now() - parse_iso(state["pushed_at"])).total_seconds()
-    comments = github.api_list(f"repos/{slug}/issues/{number}/comments")
-    reactions = github.api_list(f"repos/{slug}/issues/{number}/reactions")
-    inline = github.api_list(f"repos/{slug}/pulls/{number}/comments")
-    logged = {record.get("comment_id") for record in engine.store.read_log()
-              if record.get("type") == "codex_comment" and record.get("task") == engine.task_id}
-    for item in inline:
-        if (item.get("user") or {}).get("login") != BOT or item.get("id") in logged:
-            continue
-        engine.store.append_log({"type": "codex_comment", "task": engine.task_id, "pr": number,
-                                 **codex_comment_record(item), "at": iso(now())})
-        logged.add(item.get("id"))
-    closed = settle_codex_findings(slug, number, state.get("codex_accepted") or [],
-                                   github.review_threads(slug, number))
-    review = review_state(comments, reactions, inline, pr.head_sha,
-                          age,
-                          pushed_at=state["pushed_at"],
-                          eyes_seen=state.get("codex_started_sha") == pr.head_sha,
-                          closed_ids=closed)
+    review, comments, inline, closed = codex_evidence(engine, state, slug, pr, age, mutate=True)
     if review.started:
         engine.update(codex_started_sha=pr.head_sha)
     if review.status == "clean":

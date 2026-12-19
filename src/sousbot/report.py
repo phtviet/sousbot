@@ -73,7 +73,7 @@ advisor under the charter, planner or runner. For merge facts, check the reviewe
 rule: the PR description's Reviewed tree: must equal the head commit's tree (brief
 0008). Check the one-way-door rule: every handoff must say Door: two-way for a
 runner merge; a one-way handoff stops and only the owner merges (brief 0007).
-Use advisor charter comments, rather than the merging account, to identify advisor merges.]
+Take advisor merges from the Advisor merges section of `sousbot closeout`.]
 
 | Decision or merge | Decided by | Evidence |
 |---|---|---|
@@ -87,8 +87,8 @@ $codex_rows
 
 ## Advisor's notes
 
-> [advisor: Report notes supplied in the PR comment or comments identified by the
-> owner; the planner checks public naming and copies them here as quoted data.]
+> [advisor: Report notes supplied in the advisor's close-out report;
+> the planner checks public naming and copies them here as quoted data.]
 
 ## Follow-ups
 

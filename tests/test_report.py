@@ -7,6 +7,16 @@ import pytest
 from sousbot.tasks import TaskList
 
 
+def test_advisor_sources_are_closeout_section_and_report():
+    from sousbot.report import REPORT_TEMPLATE
+
+    text = REPORT_TEMPLATE.template
+    assert "Advisor merges" in text and "sousbot closeout" in text
+    assert "advisor's close-out report" in text
+    assert "comments identified by" not in text
+    assert "Use advisor charter comments" not in text
+
+
 def test_draft_report_uses_run_evidence_and_preserves_the_template():
     from sousbot.report import draft_report
 

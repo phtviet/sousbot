@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from sousbot import github
+from sousbot.advise import CHARTER_COMMENT
 from sousbot.codex_review import BOT, codex_comment_record
 from sousbot.report import draft_report
 from sousbot.state import RunStore
@@ -151,6 +152,23 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
                      f"{comment['file']}:{comment['line']} {comment['url']}; in run log: {logged}")
     if not codex_comments:
         lines.append("No Codex inline comments.")
+    lines += ["", "## Advisor merges", ""]
+    advisor_lines = []
+    for pr in prs:
+        number = pr["number"]
+        if not pr.get("merged_at") or not any(
+            n == number and source == f"issues/{number}/comments" and body.strip() == CHARTER_COMMENT
+            for n, source, body in evidence
+        ):
+            continue
+        if pr.get("merge_commit_sha") and any(
+            r.get("type") == "advisor_merge" and r.get("pr") == number
+            and r.get("merge_commit") == pr["merge_commit_sha"] for r in records
+        ):
+            advisor_lines.append(f"- #{number}: advisor merge; merge commit: {pr['merge_commit_sha']}")
+        else:
+            advisor_lines.append(f"- #{number}: charter comment without a runner merge record: counted as the owner's")
+    lines += advisor_lines or ["No advisor merges."]
     lines += ["", "## Owner questions", "", "What is your estimate of hands-on minutes?",
               "", "## Map issue proposal", "", f"- [ ] in real use? {real_use}", "",
               "Ask the owner to tick any earlier brief's box whose real-use check "
