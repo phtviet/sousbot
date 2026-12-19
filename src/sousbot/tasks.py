@@ -42,6 +42,7 @@ class Task:
     bootstrap: bool = False
     wide_reason: str | None = None
     pr_note: str | None = None
+    loosens_guard: bool = True
 
 
 @dataclass
@@ -97,6 +98,7 @@ def load_task_list(path: Path, stop_files: list[str] | None = None) -> TaskList:
             bootstrap=bool(t.get("bootstrap", False)),
             wide_reason=t.get("wide_reason"),
             pr_note=t.get("pr_note"),
+            loosens_guard=t.get("loosens_guard", True),
         )
         for t in data["tasks"]
     ]
@@ -160,6 +162,9 @@ def _check_task(
         value = task.get(key)
         if not isinstance(value, str) or not value.strip():
             errors.append(f"task {name}, field {key}: missing or empty")
+
+    if "loosens_guard" in task and not isinstance(task["loosens_guard"], bool):
+        errors.append(f"task {name}, field loosens_guard: must be true or false")
 
     if "pr_note" in task:
         note = task["pr_note"]

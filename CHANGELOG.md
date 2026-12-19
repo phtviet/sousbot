@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.17 - 2026-12-19
+
+- Read the optional task field `loosens_guard`, defaulting to true, and reject
+  non-boolean values.
+- Add `task advise` to record one advisor verdict per PR head with its git tree,
+  and `task advisor-void` to record a void and post its reason on the PR.
+  Verdict recording leaves the task stopped and does not post or merge.
+
 ## 0.1.16 - 2026-12-19
 
 - Apply decision 0082 to planner and interview BUSINESS questions and plan reviews:
