@@ -1,14 +1,13 @@
 # Advisor continuity notes
 
-<!-- Version: 2; brief 0009 close-out, from the outgoing advisor. -->
+<!-- Version: 3; brief 0010, R8. -->
 
-These are continuity notes for this repo, read in full at each session start.
+These are continuity notes for this repo, read in full at each run.
 They are edited rather than appended. They hold working practice, not rulings;
 durable rulings belong in decision records through the owner and planner. Use
-roles only, with no private names, personal paths or business details. At a
-close-out takeover read the close-out branch's copy. The outgoing advisor posts
-updated notes on the close-out PR for the owner to point the planner to; the
-planner checks naming and copies them as quoted data (decision 0079).
+roles only, with no private names, personal paths or business details. The
+in-session advisor returns updated notes at each close-out; the planner checks
+naming and copies them as quoted data (decision 0083). The advisor chat reads them.
 
 ## Current state
 

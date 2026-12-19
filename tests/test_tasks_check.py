@@ -293,8 +293,9 @@ def test_cli_bad_json(tmp_path: Path) -> None:
     assert "not valid JSON" in result.stdout
 
 
-def test_this_repos_task_list_passes() -> None:
-    result = run_check(ROOT / "docs" / "briefs" / "0001-tasks.json", ROOT)
+def test_current_briefs_task_list_passes() -> None:
+    # Archived go tasks can touch files protected by a later brief's stop rules.
+    result = run_check(ROOT / "docs" / "briefs" / "0010-tasks.json", ROOT)
     assert result.returncode == 0, result.stdout
     assert result.stdout.endswith("tasks OK\n")
 

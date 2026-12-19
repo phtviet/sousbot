@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.19 - 2026-12-19
+
+- Add the Fable advisor agent for stop-task, checkpoint and close-out reviews.
+  It posts stop-task verdicts and records them without merging or editing files.
+- Replace the advisor charter and update its handbook for runner merges,
+  checkpoint summaries and notes returned through the planner. Protect the new
+  advisor paths and allow published authors' names when citing their works.
+
 ## 0.1.18 - 2026-12-19
 
 - Test advisor-merge refusals for `loosens_guard` values `null`, `0` and `"false"`.
