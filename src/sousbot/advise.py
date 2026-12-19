@@ -1,6 +1,9 @@
-"""Record advisor verdicts and voids without merging, version 1."""
+"""Advisor verdicts, voids and charter-checked merges, version 2."""
 
 from __future__ import annotations
+
+import json
+from pathlib import Path
 
 from sousbot import github, gitops
 from sousbot.state import RunStore, atomic_write_json, iso, now
@@ -8,6 +11,146 @@ from sousbot.state import RunStore, atomic_write_json, iso, now
 
 class AdviseError(Exception):
     """The advisor command cannot be applied."""
+
+
+CHARTER_COMMENT = "Advisor under the charter: merged; loosens a guard: no"
+ADVISOR_FILES = {"docs/advisor.md", "docs/advisor-notes.md", "agents/advisor.md"}
+
+
+def merge_task(store: RunStore, task_id: str) -> None:
+    """Build the merge context from saved progress, never a working-tree task list."""
+    from sousbot.engine import Engine
+    from sousbot.stoplist import SousbotConfig
+    from sousbot.tasks import Task, TaskList
+
+    state = store.task_state(task_id) or {}
+    task = Task(task_id, "", "", [], [], "stop", "")
+    tasks = TaskList(Path(state.get("tasks_file") or "0000-tasks.json"), "", 0, [task])
+    engine = Engine(store.repo_root, tasks, task, store, SousbotConfig(),
+                    store.repo_root / (state.get("worktree") or f".sousbot/worktrees/{task_id}"), None)
+    advisor_merge(engine)
+
+
+def advisor_merge(engine) -> None:
+    """Check all charter conditions before any writes, then merge or recover, version 1."""
+    from sousbot import merge
+    from sousbot.brakes import stop_file_reason
+    from sousbot.state import parse_iso
+
+    state = engine.state()
+    errors = []
+    slug = github.repo_slug(engine.repo_root)
+    number = (state.get("pr") or {}).get("number")
+    pr = github.get_pr(slug, int(number)) if number else None
+    records = engine.store.read_log()
+    verdict = next((v for v in state.get("advisor_verdicts", [])
+                    if pr and v.get("head") == pr.head_sha), None)
+
+    def finish() -> None:
+        # Read GitHub's merge commit, including when the PUT answer was lost.
+        merged = github.gh_api(f"repos/{slug}/pulls/{number}")
+        if (not isinstance(merged, dict) or not github.PullRequest.from_api(merged).merged
+                or (merged.get("head") or {}).get("sha") != pr.head_sha
+                or not merged.get("merge_commit_sha")):
+            raise AdviseError("GitHub did not confirm the merged head and merge commit")
+        if not any(r.get("type") == "advisor_merge" and r.get("task") == engine.task_id
+                   and r.get("pr") == number and r.get("head") == pr.head_sha
+                   and r.get("merge_commit") == merged["merge_commit_sha"] for r in records):
+            if not verdict or not verdict.get("tree"):
+                raise AdviseError("cannot recover merge without the verdict's tree")
+            engine.store.append_log({"type": "advisor_merge", "task": engine.task_id,
+                                     "pr": number, "head": pr.head_sha, "tree": verdict["tree"],
+                                     "merge_commit": merged["merge_commit_sha"], "at": iso(now())})
+        merge._cleanup(engine, slug, github.PullRequest.from_api(merged))
+
+    if pr and pr.merged:
+        if not any(r.get("type") == "advisor_merge_attempt" and r.get("task") == engine.task_id
+                   and r.get("pr") == number and r.get("head") == pr.head_sha for r in records):
+            raise AdviseError("merged PR has no matching advisor_merge_attempt record")
+        finish()
+        return
+
+    if state.get("status") != "stopped" or not pr or pr.state != "open":
+        errors.append("task must be stopped with an open PR")
+    try:
+        path = Path(state.get("tasks_file") or "")
+        if not str(state.get("tasks_file") or ""):
+            raise ValueError("tasks_file is missing")
+        path = (engine.repo_root / path).resolve().relative_to(engine.repo_root.resolve())
+        approved = json.loads(gitops.git(engine.repo_root, "show", f"origin/main:{path.as_posix()}").stdout)
+        task = next((t for t in approved["tasks"] if t.get("id") == engine.task_id), {})
+        if task.get("level") != "stop" or task.get("loosens_guard") is not False:
+            errors.append("approved task must have level stop and loosens_guard false in origin/main")
+    except (gitops.GitError, OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(f"approved task level stop and loosens_guard false cannot be checked: {exc}")
+    if not verdict or verdict.get("verdict") != "merge":
+        errors.append("current PR head has no merge verdict")
+    if pr and any(v.get("head") == pr.head_sha for v in state.get("advisor_voids", [])):
+        errors.append("current head's advisor verdict is voided")
+    if pr:
+        try:
+            tree = gitops.tree_sha(engine.repo_root, pr.head_sha) if pr.head_sha else None
+        except (gitops.GitError, OSError):
+            tree = None
+        if not tree or not verdict or tree != verdict.get("tree") or tree != state.get("reviewed_tree"):
+            errors.append("PR head tree must equal verdict tree and reviewed_tree")
+    try:
+        if any(engine.load_handoff(stem)["door"] == "one-way" for stem in state.get("handoffs", [])):
+            errors.append("a handoff in this task has a one-way door")
+    except (OSError, ValueError, KeyError) as exc:
+        errors.append(f"handoffs cannot be checked: {exc}")
+    comments = []
+    if pr:
+        files = github.api_list(f"repos/{slug}/pulls/{number}/files")
+        own_files = ADVISOR_FILES.intersection(
+            path for f in files for path in (f["filename"], f.get("previous_filename")))
+        if own_files:
+            errors.append("PR changes advisor files: " + ", ".join(sorted(own_files)))
+        try:
+            errors.extend(merge.merge_checks(engine, state, pr))
+        except (OSError, ValueError, KeyError) as exc:
+            errors.append(f"merge checks cannot be read: {exc}")
+        ci, reason = github.ci_state(slug, pr.head_sha)
+        if ci != "passed":
+            errors.append(f"CI on the head has not passed: {reason}")
+        try:
+            age = (now() - parse_iso(state["pushed_at"])).total_seconds() if state.get("pushed_at") else 0
+            review, comments, _, _ = merge.codex_evidence(engine, state, slug, pr, age)
+            if review.status != "clean":
+                errors.append(f"Codex review is not clean or settled: {review.status}; {review.reason}")
+        except (ValueError, TypeError) as exc:
+            errors.append(f"Codex review cannot be checked: {exc}")
+    if reason := stop_file_reason(engine.repo_root):
+        errors.append(reason)
+    if state.get("brake"):
+        errors.append(f"task has an unresolved brake: {state['brake']}")
+    report = engine.store.path / "advisor" / f"{engine.task_id}-{pr.head_sha if pr else ''}.md"
+    try:
+        with report.open(encoding="utf-8") as saved:
+            if saved.readline().startswith("⚠ This agent switched to"):
+                errors.append("advisor report says the agent switched to another model")
+    except (OSError, UnicodeError):
+        errors.append("saved advisor report is missing or unreadable")
+    if errors:
+        raise AdviseError("\n".join(errors))
+
+    attempt = next((r for r in records if r.get("type") == "advisor_merge_attempt"
+                    and r.get("task") == engine.task_id and r.get("pr") == number
+                    and r.get("head") == pr.head_sha and r.get("at")), None)
+    if attempt is None:
+        attempt = {"type": "advisor_merge_attempt", "task": engine.task_id,
+                   "pr": number, "head": pr.head_sha, "at": iso(now())}
+        engine.store.append_log(attempt)
+    # Reuse exact comments since the verdict, including equal seconds on retries.
+    if not any(c.get("body") == CHARTER_COMMENT and c.get("created_at")
+               and parse_iso(c["created_at"]) >= parse_iso(verdict["at"]) for c in comments):
+        github.comment(slug, int(number), CHARTER_COMMENT)
+    result = github.gh_api(f"repos/{slug}/pulls/{number}/merge", method="PUT", payload={
+        "merge_method": "squash", "sha": pr.head_sha,
+        "commit_message": "Merged by the runner on the advisor's verdict"})
+    if not isinstance(result, dict) or not result.get("merged"):
+        raise github.GitHubError(f"merge refused: {result}")
+    finish()
 
 
 def record_verdict(

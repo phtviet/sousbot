@@ -95,7 +95,7 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
 
 
 def cmd_task_advise(args: argparse.Namespace) -> int:
-    from sousbot.advise import AdviseError, record_verdict, void_verdict
+    from sousbot.advise import AdviseError, merge_task, record_verdict, void_verdict
     from sousbot.github import GitHubError
     from sousbot.gitops import GitError
 
@@ -108,7 +108,10 @@ def cmd_task_advise(args: argparse.Namespace) -> int:
         print(f"no run has a task {args.id}")
         return 1
     try:
-        if args.task_command == "advise":
+        if args.task_command == "advisor-merge":
+            merge_task(store, args.id)
+            print(f"{args.id}: advisor merge finished")
+        elif args.task_command == "advise":
             record_verdict(store, args.id, args.verdict, head=args.head, reason=args.reason)
             print(f"{args.id}: advisor verdict {args.verdict} on {args.head}")
         else:
@@ -240,7 +243,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     task = commands.add_parser("task", help="run one task")
     task_commands = task.add_subparsers(
-        dest="task_command", required=True, metavar="{start,wait,decide,advise,advisor-void}"
+        dest="task_command", required=True, metavar="{start,wait,decide,advise,advisor-void,advisor-merge}"
     )
     advise = task_commands.add_parser("advise", help="record an advisor verdict without merging")
     advise.add_argument("id")
@@ -254,6 +257,10 @@ def build_parser() -> argparse.ArgumentParser:
     advisor_void.add_argument("--head", required=True)
     advisor_void.add_argument("--reason", required=True)
     advisor_void.set_defaults(func=cmd_task_advise)
+
+    advisor_merge = task_commands.add_parser("advisor-merge", help="merge on a recorded advisor verdict")
+    advisor_merge.add_argument("id")
+    advisor_merge.set_defaults(func=cmd_task_advise)
 
     decide = task_commands.add_parser(
         "decide", help="record a planner decision or an owner fix on a stopped open PR"

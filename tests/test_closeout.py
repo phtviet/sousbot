@@ -9,6 +9,42 @@ from sousbot import cli, github
 API_LIST = github.api_list
 
 
+@pytest.mark.parametrize("case", ["matching", "no_record", "wrong_commit", "quoted", "none"])
+def test_advisor_merges_require_exact_comment_and_merge_record(evidence, monkeypatch, case):
+    from sousbot.closeout import draft_closeout
+
+    root, path, _ = evidence
+    charter = "Advisor under the charter: merged; loosens a guard: no"
+    original = github.api_list
+
+    def api_list(endpoint, **kwargs):
+        items = original(endpoint, **kwargs)
+        if endpoint.endswith("pulls?state=all"):
+            for pr in items:
+                pr["merge_commit_sha"] = "merge-sha"
+        if endpoint.endswith("issues/1/comments") and case != "none":
+            return [{"body": f"Quoted: {charter}" if case == "quoted" else f"  {charter}\n"}]
+        return items
+
+    monkeypatch.setattr(github, "api_list", api_list)
+    if case in ("matching", "wrong_commit", "quoted"):
+        record = {"type": "advisor_merge", "pr": 1,
+                  "merge_commit": "other" if case == "wrong_commit" else "merge-sha"}
+        (root / ".sousbot/runs/brief-0002/run-log.jsonl").write_text(
+            json.dumps(record) + "\n", encoding="utf-8")
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    section = draft_closeout(root, path, "1.0.0").split("## Advisor merges\n")[1].split("\n## ")[0]
+    if case == "matching":
+        assert "#1" in section and "merge-sha" in section
+        assert "counted as the owner's" not in section
+    elif case in ("no_record", "wrong_commit"):
+        assert "#1" in section
+        assert "charter comment without a runner merge record: counted as the owner's" in section
+    else:
+        assert section.strip() == "No advisor merges."
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+
+
 def test_codex_inline_comments_include_all_attempts_and_log_status(evidence, monkeypatch):
     from sousbot.closeout import draft_closeout
     from sousbot.codex_review import BOT

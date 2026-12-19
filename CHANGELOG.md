@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.18 - 2026-12-19
+
+- Test advisor-merge refusals for `loosens_guard` values `null`, `0` and `"false"`.
+- Add `task advisor-merge` to recheck all eleven charter conditions against
+  approved tasks on origin/main and the current PR head before posting or merging.
+  Record attempts and confirmed merges, and recover interrupted merges without
+  repeating the charter comment.
+- Share merge checks with the existing runner path. Close-out attributes advisor
+  merges only when the charter comment and runner merge record agree, and the
+  report template takes advisor notes from the advisor's close-out report.
+
 ## 0.1.17 - 2026-12-19
 
 - Read the optional task field `loosens_guard`, defaulting to true, and reject
