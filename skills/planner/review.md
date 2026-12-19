@@ -1,6 +1,7 @@
 ## Checkpoints
 
 Before showing the owner anything that needs an answer, hold a checkpoint:
+- Brief start (the proposal-choices checkpoint in `start.md`).
 - Each interview question round.
 - The approval summary (brief and task list).
 - Each owner question during a build: a triage decision, a stall or brake the
@@ -30,7 +31,7 @@ Read this file at each checkpoint, including questions not named above.
    An interview round held before the brief is written has none.
    The command copies the named brief, task list, run log and state excerpt into
    the checkpoint folder; missing or refused paths must be resolved before review.
-3. For subagent-only checkpoints (interview rounds, build questions and
+3. For subagent-only checkpoints (brief start, interview rounds, build questions and
    change-course approvals), use:
    `sousbot review <checkpoint.md> --prepare-only`.
    For the approval summary and close-out, use `sousbot review <checkpoint.md>`
@@ -62,6 +63,14 @@ requires every report needed for that checkpoint. A missing reviewer is not a
 reviewer with no findings. A business dispute always goes to the owner with no default.
 Apply decision 0082 to BUSINESS questions, following the interview rules.
 Do not silently drop findings.
+An advisor finding the planner disputes goes to the owner with no default.
+
+After triage, read `advisor.md` from this skill's own folder. For brief start,
+interview rounds, approval and close-out only, save `triage.md` and run the advisor
+last, saving `review-advisor.md`. At approval and close-out show its summary
+word for word before the planner's own text, followed by any fixes made after it.
+The advisor supplements the reviews above; it does not review build questions or
+change-course approvals. Follow advisor.md's model-warning and owner-wait rules.
 
 ## What the owner sees
 
@@ -71,7 +80,7 @@ Fixes are listed so the owner can undo them. Include both views, evidence and
 options for disputes, and identify defaults and questions needing explicit answers.
 One reply covers everything: "as recommended" accepts the planner's side on
 defaulted disputes, and nothing is decided by silence. It does not default a
-business dispute or replace an explicit answer required by the table.
+business or advisor dispute or replace an explicit answer required by the table.
 "Show me the full review" shows the saved reports.
 
 Show `Review: no findings` only when every review the checkpoint needs has a saved report

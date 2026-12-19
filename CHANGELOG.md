@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.20 - 2026-12-20
+
+- Teach the planner to start fresh advisor reviews with model checks, save reports
+  unchanged, void warned verdicts and confirm the advisor model before merging.
+- Add advisor checkpoint summaries and close-out notes copied as quoted data,
+  replacing the old relay and PR-comment handoff for those reviews.
+
 ## 0.1.19 - 2026-12-19
 
 - Add the Fable advisor agent for stop-task, checkpoint and close-out reviews.

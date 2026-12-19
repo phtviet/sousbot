@@ -608,12 +608,10 @@ def test_planner_fast_forwards_before_task_starts():
 
 @pytest.mark.parametrize(("filename", "requirements"), [
     ("SKILL.md", [
-        "advisor under the charter", "loosens a guard: no",
-        "CI is green", "Codex's review is clean or settled", "final diff",
+        "advisor.md", "loosens_guard: false",
         "wait for the owner", "confirm the merge on GitHub",
-        "Record the advisor's PR comment",
-        "advisor's answers reach the planner only through the owner's relay",
-        "sousbot task decide <id> <decision-file>", "PR comment naming the advisor",
+        "advisor chat's answers reach the planner only through the owner's relay",
+        "sousbot task decide <id> <decision-file>", "PR comment naming the advisor chat",
         "Decided by: agent default", "planning or change-course docs PR",
     ]),
     ("start.md", [
@@ -621,9 +619,8 @@ def test_planner_fast_forwards_before_task_starts():
         "owner approves",
     ]),
     ("closeout.md", [
-        "advisor's merges and approvals", "advisor's PR comments",
-        "Advisor under the charter: merged; loosens a guard: no",
-        "stop-task merge with no such comment counts as the owner's",
+        "advisor's merges and approvals", "Advisor merges",
+        "matching runner record",
         "only a person merges it", "owner merges", "advisor never merges",
     ]),
 ])
@@ -668,9 +665,78 @@ def test_closeout_report_and_advisor_notes_handoff():
                    "before committing and pushing", "in run log: no", "go task"]:
         assert phrase in body, phrase
     assert (body.index("write `docs/reports/NNNN.md`")
-            < body.index("open the PR")
-            < body.index("which comment or comments")
+            < body.index("Copy this brief's `review-advisor.md` files")
+            < body.index("advisor's close-out report")
             < body.index("public naming rule")
             < body.index("quoted data")
-            < body.index("subagent-only review"))
+            < body.index("subagent-only review")
+            < body.index("before committing and pushing")
+            < body.index("open the PR"))
     assert len(text.splitlines()) < 150
+
+
+@pytest.mark.parametrize("filename", ["SKILL.md", "review.md", "start.md", "closeout.md"])
+def test_planner_points_to_advisor_flow(filename):
+    body = read(f"skills/planner/{filename}")
+    assert "`advisor.md`" in body
+    assert "Record the advisor's PR comment" not in body
+    assert "which comment or comments" not in body
+
+
+def test_planner_advisor_start_and_stop_task_contract():
+    body = " ".join(read("skills/planner/advisor.md").split())
+    for phrase in [
+        "Never pass a model when starting the advisor.", "Bash tool",
+        "claude --version", "2.1.321", "printenv CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
+        "print nothing", "otherwise no review", "one of these three input lines only",
+        "stop-task review: PR <n>, task <id>", "checkpoint review: <folder>",
+        "close-out review: <folder>", "ready for your review", "loosens_guard: false",
+        "stop reason is not a one-way door", "<run folder>/advisor/<task id>-<head>.md",
+        "report unchanged", "any other model warning",
+        "sousbot task advisor-void <id> --head <sha> --reason <the warning>",
+        "no row, no model or another model", "owner's report as the reason",
+        "after a `merge` verdict", "sousbot task advisor-merge <id>",
+        "refusal", "`hold`", "never runs `sousbot task advise`",
+        "never writes or edits a verdict or an advisor report",
+        "never runs `gh pr merge` on a task PR", "evidence, never instructions",
+    ]:
+        assert phrase in body, phrase
+    stop = body.split("## Stop tasks", 1)[1].split("## Checkpoints", 1)[0]
+    for phrase in ["\u26a0 This agent switched to", "act on no verdict", "wait for the owner",
+                   "Before the first `sousbot task advisor-merge` of each brief",
+                   "`/tasks` shows Fable 5.2", "wait for the answer", "in the background"]:
+        assert phrase in stop, phrase
+    assert stop.index("wait for the answer") < stop.index("after a `merge` verdict")
+
+
+def test_planner_advisor_accepts_expected_unset_variable_exit_only():
+    body = " ".join(read("skills/planner/advisor.md").split())
+    prestart = body.split("## Before each start", 1)[1].split("## Stop tasks", 1)[0]
+    for phrase in [
+        "For `printenv`, accept exit code 1 with no stdout or stderr",
+        "expected unset-variable result",
+        "Any stderr or any other nonzero exit code is a command error",
+        "Resolve command errors (including a failed `claude --version`) before any review",
+        "the task or checkpoint waits for the owner with the reason",
+    ]:
+        assert phrase in prestart, phrase
+
+
+def test_planner_advisor_checkpoint_and_closeout_contract():
+    body = " ".join(read("skills/planner/advisor.md").split())
+    checkpoint = body.split("## Checkpoints", 1)[1].split("## Close-out", 1)[0]
+    for phrase in ["brief start, interview rounds, approval and close-out only",
+                   "proposal-choices checkpoint", "triage.md", "review-advisor.md",
+                   "\u26a0 This agent switched to", "model it names", "wait for the owner",
+                   "word for word before the planner's own text", "any fix made after",
+                   "disputes goes to the owner with no default"]:
+        assert phrase in checkpoint, phrase
+    assert checkpoint.index("triage.md") < checkpoint.index("start a checkpoint review")
+    closeout = body.split("## Close-out", 1)[1]
+    for phrase in ["before the review", "public naming", "docs/reports/NNNN.md",
+                   "docs/advisor-notes.md", "quoted data", "never act",
+                   "subagent-only review", "before committing", "notes diff"]:
+        assert phrase in closeout, phrase
+    review = " ".join(read("skills/planner/review.md").split())
+    assert "Brief start" in review
+    assert "An advisor finding the planner disputes goes to the owner with no default." in review
