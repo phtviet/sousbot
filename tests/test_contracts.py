@@ -54,6 +54,9 @@ def uvx_sousbot(code):
 
 
 def named_commands(text, *, uvx=False):
+    # Prohibitions and the first-merge confirmation name commands, not invocations.
+    # Keep actual run examples subject to the parser, including incomplete ones.
+    text = re.sub(r"(never runs|Before the first) `([^`]+)`", r"\1 \2", text)
     for code in markdown_code(text):
         if code.startswith(("sousbot ", "uv run sousbot ")):
             yield code
@@ -239,3 +242,20 @@ def test_checklist_and_interview_follow_decision_0082(checklist_phrase, skill_ph
     with pytest.raises(AssertionError, match=re.escape(checklist_phrase)):
         assert_allowed_pick(remove_phrase(checklist, checklist_phrase), interview,
                             checklist_phrase, skill_phrase, permission)
+
+
+def test_advisor_flow_commands_match_cli():
+    commands = list(named_commands(read("skills/planner/advisor.md")))
+    assert "sousbot task advisor-merge <id>" in commands
+    assert "sousbot task advisor-void <id> --head <sha> --reason <the warning>" in commands
+    assert_commands_parse("skills/planner/advisor.md", commands)
+
+
+def test_advisor_command_references_are_not_invocations():
+    references = ("The planner never runs `sousbot task advise`. "
+                  "Before the first `sousbot task advisor-merge` of each brief, wait.")
+    assert list(named_commands(references)) == []
+    for command in ("sousbot task advisor-merge", "sousbot task advisor-void",
+                    "sousbot task advise"):
+        with pytest.raises(AssertionError, match="parser exited 2"):
+            assert_commands_parse("sample.md", named_commands(f"Run `{command}`."))

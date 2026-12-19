@@ -2,7 +2,8 @@
 
 At each checkpoint, read `review.md` relative to this skill's base directory.
 Review before showing any question needing an answer, including proposal choices,
-interview rounds and the approval summary. The approval summary needs both reviewers.
+interview rounds and the approval summary. The approval summary needs both reviewers
+and then the advisor under `advisor.md` from this skill's own folder.
 
 Ask once per session: "Is effort set to high?" and accept the answer. If run.md or
 another planning step already asked, reuse the answer instead of asking again.
@@ -22,6 +23,8 @@ in chat as a table with columns: number, kind, title, recommendation. Use
 If the number returned equals the limit, tell the owner the list may be incomplete.
 Do not present it as complete or request review until all proposals are retrieved.
 Take a one-line answer, for example "technical as recommended; #44 into this brief".
+Before showing the proposal choices, run the brief-start checkpoint through
+`review.md` and then `advisor.md`, including when no proposals are open.
 Wait for the owner's review; silence is not agreement. Apply the answer on GitHub:
 
 - For kept issues, use `gh issue edit <number> --remove-label proposed`.
@@ -52,6 +55,8 @@ and say why. At this brief's close-out, ask the owner to tick the earlier box.
    budget, and every checker warning. Explain that the planner opens the documentation
    close-out PR after delivery, without worker runs. Mark each stop task
    `loosens a guard: yes` or `loosens a guard: no`; the owner approves these markings.
+   Run the approval checkpoint and follow `advisor.md`: show its summary word for word
+   before the planner's own text, then list any fixes made after that review.
    Ask for one explicit approval
    covering both the brief and task list. Validation or silence is not approval.
    Wait for that approval; corrections go into both drafts and the revised summary.
