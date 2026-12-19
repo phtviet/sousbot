@@ -189,6 +189,33 @@ def test_each_gate_refuses_without_writes(eligible, fake_gh, case, expected):
                for c in fake_gh.calls())
 
 
+@pytest.mark.parametrize("raw_guard", ["null", "0", '"false"'])
+def test_non_boolean_guard_refuses_without_writes(eligible, fake_gh, monkeypatch, capsys, raw_guard):
+    from sousbot import cli
+
+    engine = eligible[0]
+
+    def git(root, *args, **kwargs):
+        assert args == ("show", "origin/main:0001-tasks.json")
+        return SimpleNamespace(stdout=(
+            '{"tasks":[{"id":"a","level":"stop","loosens_guard":' + raw_guard + '}]}'))
+
+    monkeypatch.setattr(gitops, "git", git)
+    monkeypatch.setattr(cli, "find_repo_root", lambda root: engine.repo_root)
+    monkeypatch.setattr(cli, "find_store_for_task", lambda root, task: engine.store)
+    before = {p.relative_to(engine.store.path): p.read_bytes()
+              for p in engine.store.path.rglob("*") if p.is_file()}
+    with pytest.raises(SystemExit) as exc:
+        main(["task", "advisor-merge", "a"])
+    assert exc.value.code == 1
+    assert capsys.readouterr().out.strip() == (
+        "advisor command refused: approved task must have level stop and loosens_guard false in origin/main")
+    assert {p.relative_to(engine.store.path): p.read_bytes()
+            for p in engine.store.path.rglob("*") if p.is_file()} == before
+    assert all(c["method"] == "GET" or (c["path"] == "graphql" and "mutation" not in c["payload"]["query"])
+               for c in fake_gh.calls())
+
+
 def test_lists_multiple_failed_conditions(eligible):
     eligible[0].update(status="running", brake="budget", last_recheck={})
     eligible[3].unlink()
