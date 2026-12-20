@@ -93,7 +93,7 @@ def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> s
         level_note = f" One-way door set by the {label}."
     lines.append(f"- Level: {level}." + level_note
                  + (f" Stop files changed: {', '.join(stop_files)}." if stop_files else ""))
-    blast = last_maker["blast_radius"] if last_maker else "Unknown."
+    blast = " ".join(_unique([h["blast_radius"] for h in makers])) if makers else "Unknown."
     lines += ["", f"Door: {door}", f"Blast radius: {blast}", "", "## Suggested follow-ups", ""]
     follow_ups = _unique(
         [f for h in handoffs for f in h["follow_ups"]]

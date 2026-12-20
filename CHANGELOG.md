@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.24 - 2026-12-21
+
+- Fetch the approved task list before advisor verdicts and merges, share charter
+  eligibility checks, and verify the merge commit message before recording recovery.
+- Build the PR blast radius from every builder and fixer handoff in branch order.
+- Add `task post-review` for verbatim owner reviews and `task planner-view` for
+  saved planner views, with folder checks and SHA-256 evidence in the run log.
+
 ## 0.1.23 - 2026-12-21
 
 - Plan brief 0011, the advisor's remaining duties in the planner session: brief and
