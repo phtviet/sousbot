@@ -72,10 +72,11 @@ Real-use check: brief 0012's run, gathered by the planner, judged by the owner. 
    prompts. Each advisor build-time decision is in the run log and on the PR (or, with
    no PR, in the run log); each reviewer prompt after it lists it; any finding with
    `advisor_decision` above 0 reached the owner with both views; each build question
-   whose `planner-view.md` differs from the advisor's answer reached the owner with
-   both views; each irreversible technical question reached the owner with what cannot
-   be undone; each question whose answer would accept or defer a finding from the
-   runner's Codex reviewer or from Codex on GitHub reached the owner with the
+   has a `planner_view` run-log record made before the advisor started, whose SHA-256
+   matches the saved planner view, and each one whose planner view differs from the
+   advisor's answer reached the owner with both views; each irreversible technical
+   question reached the owner with what cannot be undone; each question whose answer
+   would accept or defer a finding from the runner's Codex reviewer or from Codex on GitHub reached the owner with the
    advisor's recommendation. Fails on any decision missing from those places, or any
    of those reaching the owner otherwise or not at all.
 4. **Brakes, by drill.** Once in brief 0012, the owner puts a STOP file in the repo
@@ -235,9 +236,16 @@ finding goes to the owner, while a decision to fix stays with the advisor.
   At approval (2026-12-21) the owner kept t04 whole, with one condition: if t04's
   reviewer still raises a P1 after the first fix round, the planner stops and tells
   the owner before starting another round, so t04 can be split then rather than use
-  up the fix rounds.
-  Task ids follow the run order: the interview's tasks 4 (charter, agent, handbook),
-  5 (skills) and 6 (advisor decisions recorded and checked) are t06, t05 and t04.
+  up the fix rounds. Task ids follow the run order: the interview's tasks 4
+  (charter, agent, handbook), 5 (skills) and 6 (advisor decisions recorded and
+  checked) are t06, t05 and t04.
+- **Before merging the planning PR (2026-12-21), after the outside chat's read:**
+  the advisor must not see the planner's view before it answers a build question.
+  The planner writes its view first, keeps it outside the folder the advisor is
+  given, and records its SHA-256 in the run log before starting the advisor. The
+  build-question folder holds the question, the evidence copies and that task's
+  state and run-log entries only. After the advisor answers, the planner compares the
+  two, and a difference comes to the owner with both views (R5, R14, R15).
 - **Accepted as recommended (round 2): T6, T8, T9, T10** (the field rules, task t04,
   the task list and order, the two new advisor input lines and the report field).
 - **The real-use check and serious-harm list** above are the owner's, confirmed on
@@ -254,11 +262,14 @@ None: the advisor's TECHNICAL powers start with brief 0012.
 ### Agent defaults
 Chosen by the planner, not the owner; the owner approves them with the brief and may
 change any of them.
-- **Command name (R5):** `sousbot task post-review <id> <file>`.
+- **Command names (R5):** `sousbot task post-review <id> <file>` and `sousbot task
+  planner-view <id> <file>`.
 - **Field names (R9, R10):** `decided_by`, `advisor_reason`, `advisor_rejected`,
   `advisor_report`; on findings, `advisor_decision` (0 for none).
-- **Folder names (R14, R15):** `.sousbot/planner/build-questions/<task>-q<n>/` with
-  `planner-view.md`; the planner saves the advisor's answers at
+- **Folder names (R14, R15):** `.sousbot/planner/build-questions/<task>-q<n>/` for
+  the advisor's input; the planner's view at
+  `.sousbot/planner/planner-views/<task>-q<n>.md`, outside it; the planner saves the
+  advisor's answers at
   `<run folder>/advisor/<task>-q<n>.md` and owner-held reviews at
   `<run folder>/advisor/<task>-owner-review.md`.
 - **Report field (R12):** "Owner's relay minutes" becomes "Owner's outside-chat
@@ -323,6 +334,10 @@ For agents: build and review against this.
    under the run folder's `advisor/` folder. It appends an `advisor_review_posted`
    run-log record with the task, PR, file name and the file's SHA-256. It records no
    verdict.
+   **`sousbot task planner-view <id> <file>`** appends a `planner_view` run-log record
+   with the task, the file name, the file's SHA-256 and the time. It refuses, writing
+   nothing, when the file is missing or empty, or is not under
+   `.sousbot/planner/planner-views/`. It reads nothing else and posts nothing.
 
 **Decision fields (t02, #176)**
 
@@ -431,13 +446,17 @@ For agents: build and review against this.
       names a brief's Advisor decisions or a planning or change-course PR.
 14. **Build questions in the planner's flow (Q3 B, Q7 (b), addition 2).**
     `skills/planner/SKILL.md`: the relay paragraph is replaced. A reversible TECHNICAL
-    question that would go to the owner goes to the advisor (R15) after the planner
-    writes `planner-view.md`; the planner records the answer with `sousbot task
-    decide` and `decided_by: advisor`. It goes to the owner instead, with the advisor's
-    recommendation, when it is BUSINESS or unsure, changes a guard, the charter or a
-    one-way door, cannot be undone (with a plain statement of what cannot be undone),
-    would accept or defer a finding from the runner's Codex reviewer or from Codex on
-    GitHub, or when the planner's and the advisor's answers differ (both views). A
+    question that would go to the owner goes to the advisor (R15). The advisor must
+    not see the planner's view before it answers: the planner first writes its own
+    answer at `.sousbot/planner/planner-views/<task>-q<n>.md`, outside the folder the
+    advisor is given, and records its SHA-256 with `sousbot task planner-view` (R5)
+    before starting the advisor. After the advisor answers, the planner compares the
+    two; a difference goes to the owner with both views. Otherwise the planner records
+    the answer with `sousbot task decide` and `decided_by: advisor`. It goes to the
+    owner instead, with the advisor's recommendation, when it is BUSINESS or unsure,
+    changes a guard, the charter or a one-way door, cannot be undone (with a plain
+    statement of what cannot be undone), or would accept or defer a finding from the
+    runner's Codex reviewer or from Codex on GitHub. A
     triage holding a finding with `advisor_decision` above 0 goes to the owner with
     both views. The owner reverses a build-time decision before the merge through an
     owner fix round or the answer to the pending question, and after the merge
@@ -461,11 +480,12 @@ For agents: build and review against this.
       merge recommendation, except under the carve-out (findings and what to read
       only). It posts nothing and never runs `sousbot task advise`;
     - `build question: <folder>`: the folder is
-      `.sousbot/planner/build-questions/<task>-q<n>/` and holds the question, copies
-      of its evidence, that task's entries copied from `state.json` and the run log,
-      and `planner-view.md`. The advisor may also read that task's files in the run
-      folder (`handoffs/<task>-*`, `decisions/<task>-*`, `workers/<task>-*`) and the
-      task's worktree, with Read, Grep and Glob only, running no command there. It
+      `.sousbot/planner/build-questions/<task>-q<n>/` and holds only the question,
+      copies of its evidence, and that task's entries copied from `state.json` and the
+      run log. The advisor may also read that task's files in the run folder
+      (`handoffs/<task>-*`, `decisions/<task>-*`, `workers/<task>-*`) and the task's
+      worktree, with Read, Grep and Glob only, running no command there. It never
+      reads `.sousbot/planner/planner-views/` or any other planner file. It
       returns a decision with its reason and rejected option, or, for a question it
       may not decide, a recommendation. For a brake it returns one recommendation and
       decides nothing; it refuses a folder whose brake is `secret`.
@@ -519,9 +539,11 @@ For agents: build and review against this.
   normally triages reviewer findings.
 - **Owner reviews posted by the planner (R5)** over the advisor posting: the runner's
   scrub applies, and the advisor's GitHub writes stay as they are.
-- **Build questions in a planner folder with the planner's view first (R15):** the
-  advisor reads fixed inputs and the planner cannot shape its view afterwards; a
-  difference is visible.
+- **Build questions with the planner's view written first and kept apart (R5, R14,
+  R15):** the advisor reads fixed inputs that do not include the planner's view, so
+  its answer is independent; the view's SHA-256 in the run log, recorded before the
+  advisor starts, shows the planner did not change its view afterwards; a difference
+  is visible. (Owner's change before merging the planning PR.)
 - **t04 separate from t02:** together about fifteen files across two concerns.
 
 ### Constraints for the future
@@ -544,7 +566,10 @@ For agents: build and review against this.
   fetch is the one `task advise` checks; a failed fetch refuses.
 - **R5:** `tests/test_advise.py`: the comment equals the fixed line plus the file's
   text with the home folder scrubbed; each refusal posts nothing; one
-  `advisor_review_posted` record with the file's SHA-256.
+  `advisor_review_posted` record with the file's SHA-256. `task planner-view`
+  appends one `planner_view` record with the file's SHA-256, and refuses a missing
+  or empty file and a file outside `.sousbot/planner/planner-views/`, writing
+  nothing.
 - **R6:** a test per decision type showing a refused field (named in the error) and a
   delivered one; an owner fix's `ruling` in the fixer's prompt; an unknown key inside
   a `changes` item refused; `tests/test_plugin.py` pins the field names in
@@ -571,12 +596,16 @@ For agents: build and review against this.
 - **R13, R14:** `tests/test_plugin.py` and `tests/test_contracts.py` pin the new
   skill wording; `tests/test_review.py` shows the prompt names "Advisor decisions";
   `tests/test_decisions.py` accepts `advisor` and still refuses other values.
-- **R14 (brakes):** `tests/test_plugin.py` pins the brake flow (folder, `build
-  question` line, saved answer, no advisor on a `secret` brake) in the planner skill
-  file that holds it.
+- **R14 (build questions and brakes):** `tests/test_plugin.py` pins, in the planner
+  skill file that holds them, the planner's view written at
+  `.sousbot/planner/planner-views/<task>-q<n>.md` outside the advisor's folder,
+  `sousbot task planner-view` run before the advisor starts, the comparison after
+  its answer, and the brake flow (folder, `build question` line, saved answer, no
+  advisor on a `secret` brake).
 - **R15 to R17:** `tests/test_plugin.py`: the agent names five input lines and the
-  read limits; `tests/test_advisor_doc.py`: the Checkpoint review and Summaries
-  sections carry R17's four points; the charter quotes match, the relay
+  read limits, including that it never reads `.sousbot/planner/planner-views/`;
+  `tests/test_advisor_doc.py`: the Checkpoint review and Summaries sections carry
+  R17's four points; the charter quotes match, the relay
   sentences are gone from AGENTS.md and the handbook, the new sections exist.
 - **R18:** `tests/test_decisions.py` passes on the new records and supersede pairs.
 
