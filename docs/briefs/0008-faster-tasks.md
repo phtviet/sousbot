@@ -1,4 +1,4 @@
-Status: Done | Version: 0.1.7 | Task PRs: #145, #146, #147, #148, #149, #150 | Real use: confirmed 2026-12-18 (part 2 inconclusive)
+Status: Done | Version: 0.1.7 | Task PRs: #145, #146, #147, #148, #149, #150 | Real use: confirmed 2026-12-18; part 2 met on brief 0010's run (decision 0087)
 
 # Brief: faster tasks
 

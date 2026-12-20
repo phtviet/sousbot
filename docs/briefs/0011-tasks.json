@@ -1,0 +1,161 @@
+{
+  "brief": "docs/briefs/0011-advisor-duties-in-session.md",
+  "worker_run_budget": 24,
+  "tasks": [
+    {
+      "id": "t01-advisor-merge-fixes",
+      "goal": "Fix #172 and add the review-post command, exactly as the brief's R1 to R5 say. R1: `sousbot task advisor-merge` runs `git fetch origin main` before reading the approved task list from origin/main and refuses, posting nothing, if the fetch fails. R2: recovery of an already merged PR writes an `advisor_merge` record only when the merge commit's message (from GitHub's commit for `merge_commit_sha`) contains 'Merged by the runner on the advisor's verdict'; otherwise it records nothing and prints that the PR was merged outside the advisor path. R3: the PR description's `Blast radius:` line in src/sousbot/prbody.py is built from every maker handoff on the branch, de-duplicated in first-seen order. R4: `sousbot task advise` runs its own `git fetch origin main` (refusing if it fails) and refuses (exit 1, nothing written) a verdict on a task whose approved entry on origin/main is not level stop with loosens_guard false, that has a one-way handoff in any round, or whose PR changes docs/advisor.md, docs/advisor-notes.md or agents/advisor.md, naming each failed check; share the checks with advisor-merge rather than copying them. R5: new `sousbot task post-review <id> <file>` posts one PR comment whose body is the fixed first line 'Advisor review for the owner (no verdict), posted by the planner as a verbatim copy', a blank line, then the file's text byte for byte apart from the runner's existing home-folder scrub; it refuses, posting nothing, when the task has no PR, the file is missing or empty, or the file is not under the run folder's advisor/ folder; it appends one `advisor_review_posted` run-log record with task, PR, file name and the file's SHA-256, and records no verdict. Also R5: new `sousbot task planner-view <id> <file>` appends one `planner_view` run-log record with task, file name, the file's SHA-256 and time; it refuses, writing nothing, when the file is missing or empty or not under .sousbot/planner/planner-views/; it posts nothing. Bump the version to 0.1.24 with a CHANGELOG entry.",
+      "done_when": "tests/test_advisor_merge.py covers R1 (a task list changed on the remote after the last fetch is the one checked; a failed fetch refuses with nothing posted) and R2 (an attempt record followed by a manual merge with another message records nothing and prints the outside-path line; the advisor's message completes the record); tests/test_pr_step.py shows a builder's and a test-only fixer's blast radius both in the line; tests/test_advise.py shows each of R4's three checks refusing alone, writing nothing and naming the check, a task list changed on the remote after the last fetch being the one checked, a failed fetch refusing, and R5's comment body, each refusal posting nothing, and one record with the SHA-256, and `task planner-view` writing one planner_view record with the SHA-256 and refusing a missing or empty file and a file outside .sousbot/planner/planner-views/ with nothing written; tests/test_merge.py passes unchanged; the full suite passes.",
+      "files": [
+        "src/sousbot/advise.py",
+        "src/sousbot/prbody.py",
+        "src/sousbot/cli.py",
+        "tests/test_advisor_merge.py",
+        "tests/test_advise.py",
+        "tests/test_pr_step.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task, loosens a guard: yes (it changes merge rules the advisor acts under). The owner merges, after the outside chat's review (brief 0011, owner decision B1)."
+    },
+    {
+      "id": "t02-decision-fields",
+      "goal": "Make `sousbot task decide` use or refuse every field, exactly as the brief's R6 says (#176). In src/sousbot/engine.py `_decision_changes`, check each decision against R6's table of allowed fields per type (triage fix, accept, retry, stop, owner question, owner fix) before any change, refusing with a DecisionError that names the field for any other field, any field of the wrong type, and any unknown key inside an owner fix's `changes` item; nothing is written on a refusal. `retry` requires a non-empty `ruling`; `stop` requires a non-empty `reason`; `reason` on a triage fix is allowed only when findings are deferred on a Codex triage, and on `accept` only on a Codex triage, where it is required. An owner fix takes its guidance from `ruling` (no longer `reason`) and passes it to the fixer. Update the `task decide` help text in src/sousbot/cli.py. In skills/planner/SKILL.md name the allowed fields for each decision type, and add that a ruling that prescribes how to fix quotes the contract line the fix must satisfy; keep the file under 150 lines. Bump the version to 0.1.25 with a CHANGELOG entry.",
+      "done_when": "tests/test_decide_fields.py (new) has, for each of the six decision types, a test showing a refused field named in the error with nothing written, and a test showing each allowed field delivered (into the fixer's or builder's prompt, the stop reason, the owner question, the Codex thread reply or the PR body's later findings); a test shows an owner fix's `ruling` in the fixer's prompt and an owner fix with `reason` refused; a test shows an unknown key inside a `changes` item refused; tests/test_plugin.py pins the field names in skills/planner/SKILL.md; existing decision tests are updated only where they used a now-refused field; the full suite passes.",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/cli.py",
+        "skills/planner/SKILL.md",
+        "tests/test_decide_fields.py",
+        "tests/test_engine.py",
+        "tests/test_notify_resume.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t01-advisor-merge-fixes"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t03-codex-request",
+      "goal": "Request a missing Codex review once per head, exactly as the brief's R7 and R8 say (#177, option C as amended). In src/sousbot/merge.py step_merge, for a stop task (level stop or a one-way handoff) whose Codex review on the current head is absent, failed or timed out, post the comment `@codex review` once for that head, append a `codex_request` run-log record (task, PR, head, time), store the request in task state and keep waiting instead of stopping; never post a second request for a head that has one. In src/sousbot/codex_review.py, while a request is pending on the head, measure the wait from the request's time, count a Codex marker when its commit_sha is the head and its last-updated time is after the request, count review comments and reactions created after the request, and ignore an earlier failed or timed-out state on that head; the filter applies only to evidence that a review started or completed, so unresolved Codex findings on the head from before the request still count until settled. A clean review then stops the task as today with Codex reviewed; findings go to triage as today; a new failed marker after the request stops the task at once with 'Codex review failed after a request' in its reason; with no review 30 minutes after the request the task stops with 'no Codex review after a request' in its reason. Go tasks are unchanged. Bump the version to 0.1.26 with a CHANGELOG entry.",
+      "done_when": "tests/test_merge.py and tests/test_codex_review.py show: absent, failed and timed-out reviews on a stop task each post exactly one request and log one record; no second request on the same head across resumed steps; a marker edited after the request reads clean; an earlier failed marker is ignored after the request; a Codex P1 posted before a failed review still blocks after a request and a later clean marker; a new failed marker after the request stops at once with its reason; 30 minutes after the request with no review the task stops with the new reason; a go task with no review merges as before; existing merge tests pass; the full suite passes.",
+      "files": [
+        "src/sousbot/merge.py",
+        "src/sousbot/codex_review.py",
+        "tests/test_merge.py",
+        "tests/test_codex_review.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-decision-fields"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task, loosens a guard: yes (a merge-step rule). The owner merges, after the outside chat's review. After this merges, the planner edits the map issue's line on who triggers Codex's review (owner decision)."
+    },
+    {
+      "id": "t04-advisor-decisions",
+      "goal": "Record advisor decisions and check them, exactly as the brief's R9 to R12 say. R9: decisions may carry decided_by (planner, advisor or owner; default planner; any other value refused); with decided_by advisor they must carry non-empty advisor_reason, advisor_rejected and advisor_report; without it any advisor_* field is refused; decided_by advisor is refused on accept and on a triage fix that defers Codex findings; add these four fields to t02's per-type allowed lists; the run log's decision record holds the decision's text fields, decided_by and, for an advisor decision, its reason, rejected option and report path. R10: the reviewer prompt in src/sousbot/prompts.py gains 'Advisor decisions on this task', each advisor decision so far numbered from 1 with its text, reason and rejected option, and the instruction to report a finding with advisor_decision set to N at any priority when it disagrees with decision N; each finding in src/sousbot/schemas/worker-output.v1.json and the handoff schema gains a required integer advisor_decision, 0 meaning none, and builder and fixer prompts say to use 0; a number naming no decision is kept and treated as a disagreement, never an invalid handoff; save each reviewer prompt as workers/<task>-reviewer-NN.prompt.md in the run folder. R11: `sousbot task decide` refuses every decision but owner and stop on a triage holding a finding with advisor_decision above 0, whoever decides, until an owner question has been recorded on that triage; then the owner's answer is recorded as fix, accept or stop as today. R12: when the task has a PR, `task decide` posts a PR comment with an advisor decision's text, reason and rejected option (no run-folder path) through the home-folder scrub before recording it, and refuses with nothing recorded if the comment fails; the PR description gains an 'Advisor decisions' section rebuilt at each push; the close-out report template in src/sousbot/report.py gains a section listing every advisor decision with its reason and rejected option from the run log, and 'Owner's relay minutes' becomes 'Owner's outside-chat minutes'. Bump the version to 0.1.27 with a CHANGELOG entry.",
+      "done_when": "Tests show: an advisor decision without advisor_reason, advisor_rejected or advisor_report is refused with nothing written; an advisor_* field without decided_by advisor, an unknown decided_by value, and decided_by advisor on accept or on a fix that defers Codex findings are each refused; a failed PR comment refuses with nothing recorded; existing engine tests whose reviewer output lacks advisor_decision are updated; the run-log record holds the text fields; the reviewer prompt lists advisor decisions and is saved in the run folder; a finding with advisor_decision 0 behaves as today; one above 0 blocks every decision but owner and stop until an owner question, then allows the answer; an unknown N is kept and treated as a disagreement, not an invalid handoff; the PR comment carries text, reason and rejected option and no run-folder path; the PR body's section is rebuilt at a push; the report template lists advisor decisions and names outside-chat minutes (tests/test_report.py); a worker output without advisor_decision on a finding fails schema validation; the full suite passes.",
+      "files": [
+        "src/sousbot/engine.py",
+        "src/sousbot/prompts.py",
+        "src/sousbot/prbody.py",
+        "src/sousbot/report.py",
+        "src/sousbot/schemas/worker-output.v1.json",
+        "src/sousbot/schemas/handoff.v1.json",
+        "tests/test_decide_fields.py",
+        "tests/test_engine.py",
+        "tests/test_worker.py",
+        "tests/test_pr_step.py",
+        "tests/test_report.py",
+        "tests/test_handoff.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-decision-fields",
+        "t03-codex-request"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "wide_reason": "Recording, showing and checking one decision field spans the engine, prompts, schemas, PR body and report with a test file each; splitting would leave the field half-checked between PRs.",
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task by the owner's choice (none of its files is a stop file), loosens a guard: yes (owner decision Q9 (a)): it adds the check on the advisor's decisions. The owner merges, after the outside chat's review; nothing in this brief merges through the advisor."
+    },
+    {
+      "id": "t05-planner-skills",
+      "goal": "Teach the planner and the interview the advisor's new duties, exactly as the brief's R13 and R14 say. skills/interview/SKILL.md: TECHNICAL interview questions are decided by the advisor in its checkpoint review and recorded under the brief's 'Advisor decisions'; a round with no BUSINESS question does not stop for the owner; durable advisor decisions use `Decided by: advisor`; for a BUSINESS question that takes a recommendation the owner sees the advisor's, the planner's blind pick stays in its verdict, and where they differ both views go with no default; options-first questions carry no pick from either until the owner answers; a guard, charter or one-way question goes to the owner whatever its label. skills/to-brief/SKILL.md: the template gains '### Advisor decisions' after '### Owner decisions'. skills/planner/start.md: the approval summary lists what still needs the owner, then each advisor decision with its reason and rejected option. skills/planner/review.md: the advisor decides TECHNICAL interview questions; a Codex plan-review finding against an advisor decision goes to the owner with both views at any priority; build questions go to the advisor under advisor.md. skills/planner/SKILL.md: replace the relay paragraph with R14's build-question flow (the planner's view written first at .sousbot/planner/planner-views/<task>-q<n>.md, outside the folder the advisor is given, and recorded with `sousbot task planner-view` before the advisor starts; the comparison after the advisor answers, a difference going to the owner with both views; `task decide` with decided_by advisor; the cases that go to the owner instead; disagreements with both views; the reversal routes) and R14's brake flow (on a brake other than secret, build the folder with the brake's record and the runner's allowed actions, start the `build question` line, save the answer at <run folder>/advisor/<task>-q<n>.md and show the recommendation before the owner decides; never start the advisor on a secret brake), replacing 'For a budget/STOP brake wait for the owner to resolve it'; if SKILL.md nears 150 lines, put the build-question and brake flow in a new skills/planner/build-questions.md with a pointer rather than trimming existing rules. skills/planner/closeout.md: the report lists every advisor decision with its reason and rejected option in plain words. src/sousbot/review.py: the plan-review prompt asks Codex to check each entry in the brief's 'Advisor decisions' section, by name. tests/test_decisions.py: accept `Decided by: advisor` with a Source naming a brief's Advisor decisions or a planning or change-course PR, still refusing other values. Keep every skill file under 150 lines. Bump the version to 0.1.28 with a CHANGELOG entry.",
+      "done_when": "tests/test_plugin.py and tests/test_contracts.py pin R13's and R14's wording, including the planner's view kept outside the advisor's folder and recorded with `sousbot task planner-view` before the advisor starts, and the brake flow, in each named skill file and no longer find the relay paragraph or 'For a budget/STOP brake wait for the owner to resolve it' in skills/planner/SKILL.md; tests/test_review.py shows the prompt names 'Advisor decisions'; tests/test_decisions.py accepts `advisor` and refuses other values; every skill file is under 150 lines; the full suite passes.",
+      "files": [
+        "skills/interview/SKILL.md",
+        "skills/to-brief/SKILL.md",
+        "skills/planner/start.md",
+        "skills/planner/review.md",
+        "skills/planner/SKILL.md",
+        "skills/planner/closeout.md",
+        "skills/planner/build-questions.md",
+        "src/sousbot/review.py",
+        "tests/test_decisions.py",
+        "tests/test_plugin.py",
+        "tests/test_contracts.py",
+        "tests/test_review.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t04-advisor-decisions"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "wide_reason": "The advisor's new duties must read the same in the interview, brief template, approval, review, build and close-out skills and the plan-review prompt, which tests pin together.",
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task, loosens a guard: yes (it gives the advisor TECHNICAL decisions in the planner's flow). The owner merges, after the outside chat's review."
+    },
+    {
+      "id": "t06-charter-and-advisor",
+      "goal": "Change the charter, the advisor agent and the handbook, exactly as the brief's R15 to R17 say. agents/advisor.md accepts five input lines: the three it has, `owner review: PR <n>, task <id>` (findings, what the owner should read, then a merge recommendation except under the carve-out; posts nothing; never runs `sousbot task advise`) and `build question: <folder>` (R15's folder, which holds only the question, evidence copies and that task's state and run-log entries; read limits, including never reading .sousbot/planner/planner-views/ or any other planner file; returns; a brake gets one recommendation and no decision; a secret brake is refused); bump its version comment. AGENTS.md's Advisor charter: 'The advisor may' adds R16's four powers; delete the sentence that the advisor chat keeps technical answers and brake rulings until brief 0011; the Rulings bullet loses its relay sentences and says durable advisor decisions become decision records only through a planning or change-course docs PR, as `Decided by: advisor`, keeping the sentence on report notes and continuity notes; keep 'It keeps `docs/advisor-notes.md`' and delete 'the advisor chat reads them'. docs/advisor.md: quote the new charter word for word, add sections for owner reviews, build questions and brakes, drop 'The advisor chat until brief 0011'; its Checkpoint review section says the advisor returns, for each TECHNICAL interview question, a decision with its reason and rejected option, writes the one recommendation on each BUSINESS question that takes one, treats a question as BUSINESS when unsure, and passes guard, charter and one-way questions to the owner; its Summaries section says the approval summary lists what still needs the owner, then each advisor decision with its reason and rejected option. docs/advisor-notes.md: the model-switch line names both routes (`/config` 'Ask each time', or the desktop app's toggle set to off). skills/planner/advisor.md: how the planner starts each new line, saves each report unchanged, posts owner reviews with `sousbot task post-review`, never starts the advisor on its own files, and checks that a report under the carve-out has no recommendation; keep it under 150 lines. Bump the version to 0.1.29 with a CHANGELOG entry.",
+      "done_when": "tests/test_plugin.py shows the agent names five input lines, the read limits (including never reading .sousbot/planner/planner-views/) and the 'never' rules, and skills/planner/advisor.md names both new lines and `sousbot task post-review`; tests/test_advisor_doc.py shows the handbook's charter quotes match AGENTS.md, the relay sentences are gone from AGENTS.md and the handbook, the 'The advisor chat until brief 0011' section is gone, the new sections exist, and the Checkpoint review and Summaries sections carry the four points above; the full suite passes.",
+      "files": [
+        "AGENTS.md",
+        "agents/advisor.md",
+        "docs/advisor.md",
+        "docs/advisor-notes.md",
+        "skills/planner/advisor.md",
+        "tests/test_advisor_doc.py",
+        "tests/test_plugin.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t05-planner-skills"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task, loosens a guard: yes (the advisor's own powers and files). The owner merges; no advisor review (its own files). The owner reads the charter text and the agent's input lines before merging."
+    }
+  ]
+}

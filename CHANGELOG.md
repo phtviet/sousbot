@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.23 - 2026-12-21
+
+- Plan brief 0011, the advisor's remaining duties in the planner session: brief and
+  task list, decision records 0085 (the advisor's duties in the session, superseding
+  0070), 0086 (the runner requests a missing Codex review), 0087 (brief 0008's
+  real-use part 2 met) and 0088 (brief 0010's model check judged from the settings
+  key), brief 0008's and brief 0010's Status lines, brief 0010's real-use item 1
+  naming both routes to the model-switch setting, VISION non-goal 3, and CONTEXT.md
+  ("advisor decision" added, "advisor" and "advisor chat" updated).
+
 ## 0.1.22 - 2026-12-20
 
 - Close out brief 0010, the advisor in the planner session, delivered in 0.1.21

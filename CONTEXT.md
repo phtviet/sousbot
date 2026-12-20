@@ -158,7 +158,7 @@ Decision: [squash-before-first-push](docs/decisions/0076-squash-before-first-pus
 
 ## advisor
 
-Definition: From brief 0010, a fresh subagent in the planner session for each review (`agents/advisor.md`, model `fable`), acting for the owner between a brief's start and end under the charter in AGENTS.md: it gives binding verdicts on stop tasks marked "loosens a guard: no", reviews the planner's checkpoints (brief start, interview rounds, approval, close-out), writes the owner's summaries at approval and close-out, and keeps the advisor notes. It never merges; the runner merges on its recorded verdict. Before brief 0010 the advisor was a separate chat (see "advisor chat").
+Definition: From brief 0010, a fresh subagent in the planner session for each review (`agents/advisor.md`, model `fable`), acting for the owner between a brief's start and end under the charter in AGENTS.md: it gives binding verdicts on stop tasks marked "loosens a guard: no", reviews the planner's checkpoints (brief start, interview rounds, approval, close-out), writes the owner's summaries at approval and close-out, and keeps the advisor notes. From brief 0012 it also decides TECHNICAL interview questions and reversible TECHNICAL build questions (see "advisor decision"), recommends on brakes, and reviews stop tasks the owner merges. It never merges; the runner merges on its recorded verdict. Before brief 0010 the advisor was a separate chat (see "advisor chat").
 
 Synonyms: owner's advisor; in-session advisor.
 
@@ -168,13 +168,23 @@ Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md) (the h
 
 ## advisor chat
 
-Definition: The separate Claude chat session that was the owner's advisor before brief 0010. Its charter duties are to answer TECHNICAL questions and rule on brakes, its answers reaching the planner only through the owner's relay; they end with brief 0011. It reads the advisor notes and merges nothing. An audit of advisor-path merges, or a second read of a close-out, by an outside chat is the owner's own check, not one of its duties.
+Definition: The separate Claude chat session that was the owner's advisor before brief 0010. Through brief 0011 it answered TECHNICAL questions and ruled on brakes, its answers reaching the planner only through the owner's relay; those duties end with brief 0011 (decision 0085), and the owner relays nothing after it. It has merged nothing since brief 0010. An audit of advisor-path merges, or a second read of a close-out, by an outside chat is the owner's own check, not one of its duties.
 
 Synonyms: separate advisor chat; reviewer chat.
 
 Source: [0010-in-session-advisor.md](docs/briefs/0010-in-session-advisor.md#owner-decisions).
 
-Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md); [advisor-rulings](docs/decisions/0070-advisor-rulings.md).
+Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md); [advisor-duties-in-session](docs/decisions/0085-advisor-duties-in-session.md) (superseding [advisor-rulings](docs/decisions/0070-advisor-rulings.md)).
+
+## advisor decision
+
+Definition: A TECHNICAL question the advisor decides for the owner: in an interview round, in its checkpoint review, listed in the brief's "Advisor decisions"; or during a build, a reversible question that would have gone to the owner, recorded with `sousbot task decide` as `decided_by: advisor` with its reason and the option it rejected, in the run log and on the PR. The owner can overturn any of them. A durable one becomes a decision record as `Decided by: advisor`. BUSINESS, guard, charter, one-way and irreversible questions, and any disagreement, go to the owner.
+
+Synonyms: advisor ruling.
+
+Source: [0011-advisor-duties-in-session.md](docs/briefs/0011-advisor-duties-in-session.md#owner-decisions).
+
+Decision: [advisor-duties-in-session](docs/decisions/0085-advisor-duties-in-session.md).
 
 ## advisor verdict
 
