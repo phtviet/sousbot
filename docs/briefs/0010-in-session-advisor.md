@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.1.21
+Status: Done | Version: 0.1.21 | Task PRs: #168, #170, #171, #173, #174, #175 | Real use: pending owner confirmation
 
 # Brief 0010: The advisor in the planner session
 
