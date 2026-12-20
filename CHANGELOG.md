@@ -9,7 +9,9 @@
   handbook, the planner's advisor flow, and a one-way door definition in the worker
   prompts. Adds the brief report `docs/reports/0010.md` and marks the brief done.
 - Copy the advisor chat's final continuity notes into `docs/advisor-notes.md` as
-  quoted data, after a naming check.
+  quoted data, after a naming check, then replace them with the in-session
+  advisor's version 5 from its close-out review, and copy its report notes into
+  the brief report.
 
 ## 0.1.21 - 2026-12-20
 
