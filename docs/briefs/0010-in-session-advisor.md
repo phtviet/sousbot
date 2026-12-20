@@ -1,4 +1,4 @@
-Status: Done | Version: 0.1.21 | Task PRs: #168, #170, #171, #173, #174, #175 | Real use: pending owner confirmation
+Status: Done | Version: 0.1.21 | Task PRs: #168, #170, #171, #173, #174, #175 | Real use: pending owner confirmation (item 1 passed, decision 0088)
 
 # Brief 0010: The advisor in the planner session
 
@@ -37,16 +37,18 @@ not define a one-way door, which stopped #158 for an additive local change.
 Real-use check: brief 0011's run, and for item 2 the first brief that has an
 advisor-path merge. The owner checks; the planner gathers the evidence. Before brief
 0010's close-out, the owner updates the plugin to brief 0010's release (as the
-close-out skill asks, so the advisor agent is installed) and sets `/config` "Switch
-models when a message is flagged" to "Ask each time". Evidence:
+close-out skill asks, so the advisor agent is installed) and sets "Switch models when
+a message is flagged" to "Ask each time", through `/config`, or by turning the desktop
+app's toggle of that name off; the planner confirms either route from the settings
+key `switchModelsOnFlag: false`, with the owner's OK (decision 0088). Evidence:
 1. **Model.** During the first advisor review, the owner runs `/tasks`, which names a
    subagent's model on its row (Claude Code docs, "Create custom subagents", "Seeing
    which model a subagent is running on"; v2.1.242 or later). The owner also confirms
-   the "Ask each time" setting. Passes only if the row shows Fable 5.2. Fails if it
-   shows another model. If the row shows no model or there is no row for the advisor,
-   that review's task waits for the owner, who merges it (no verdict is acted on), and
-   the check is repeated at the next advisor review, whose row decides the item the
-   same way.
+   the "Ask each time" setting, by either route above. Passes only if the row shows
+   Fable 5.2. Fails if it shows another model. If the row shows no model or there is
+   no row for the advisor, that review's task waits for the owner, who merges it (no
+   verdict is acted on), and the check is repeated at the next advisor review, whose
+   row decides the item the same way.
 2. **Merges.** In the first brief that has a stop task marked "loosens a guard: no"
    whose handoffs all say two-way, the advisor reviewed each such task from the PR
    number and task ID only and posted its verdict; on `merge` the runner posted the

@@ -5,3 +5,4 @@ Reason: The advisor is an agent, and memory files change only in planning PRs; t
 Date: 2026-12-15
 Decided by: owner
 Source: [0006-runner-output.md: Owner decisions](../briefs/0006-runner-output.md#owner-decisions)
+Superseded by: [advisor-duties-in-session](0085-advisor-duties-in-session.md)
