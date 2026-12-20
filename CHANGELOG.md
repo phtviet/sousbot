@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.21 - 2026-12-20
+
+- Define a one-way door in builder, reviewer and fixer prompts as a change that is
+  hard to undo once merged, with the owner's exact examples of two-way and one-way changes.
+
 ## 0.1.20 - 2026-12-20
 
 - Teach the planner to start fresh advisor reviews with model checks, save reports

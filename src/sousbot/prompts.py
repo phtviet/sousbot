@@ -84,8 +84,9 @@ Reply with one JSON object matching the given schema, and nothing else:
 - `questions`: questions only a person or the planner can answer, or an empty list.
 - `follow_ups`: work that should happen later, outside this task; exclude reviewing or merging this task.
 - `findings`: {findings}. For each finding use `line` 0 when no line applies.
-- `door`: `one-way` if the change is hard to undo once merged (data formats, public
-  interfaces, anything that touches the real world), otherwise `two-way`.
+- `door`: `one-way` if the change is hard to undo once merged, otherwise `two-way`.
+  Adding local records, files or functions is two-way.
+  Deleting data, live writes, publishing, or changing a format others depend on is one-way.
 - `blast_radius`: one sentence on what the change can affect."""
 
 

@@ -133,6 +133,14 @@ def test_prompts_carry_the_rules() -> None:
 
 
 @pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
+def test_prompts_define_one_way_door(tmp_path: Path, role: str) -> None:
+    prompt = request(tmp_path, role).prompt
+    assert "`one-way` if the change is hard to undo once merged" in prompt
+    assert "Adding local records, files or functions is two-way." in prompt
+    assert "Deleting data, live writes, publishing, or changing a format others depend on is one-way." in prompt
+
+
+@pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
 @pytest.mark.parametrize("rule", [
     "Run Python as `uv run python`, never a bare `python`.",
     "For Python longer than one simple expression, pipe a here-string to `uv run python -`, never `python -c`.",
