@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.22 - 2026-12-20
+
+- Close out brief 0010, the advisor in the planner session, delivered in 0.1.21
+  (#168, #170, #171, #173, #174, #175): the business-question rule (decision 0082),
+  recorded and voided advisor verdicts, the runner's advisor merge that re-checks
+  every charter condition, the Fable advisor agent with the new charter and
+  handbook, the planner's advisor flow, and a one-way door definition in the worker
+  prompts. Adds the brief report `docs/reports/0010.md` and marks the brief done.
+
 ## 0.1.21 - 2026-12-20
 
 - Define a one-way door in builder, reviewer and fixer prompts as a change that is
