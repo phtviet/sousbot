@@ -47,7 +47,8 @@ def codex_comment_record(item: dict) -> dict:
 
 def review_state(comments: list[dict], reactions: list[dict], review_comments: list[dict],
                  sha: str, age: float, *, pushed_at: str | None = None,
-                 eyes_seen: bool = False, closed_ids: Collection[int] = ()) -> ReviewState:
+                 eyes_seen: bool = False, closed_ids: Collection[int] = (),
+                 requested_at: str | None = None) -> ReviewState:
     """Current or malformed markers take precedence over emoji.
 
     A marker for another commit cannot approve this commit. Remembering eyes
@@ -60,7 +61,15 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     """
     # Codex's own comments on this commit, open or closed. If the marker reports
     # findings but none of them is visible yet, they may still be on their way.
-    commented_on_head = any(_bot(item) and item.get("commit_id") == sha for item in review_comments)
+    # Only start/completion evidence is filtered. Older open findings still block.
+    # `age` is measured from the request by the caller when requested_at is set.
+    def after_request(item: dict, key: str) -> bool:
+        return (not requested_at or bool(item.get(key))
+                and parse_iso(item[key]) > parse_iso(requested_at))
+
+    head_comments = [item for item in review_comments if _bot(item) and item.get("commit_id") == sha]
+    commented_on_head = bool(head_comments)
+    completed_on_head = any(after_request(item, "created_at") for item in head_comments)
     findings = []
     for item in review_comments:
         if not _bot(item) or item.get("commit_id") != sha:
@@ -78,6 +87,8 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     # GitHub lists comments oldest first. Later current-commit markers replace earlier ones.
     for comment in comments:
         if not _bot(comment) or MARKER not in comment.get("body", ""):
+            continue
+        if not after_request(comment, "updated_at"):
             continue
         tail = comment["body"].split(MARKER, 1)[1].lstrip(" \t\r\n:")
         try:
@@ -97,7 +108,10 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     if current is not None:
         status = current.get("status")
         if status == "failed":
-            return ReviewState("failed", str(current.get("reason") or current.get("error") or "Codex review failed"))
+            reason = str(current.get("reason") or current.get("error") or "Codex review failed")
+            if requested_at:
+                reason = f"Codex review failed after a request: {reason}"
+            return ReviewState("failed", reason)
         if status == "completed" and isinstance(current.get("has_unresolved_findings"), bool):
             if findings:
                 return ReviewState("findings", findings=findings, started=True)
@@ -105,7 +119,9 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
                 # The marker says there are findings but no Codex comment on this
                 # commit is visible yet: never read that as clean.
                 if age >= 1800:
-                    return ReviewState("timeout", "Codex reported findings that never appeared on the PR",
+                    reason = ("no Codex review after a request" if requested_at else
+                              "Codex reported findings that never appeared on the PR")
+                    return ReviewState("timeout", reason,
                                        started=True)
                 return ReviewState("waiting", started=True)
             return ReviewState("clean")
@@ -113,6 +129,8 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     usable = []
     for reaction in reactions:
         if not _bot(reaction):
+            continue
+        if not after_request(reaction, "created_at"):
             continue
         if pushed_at and reaction.get("created_at"):
             if parse_iso(reaction["created_at"]) < parse_iso(pushed_at):
@@ -122,14 +140,16 @@ def review_state(comments: list[dict], reactions: list[dict], review_comments: l
     if not saw_marker:
         if findings:
             return ReviewState("findings", findings=findings, started=True)
-        if commented_on_head:
+        if completed_on_head:
             # Codex delivered its comments on this commit and every finding among
             # them is settled (resolved or accepted): the review is done.
             return ReviewState("clean")
         if "+1" in usable:
             return ReviewState("clean")
-        if not started and age >= 600:
+        if not requested_at and not started and age >= 600:
             return ReviewState("absent")
+    if requested_at and age >= 1800:
+        return ReviewState("timeout", "no Codex review after a request", started=started)
     if age >= 1800 and (started or saw_marker):
         return ReviewState("timeout", "Codex review did not complete within 30 minutes", started=True)
     return ReviewState("waiting", started=started)

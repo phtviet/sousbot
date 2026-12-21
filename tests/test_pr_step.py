@@ -84,9 +84,12 @@ def test_stop_task_opens_pr_for_owner_and_never_merges(project: Path, fake_codex
     state = run(project)
     assert state["status"] == "stopped" and state["step"] == "pr_open"
     assert state["reason"] == (
-        "CI still pending 30 minutes after the latest push; ready for your review; "
-        f"{state['pr']['url']}; CI: pending 30 minutes after the push; "
-        "Codex: no Codex review started")
+        "no Codex review after a request; ready for your review; "
+        f"{state['pr']['url']}; CI: pending; Codex: no Codex review after a request")
+    requests = [r for r in RunStore.for_brief(project, "0001").read_log()
+                if r.get("type") == "codex_request"]
+    assert requests == [state["codex_request"]]
+    assert sum(c["body"] == "@codex review" for c in fake_gh.state()["comments"]["1"]) == 1
     assert not fake_gh.state()["pulls"][0].get("merged")
     assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
     assert git(origin(project), "rev-parse", "main") == main_before

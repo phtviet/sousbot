@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.26 - 2026-12-21
+
+- Request a missing, failed or timed-out Codex review once per head on stop tasks,
+  recording the request in the run log and task state across resumed steps.
+- Wait up to 30 minutes from the request, read edited markers and newer review
+  evidence, and keep earlier unresolved findings blocking until settled. Stop for
+  the owner on a new failure or when no review completes after the request.
+
 ## 0.1.25 - 2026-12-21
 
 - Refuse unused or wrongly typed decision fields before writing, including unknown
