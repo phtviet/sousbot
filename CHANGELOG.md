@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.25 - 2026-12-21
+
+- Refuse unused or wrongly typed decision fields before writing, including unknown
+  owner change keys. Require retry rulings and stop reasons, and limit triage reasons
+  to accepting or deferring Codex findings.
+- Pass owner fix guidance through `ruling`, and document each decision's fields in
+  the CLI help and planner skill.
+
 ## 0.1.24 - 2026-12-21
 
 - Fetch the approved task list before advisor verdicts and merges, share charter

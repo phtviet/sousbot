@@ -21,6 +21,24 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8")
 
 
+def test_planner_decision_fields():
+    body = read("skills/planner/SKILL.md")
+    fields = body.split("## Decision fields\n", 1)[1].split("\nThe advisor chat", 1)[0]
+    rows = [" ".join(row.split()) for row in fields.split("\n- ")[1:]]
+    for row, names in zip(rows, [
+        ["triage `fix`", "`findings`", "`ruling`", "`later`", "`reason`", "deferred", "Codex"],
+        ["`accept`", "`later`", "`reason`", "Codex", "required"],
+        ["`retry`", "`ruling`", "required", "`later`"],
+        ["`stop`", "`reason`", "required", "`later`"],
+        ["`owner`", "`question`", "`options`", "`recommended`", "`later`"],
+        ["owner fix", "`changes`", "`ruling`", "`title`", "`body`", "`file`", "`line`"],
+    ], strict=True):
+        for name in names:
+            assert name in row
+    assert "quotes the contract line the fix must satisfy" in " ".join(fields.split())
+    assert len(body.splitlines()) < 150
+
+
 def frontmatter(text):
     assert text.startswith("---\n")
     header, body = text[4:].split("\n---\n", 1)
@@ -177,7 +195,7 @@ def test_planner_review_prepare_only_requires_checkpoint():
 @pytest.mark.parametrize("requirements", [
     ["ready for your review", "if the owner asks for changes, record an owner fix"],
     ["owner's requested changes", "decision file", '`"decision": "fix"`',
-     "`changes` list", "`title` and `body`", "`reason`",
+     "`changes` list", "`title` and `body`", "`ruling`",
      "sousbot task decide <id> <decision-file>", "return to the wait loop"],
     ["counts as a fix round", "worker-run budget"],
     ["owner's hand commits are kept", "refusal names diverged histories"],

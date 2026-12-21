@@ -87,7 +87,7 @@ def test_saving_one_way_handoff_keeps_stop_level(repo, role, fix_round):
 
 
 OWNER_FIX = {"decision": "fix", "changes": [{"title": "Adjust result", "body": "Keep the check passing."}],
-             "reason": "Requested by the owner."}
+             "ruling": "Requested by the owner."}
 
 
 def stopped_owner_task(project, fake_gh, level="stop"):
@@ -546,7 +546,7 @@ def test_retry_is_refused_for_a_triage(repo: Path, fake_codex) -> None:
     engine = make_engine(repo)
     engine.run()
     with pytest.raises(DecisionError, match="retry answers a ruling"):
-        apply_decision(engine.store, "t1", {"decision": "retry"})
+        apply_decision(engine.store, "t1", {"decision": "retry", "ruling": "Retry the work."})
 
 
 def test_blocked_fixer_gets_the_retry_ruling(repo: Path, fake_codex) -> None:

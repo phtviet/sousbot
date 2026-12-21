@@ -734,7 +734,7 @@ def test_reviewed_tree_merge_gate(merge_engine, fake_gh, monkeypatch, level, cas
         merge_engine.update(handoffs=["review"], reviewed_handoff="review")
         if case == "accepted":
             merge_engine.update(status="needs_planner", needs={"kind": "triage", "step": "review", "findings": review["findings"]})
-            apply_decision(merge_engine.store, "a", {"decision": "accept", "reason": "Deferred", "later": ["Bug"]})
+            apply_decision(merge_engine.store, "a", {"decision": "accept", "later": ["Bug"]})
             merge_engine.update(step="pr_open")
     state = merge_engine.run()
     if case == "accepted":
