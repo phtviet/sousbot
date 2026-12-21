@@ -1,7 +1,8 @@
-"""Advisor verdicts, voids and charter-checked merges, version 2."""
+"""Advisor verdicts, saved reviews and charter-checked merges, version 3."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -15,6 +16,85 @@ class AdviseError(Exception):
 
 CHARTER_COMMENT = "Advisor under the charter: merged; loosens a guard: no"
 ADVISOR_FILES = {"docs/advisor.md", "docs/advisor-notes.md", "agents/advisor.md"}
+MERGE_MESSAGE = "Merged by the runner on the advisor's verdict"
+REVIEW_HEADER = (
+    "Advisor review for the owner (no verdict), posted by the planner as a verbatim copy"
+)
+
+
+def eligibility_checks(store: RunStore, task_id: str, state: dict, slug: str,
+                       number: int | None) -> list[str]:
+    """Fetch the approved list and check the three shared charter restrictions."""
+    try:
+        gitops.git(store.repo_root, "fetch", "origin", "main")
+    except (gitops.GitError, OSError) as exc:
+        raise AdviseError(f"git fetch origin main failed: {exc}") from exc
+    errors = []
+    try:
+        path = Path(state.get("tasks_file") or "")
+        if not state.get("tasks_file"):
+            raise ValueError("tasks_file is missing")
+        path = (store.repo_root / path).resolve().relative_to(store.repo_root.resolve())
+        approved = json.loads(gitops.git(store.repo_root, "show", f"origin/main:{path.as_posix()}").stdout)
+        task = next((t for t in approved["tasks"] if t.get("id") == task_id), {})
+        if task.get("level") != "stop" or task.get("loosens_guard") is not False:
+            errors.append("approved task must have level stop and loosens_guard false in origin/main")
+    except (gitops.GitError, OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(f"approved task level stop and loosens_guard false cannot be checked: {exc}")
+    try:
+        handoffs = [json.loads((store.handoffs_dir / f"{stem}.json").read_text(encoding="utf-8"))
+                    for stem in state.get("handoffs", [])]
+        if any(h["door"] == "one-way" for h in handoffs):
+            errors.append("a handoff in this task has a one-way door")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(f"handoffs cannot be checked: {exc}")
+    if number:
+        files = github.api_list(f"repos/{slug}/pulls/{number}/files")
+        own_files = ADVISOR_FILES.intersection(
+            path for f in files for path in (f["filename"], f.get("previous_filename")))
+        if own_files:
+            errors.append("PR changes advisor files: " + ", ".join(sorted(own_files)))
+    return errors
+
+
+def _saved_file(path: Path, folder: Path) -> bytes:
+    """Read once so the recorded digest describes exactly the submitted bytes."""
+    try:
+        path.resolve().relative_to(folder.resolve())
+    except ValueError as exc:
+        raise AdviseError("file must be under the required folder") from exc
+    raw = path.read_bytes()
+    if not raw:
+        raise AdviseError("file must not be empty")
+    return raw
+
+
+def post_review(store: RunStore, task_id: str, path: Path) -> dict:
+    """Post a saved owner review without recording a verdict."""
+    task = store.task_state(task_id) or {}
+    pr = task.get("pr")
+    if not pr:
+        raise AdviseError("task has no PR")
+    raw = _saved_file(path, store.path / "advisor")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
+        raise AdviseError("review file must be UTF-8") from exc
+    number = int(pr["number"])
+    github.comment(github.repo_slug(store.repo_root), number, REVIEW_HEADER + "\n\n" + text)
+    record = {"type": "advisor_review_posted", "task": task_id, "pr": number,
+              "file": path.name, "sha256": hashlib.sha256(raw).hexdigest(), "at": iso(now())}
+    store.append_log(record)
+    return record
+
+
+def planner_view(store: RunStore, task_id: str, path: Path) -> dict:
+    """Record the planner's saved view without posting it."""
+    raw = _saved_file(path, store.repo_root / ".sousbot/planner/planner-views")
+    record = {"type": "planner_view", "task": task_id, "file": path.name,
+              "sha256": hashlib.sha256(raw).hexdigest(), "at": iso(now())}
+    store.append_log(record)
+    return record
 
 
 def merge_task(store: RunStore, task_id: str) -> None:
@@ -53,6 +133,10 @@ def advisor_merge(engine) -> None:
                 or (merged.get("head") or {}).get("sha") != pr.head_sha
                 or not merged.get("merge_commit_sha")):
             raise AdviseError("GitHub did not confirm the merged head and merge commit")
+        commit = github.gh_api(f"repos/{slug}/commits/{merged['merge_commit_sha']}")
+        if MERGE_MESSAGE not in commit.get("commit", {}).get("message", ""):
+            print("PR was merged outside the advisor path")
+            return
         if not any(r.get("type") == "advisor_merge" and r.get("task") == engine.task_id
                    and r.get("pr") == number and r.get("head") == pr.head_sha
                    and r.get("merge_commit") == merged["merge_commit_sha"] for r in records):
@@ -72,17 +156,7 @@ def advisor_merge(engine) -> None:
 
     if state.get("status") != "stopped" or not pr or pr.state != "open":
         errors.append("task must be stopped with an open PR")
-    try:
-        path = Path(state.get("tasks_file") or "")
-        if not str(state.get("tasks_file") or ""):
-            raise ValueError("tasks_file is missing")
-        path = (engine.repo_root / path).resolve().relative_to(engine.repo_root.resolve())
-        approved = json.loads(gitops.git(engine.repo_root, "show", f"origin/main:{path.as_posix()}").stdout)
-        task = next((t for t in approved["tasks"] if t.get("id") == engine.task_id), {})
-        if task.get("level") != "stop" or task.get("loosens_guard") is not False:
-            errors.append("approved task must have level stop and loosens_guard false in origin/main")
-    except (gitops.GitError, OSError, ValueError, KeyError, TypeError) as exc:
-        errors.append(f"approved task level stop and loosens_guard false cannot be checked: {exc}")
+    errors.extend(eligibility_checks(engine.store, engine.task_id, state, slug, number))
     if not verdict or verdict.get("verdict") != "merge":
         errors.append("current PR head has no merge verdict")
     if pr and any(v.get("head") == pr.head_sha for v in state.get("advisor_voids", [])):
@@ -94,18 +168,8 @@ def advisor_merge(engine) -> None:
             tree = None
         if not tree or not verdict or tree != verdict.get("tree") or tree != state.get("reviewed_tree"):
             errors.append("PR head tree must equal verdict tree and reviewed_tree")
-    try:
-        if any(engine.load_handoff(stem)["door"] == "one-way" for stem in state.get("handoffs", [])):
-            errors.append("a handoff in this task has a one-way door")
-    except (OSError, ValueError, KeyError) as exc:
-        errors.append(f"handoffs cannot be checked: {exc}")
     comments = []
     if pr:
-        files = github.api_list(f"repos/{slug}/pulls/{number}/files")
-        own_files = ADVISOR_FILES.intersection(
-            path for f in files for path in (f["filename"], f.get("previous_filename")))
-        if own_files:
-            errors.append("PR changes advisor files: " + ", ".join(sorted(own_files)))
         try:
             errors.extend(merge.merge_checks(engine, state, pr))
         except (OSError, ValueError, KeyError) as exc:
@@ -147,7 +211,7 @@ def advisor_merge(engine) -> None:
         github.comment(slug, int(number), CHARTER_COMMENT)
     result = github.gh_api(f"repos/{slug}/pulls/{number}/merge", method="PUT", payload={
         "merge_method": "squash", "sha": pr.head_sha,
-        "commit_message": "Merged by the runner on the advisor's verdict"})
+        "commit_message": MERGE_MESSAGE})
     if not isinstance(result, dict) or not result.get("merged"):
         raise github.GitHubError(f"merge refused: {result}")
     finish()
@@ -177,6 +241,9 @@ def record_verdict(
         slug = github.repo_slug(store.repo_root)
         if github.get_pr(slug, pr_number).head_sha != head:
             raise AdviseError("PR head differs from --head")
+        errors = eligibility_checks(store, task_id, task, slug, pr_number)
+        if errors:
+            raise AdviseError("\n".join(errors))
         try:
             tree = gitops.git(
                 store.repo_root, "rev-parse", "--verify", f"{head}^{{tree}}",

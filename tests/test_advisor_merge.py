@@ -25,10 +25,20 @@ def eligible(merge_engine, fake_gh, monkeypatch):
 
     def git(root, *args, **kwargs):
         shows.append(args)
+        if args == ("fetch", "origin", "main"):
+            return SimpleNamespace(stdout="")
         assert args == ("show", "origin/main:0001-tasks.json")
         return SimpleNamespace(stdout=json.dumps(approved))
 
     monkeypatch.setattr(gitops, "git", git)
+    original_api = github.gh_api
+
+    def api(path, **kwargs):
+        if path == "repos/acme/app/commits/merged-commit":
+            return {"commit": {"message": "Task update\n\nMerged by the runner on the advisor's verdict"}}
+        return original_api(path, **kwargs)
+
+    monkeypatch.setattr(github, "gh_api", api)
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: [])
     original_list = github.api_list
     files = ["app.py"]
@@ -61,7 +71,7 @@ def run(eligible):
 def test_merge_records_pinned_head_and_finishes(eligible, fake_gh):
     run(eligible)
     engine, _, _, _, shows = eligible
-    assert shows == [("show", "origin/main:0001-tasks.json")]
+    assert shows == [("fetch", "origin", "main"), ("show", "origin/main:0001-tasks.json")]
     assert engine.state()["status"] == "done"
     assert fake_gh.state()["merge_payload"] == {
         "merge_method": "squash", "sha": "head",
@@ -196,6 +206,8 @@ def test_non_boolean_guard_refuses_without_writes(eligible, fake_gh, monkeypatch
     engine = eligible[0]
 
     def git(root, *args, **kwargs):
+        if args == ("fetch", "origin", "main"):
+            return SimpleNamespace(stdout="")
         assert args == ("show", "origin/main:0001-tasks.json")
         return SimpleNamespace(stdout=(
             '{"tasks":[{"id":"a","level":"stop","loosens_guard":' + raw_guard + '}]}'))
@@ -378,3 +390,47 @@ def test_cli_uses_saved_context_and_prints_all_refusals(eligible, monkeypatch, c
     text = capsys.readouterr().out
     for failed in ("brake", "recheck", "report"):
         assert failed in text
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_fetch_checks_changed_remote_task_list(eligible, fake_gh, monkeypatch, fails):
+    engine, approved, _, _, _ = eligible
+    original = gitops.git
+
+    def git(root, *args, **kwargs):
+        if args == ("fetch", "origin", "main"):
+            if fails:
+                raise gitops.GitError("fetch failed")
+            approved["tasks"][0]["loosens_guard"] = True
+        return original(root, *args, **kwargs)
+
+    monkeypatch.setattr(gitops, "git", git)
+    before = engine.store.read_log()
+    with pytest.raises(advise.AdviseError, match="fetch" if fails else "loosens_guard"):
+        run(eligible)
+    assert engine.store.read_log() == before
+    assert all(c["method"] == "GET" or (
+        c["path"] == "graphql" and "mutation" not in c["payload"]["query"])
+        for c in fake_gh.calls())
+
+
+def test_manual_merge_after_attempt_is_not_advisor_merge(eligible, fake_gh, monkeypatch, capsys):
+    engine = eligible[0]
+    engine.store.append_log({"type": "advisor_merge_attempt", "task": "a", "pr": 1, "head": "head"})
+    data = fake_gh.state()
+    data["pulls"][0].update(merged=True, state="closed")
+    fake_gh.set(data)
+    original = github.gh_api
+
+    def api(path, **kwargs):
+        if path == "repos/acme/app/commits/merged-commit":
+            return {"commit": {"message": "Merged by the owner"}}
+        return original(path, **kwargs)
+
+    monkeypatch.setattr(github, "gh_api", api)
+    before = engine.store.read_log()
+    run(eligible)
+    assert "PR was merged outside the advisor path" in capsys.readouterr().out
+    assert engine.store.read_log() == before
+    assert engine.state()["status"] == "stopped"
+    assert all(c["method"] == "GET" for c in fake_gh.calls())

@@ -464,3 +464,14 @@ def test_two_fix_rounds_reach_pr_summary_and_comments(project: Path, fake_codex,
     headings = [c["body"].splitlines()[0] for c in fake_gh.state()["comments"]["1"]]
     assert "### Handoff: fixer for a (fix round 2)" in headings
     assert "### Handoff: reviewer for a (fix round 2)" in headings
+
+
+def test_blast_radius_includes_builder_and_test_only_fixer(tmp_path: Path) -> None:
+    builder = dict(role="builder", attempt=1, summary="Changed behavior.", door="two-way",
+                   test_exit_code=0, recheck_sandboxed="yes", verified_by_runner="yes",
+                   stop_files_changed=[], blast_radius="Application behavior.", follow_ups=[])
+    fixer = dict(builder, role="fixer", fix_round=1, summary="Added tests.",
+                 blast_radius="Tests only.")
+    duplicate = dict(fixer, fix_round=2)
+    body = body_for(tmp_path, [builder, fixer, duplicate])
+    assert "\nBlast radius: Application behavior. Tests only.\n" in body

@@ -95,7 +95,9 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
 
 
 def cmd_task_advise(args: argparse.Namespace) -> int:
-    from sousbot.advise import AdviseError, merge_task, record_verdict, void_verdict
+    from sousbot.advise import (
+        AdviseError, merge_task, planner_view, post_review, record_verdict, void_verdict,
+    )
     from sousbot.github import GitHubError
     from sousbot.gitops import GitError
 
@@ -114,6 +116,10 @@ def cmd_task_advise(args: argparse.Namespace) -> int:
         elif args.task_command == "advise":
             record_verdict(store, args.id, args.verdict, head=args.head, reason=args.reason)
             print(f"{args.id}: advisor verdict {args.verdict} on {args.head}")
+        elif args.task_command in ("post-review", "planner-view"):
+            command = post_review if args.task_command == "post-review" else planner_view
+            command(store, args.id, args.file)
+            print(f"{args.id}: {args.task_command} recorded")
         else:
             void_verdict(store, args.id, head=args.head, reason=args.reason)
             print(f"{args.id}: advisor verdict on {args.head} voided")
@@ -243,7 +249,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     task = commands.add_parser("task", help="run one task")
     task_commands = task.add_subparsers(
-        dest="task_command", required=True, metavar="{start,wait,decide,advise,advisor-void,advisor-merge}"
+        dest="task_command", required=True,
+        metavar="{start,wait,decide,advise,advisor-void,advisor-merge,post-review,planner-view}"
     )
     advise = task_commands.add_parser("advise", help="record an advisor verdict without merging")
     advise.add_argument("id")
@@ -261,6 +268,15 @@ def build_parser() -> argparse.ArgumentParser:
     advisor_merge = task_commands.add_parser("advisor-merge", help="merge on a recorded advisor verdict")
     advisor_merge.add_argument("id")
     advisor_merge.set_defaults(func=cmd_task_advise)
+
+    for name, help_text in (
+        ("post-review", "post a saved advisor review for the owner without a verdict"),
+        ("planner-view", "record the digest of the planner's saved view"),
+    ):
+        command = task_commands.add_parser(name, help=help_text)
+        command.add_argument("id")
+        command.add_argument("file", type=Path)
+        command.set_defaults(func=cmd_task_advise)
 
     decide = task_commands.add_parser(
         "decide", help="record a planner decision or an owner fix on a stopped open PR"
