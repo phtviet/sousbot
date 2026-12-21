@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.30 - 2026-12-22
+
+- Close out brief 0011, the advisor's remaining duties in the planner session
+  (#181 to #186, delivered in 0.1.29): the brief report `docs/reports/0011.md`, the
+  brief's Done status, the advisor's continuity notes, and checkpoint review item
+  14: an input kept from a reader must live outside what it may read. The owner's
+  relay has ended; the advisor decides technical questions within the owner's
+  limits and recommends on brakes; every decision is recorded, and build-time
+  decisions are checked in code. One test, by the owner's exception:
+  `tests/test_advisor_doc.py` no longer pins "advisor chat reads" in the notes header.
+
 ## 0.1.29 - 2026-12-21
 
 - Extend the advisor charter, agent and handbook with technical decisions, owner

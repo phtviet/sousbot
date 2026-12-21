@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.1.29
+Status: Done | Version: 0.1.29 | Task PRs: #181, #182, #183, #184, #185, #186 | Real use: pending owner confirmation
 
 # Brief 0011: The advisor's remaining duties in the planner session
 
