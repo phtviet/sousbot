@@ -127,6 +127,49 @@ def test_advisor_tools_and_fixed_frame():
         assert phrase in body, phrase
 
 
+def test_advisor_five_modes_and_build_read_limits():
+    text = read("agents/advisor.md")
+    lines = re.findall(r"^- `([^`]+)`$", text, re.MULTILINE)
+    assert lines == ["stop-task review: PR <n>, task <id>",
+                     "checkpoint review: <folder>", "close-out review: <folder>",
+                     "owner review: PR <n>, task <id>", "build question: <folder>"]
+    body = " ".join(text.split())
+    for phrase in ["these five input lines", "Version: 2;",
+                   "Owner reviews", "Build questions", "posts nothing",
+                   "never runs `sousbot task advise`", "no merge recommendation",
+                   "no advisor review", "what the advisor may do, read or write",
+                   "its inputs", "a merge rule it acts under",
+                   "a check on the advisor's decisions or the records of them",
+                   ".sousbot/planner/build-questions/<task>-q<n>/",
+                   "holds only the question, copies of its evidence",
+                   "that task's entries copied from `state.json` and the run log",
+                   "handoffs/<task>-*", "decisions/<task>-*", "workers/<task>-*",
+                   "task's worktree", "Read, Grep and Glob only", "running no command there",
+                   "never reads `.sousbot/planner/planner-views/` or any other planner file",
+                   "Never read secrets", "interview transcripts", "other checkpoints",
+                   "reason and rejected option", "one recommendation", "decides nothing",
+                   "refuses a folder whose brake is `secret`"]:
+        assert phrase in body, phrase
+
+
+def test_planner_starts_and_saves_new_advisor_modes():
+    text = read("skills/planner/advisor.md")
+    body = " ".join(text.split())
+    assert len(text.splitlines()) < 150
+    for phrase in ["owner review: PR <n>, task <id>", "build question: <folder>",
+                   "Never start the advisor on its own files",
+                   "docs/advisor.md", "docs/advisor-notes.md", "agents/advisor.md",
+                   "<run folder>/advisor/<task>-owner-review.md",
+                   "sousbot task post-review <id> <file>", "report unchanged",
+                   "carve-out has no recommendation", "what the advisor may do, read or write",
+                   "its inputs", "a merge rule it acts under",
+                   "a check on the advisor's decisions or the records of them",
+                   ".sousbot/planner/build-questions/<task>-q<n>/",
+                   "<run folder>/advisor/<task>-q<n>.md", "build-questions.md",
+                   "posts nothing", "never runs `sousbot task advise`"]:
+        assert phrase in body, phrase
+
+
 def test_plan_reviewer_tools_and_review_contract():
     metadata, body = frontmatter(read("agents/plan-reviewer.md"))
     assert metadata["name"] == "plan-reviewer"
@@ -704,7 +747,7 @@ def test_planner_advisor_start_and_stop_task_contract():
     for phrase in [
         "Never pass a model when starting the advisor.", "Bash tool",
         "claude --version", "2.1.321", "printenv CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
-        "print nothing", "otherwise no review", "one of these three input lines only",
+        "print nothing", "otherwise no review", "one of these five input lines only",
         "stop-task review: PR <n>, task <id>", "checkpoint review: <folder>",
         "close-out review: <folder>", "ready for your review", "loosens_guard: false",
         "stop reason is not a one-way door", "<run folder>/advisor/<task id>-<head>.md",

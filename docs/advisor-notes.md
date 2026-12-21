@@ -1,6 +1,6 @@
 # Advisor continuity notes
 
-<!-- Version: 5; brief 0010 close-out, the in-session advisor's close-out review. -->
+<!-- Version: 6; brief 0011, R17 model-switch routes. -->
 
 These are continuity notes for this repo, read in full at each run.
 They are edited rather than appended. They hold working practice, not rulings;
@@ -49,8 +49,9 @@ naming and copies them as quoted data (decision 0083). The advisor chat reads th
   one-way doors and direction-setting choices; suggestion mode gives options first;
   the size check keeps its pick.
 - On the owner's machine, "Switch models when a message is flagged" is off, set in
-  the desktop app's settings; the settings key read `false`. Off means a flagged
-  request stops and asks; in a subagent it fails visibly (brief 0010 report).
+  the desktop app's settings; the settings key read `false`. Both routes are
+  `/config` with "Ask each time", or the desktop app's toggle set to off. Off means
+  a flagged request stops and asks; in a subagent it fails visibly (brief 0010 report).
 
 ## Open items
 

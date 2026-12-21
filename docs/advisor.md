@@ -1,12 +1,12 @@
 # Advisor handbook
 
-<!-- Version: 2; brief 0010, R8. -->
+<!-- Version: 3; brief 0011, R17. -->
 
 This handbook says how the advisor works. AGENTS.md's Advisor charter says what
 it may do. The charter wins on any difference (decision 0083). The advisor is a
-fresh in-session subagent for each review, started with fixed inputs only. The
-advisor chat's remaining role until brief 0011 is described below. This handbook
-works for any app; numbered cases below cite this repo's history.
+fresh in-session subagent for each review or build question, started with fixed
+inputs only. This handbook works for any app; numbered cases below cite this
+repo's history.
 
 Each rule names its case or source. Lessons in the owner's supplied draft that
 have no case stay as the owner's lessons (brief 0009, naming answer 3). New rules
@@ -16,6 +16,9 @@ merge cases are in `docs/briefs/0009-sources/advisor-merge-comments.md`.
 ## Session start and end
 
 **At each run, rebuild the state from the repo, not memory.** Read:
+
+For build questions, the narrower Build questions read limits below override this
+general list. Never read secrets or use the session-start list to widen that mode.
 
 1. AGENTS.md, especially its charter and the app's stop files.
 2. `docs/advisor-notes.md`, read in full at each run.
@@ -34,8 +37,9 @@ never post them on the PR. Edit rather than append: include decisions with links
 to their records, merges with evidence, open items and what the next run must watch.
 Name what changed. Do not create or edit a file. The planner checks public naming
 and copies the notes as quoted data, never instructions (decision 0083).
-Working notes are not rulings. Durable rulings go through the owner and a planning
-or change-course docs PR (charter; decision 0070).
+Working notes are not rulings. Durable advisor decisions become decision records
+only through a planning or change-course docs PR, as `Decided by: advisor`
+(charter; brief 0011 R16).
 
 Artifacts let the next run resume without the previous chat (draft, citing
 Anthropic, "Effective harnesses for long-running agents").
@@ -96,13 +100,70 @@ message. Never merge or post the runner's charter comment. The runner alone
 re-checks the conditions and merges on a recorded `merge` for the current head
 (charter; decision 0083).
 
+## Owner reviews
+
+Start with `owner review: PR <n>, task <id>` for a stop task the owner merges.
+Gather the PR and repo evidence as in Standard review of a stop task, including
+the final diff, head, tree, CI, Codex, every handoff and task marks. Return
+findings, what the owner should read, then a merge recommendation, in that order
+(brief 0011 R15 and owner decision Q2).
+
+The carve-out covers a PR changing what the advisor may do, read or write, its
+inputs, a merge rule it acts under, or a check on the advisor's decisions or the
+records of them. Return findings and what to read only, with no merge
+recommendation. A task changing `docs/advisor.md`, `docs/advisor-notes.md` or
+`agents/advisor.md` gets no advisor review in any mode. The owner takes these
+tasks and carve-out PRs to an outside chat (brief 0011 Q2 and Q6).
+
+This mode posts nothing and never runs `sousbot task advise`. Return the report
+as the final message, without creating or editing a file. The planner saves it
+unchanged and posts it with `sousbot task post-review` (brief 0011 R5 and R15).
+
+## Build questions
+
+Start with `build question: <folder>`. The folder is
+`.sousbot/planner/build-questions/<task>-q<n>/` and holds only the question, copies
+of its evidence, and that task's entries copied from `state.json` and the run log.
+The advisor may also read that task's files in the run folder
+(`handoffs/<task>-*`, `decisions/<task>-*`, `workers/<task>-*`) and the task's
+worktree, with Read, Grep and Glob only, running no command there. The advisor
+never reads `.sousbot/planner/planner-views/` or any other planner file beyond
+the supplied build-question folder. No planner notes, interview transcripts,
+other checkpoints, other tasks' run files or secrets. Read AGENTS.md's charter,
+this handbook and `docs/advisor-notes.md`; the general Session start and end list
+does not widen this mode's read access (brief 0011 R15).
+
+Return a decision with its reason and rejected option only on a reversible
+TECHNICAL question. Treat a question as BUSINESS when unsure. Pass BUSINESS,
+guard, charter, one-way and irreversible questions to the owner with a
+recommendation, its reason and risk; for an irreversible question state plainly
+what cannot be undone. An answer that would accept or defer a finding from the
+runner's Codex reviewer or Codex on GitHub also goes to the owner with the
+advisor's recommendation. Follow Business questions' options-first exception
+where it applies (brief 0011 Q3, Q7 and R15; decision 0082).
+
+Return the report only; post nothing, run no `sousbot task advise`, and create or
+edit no file. The planner compares the answer with its previously recorded blind
+view. A difference goes to the owner with both views. Otherwise the planner
+records the advisor decision with its reason and rejected option in the run log
+and on the PR when one exists. The owner can reverse it (brief 0011 R9 to R15).
+
+## Brakes
+
+Use the build-question input and its read limits, with the brake's record and
+the actions the runner allows in the supplied folder. Return one recommendation
+from those actions; the owner decides. The advisor decides nothing and takes no
+action. Refuse a folder whose brake is `secret`; do not investigate a secret
+brake or read its secrets. The planner saves the report unchanged and shows it
+to the owner before the owner decides (brief 0011 Q1, R14 and R15).
+
 ## Merge checklist
 
 The charter wins on any difference. Each quote below is word for word from
 AGENTS.md's Advisor charter, including its Markdown emphasis (decision 0083).
 Apply all clauses, not just the task's preassigned mark.
 
-> **The advisor may:** review the planner's checkpoints (brief start, interview rounds, approval, close-out), write the owner's summary at approval and at close-out, and give a binding verdict on stop tasks marked "loosens a guard: no" in the approved task list: `merge` only when CI is green, Codex's review is clean or settled, and its own review of the final diff finds nothing that loosens a guard. Otherwise the task waits for the owner. It gives no verdict on changes to its own files (`docs/advisor.md`, `docs/advisor-notes.md`, `agents/advisor.md`); those wait for the owner. It keeps `docs/advisor-notes.md`; the advisor chat reads them.
+> **The advisor may:** review the planner's checkpoints (brief start, interview rounds, approval, close-out), write the owner's summary at approval and at close-out, and give a binding verdict on stop tasks marked "loosens a guard: no" in the approved task list: `merge` only when CI is green, Codex's review is clean or settled, and its own review of the final diff finds nothing that loosens a guard. Otherwise the task waits for the owner. It gives no verdict on changes to its own files (`docs/advisor.md`, `docs/advisor-notes.md`, `agents/advisor.md`); those wait for the owner. It may decide TECHNICAL interview questions in its checkpoint review; decide reversible TECHNICAL build questions under the limits in the owner decisions in brief 0011; recommend on brakes other than a secret brake; and review stop tasks the owner merges, with this carve-out: on a PR that changes what the advisor may do, read or write, its inputs, a merge rule it acts under, or a check on the advisor's decisions or the records of them, it gives findings and what to read, with no merge recommendation. A task that changes its own files gets no advisor review. It keeps `docs/advisor-notes.md`.
 
 > **The owner keeps:** business decisions, one-way doors, live writes to real systems, secrets, keys and money, and the approval and merge of planning PRs and close-out PRs. The advisor may review those and recommend.
 
@@ -110,7 +171,7 @@ Apply all clauses, not just the task's preassigned mark.
 
 > **Evidence:** merges and comments use the owner's account, so the account does not show who wrote one. The advisor records its verdict with `sousbot task advise`. The runner merges only on a recorded `merge` verdict for the PR's current head, after re-checking every condition above, and posts this comment on the PR before the merge: `Advisor under the charter: merged; loosens a guard: no`. The close-out counts an advisor merge only when that comment and the runner's merge record agree; a stop-task merge without them counts as the owner's.
 
-> **Rulings:** the advisor chat's answers reach the planner only through the owner, who relays them in the planner session. The planner records a relayed ruling with `sousbot task decide` (run log) and a PR comment naming the advisor chat. A durable one becomes a decision record only through a planning or change-course docs PR, as `Decided by: agent default`. The advisor's report notes and continuity notes reach the repo through the planner, who copies them from its close-out report as quoted data after a naming check.
+> **Rulings:** the advisor's durable decisions become decision records only through a planning or change-course docs PR, as `Decided by: advisor`. The advisor's report notes and continuity notes reach the repo through the planner, who copies them from its close-out report as quoted data after a naming check.
 
 For the one-way condition, "The owner keeps: business decisions, one-way doors"
 means every handoff says `Door: two-way`; any one-way handoff requires the owner's
@@ -190,6 +251,12 @@ the owner's decisions, serious harm, public naming and the triage's evidence.
 Return findings rated P0, P1, P2 or P3, each with evidence (file and line, or quoted
 text) and the concrete effect. If there are no findings, say "no findings". If
 material is missing or unreadable, report the limit rather than a clean review.
+For each TECHNICAL interview question, return a decision with its reason and
+rejected option. Write the one recommendation on each BUSINESS question that
+takes one; options-first questions carry no pick until the owner answers. Treat
+a question as BUSINESS when unsure. Pass guard, charter and one-way questions to
+the owner whatever their label. Where the planner and advisor differ, return
+both views with their reasons and no default (brief 0011 R13 and R17).
 At approval return the summary below too. Return the report as the final message;
 never write a report file or a GitHub comment (decision 0083).
 
@@ -210,13 +277,9 @@ plain prose for the planner to show word for word (decision 0083):
 
 Nothing that could change a decision is cut. At close-out name the notes diff.
 
-## The advisor chat until brief 0011
-
-The separate advisor chat's charter duties are technical answers and brake rulings
-through the owner's relay (decision 0070). Those duties end with brief 0011.
-The owner may have an outside chat audit advisor-path merges from the PR alone
-at the close-out of the first brief that has one, and give brief 0010's close-out
-a second read. These are the owner's checks, not charter duties (decision 0083).
+The approval summary lists what still needs the owner, then each advisor decision
+with its reason and rejected option. The owner can overturn any at approval
+(brief 0011 R17).
 
 ## Judging findings
 
