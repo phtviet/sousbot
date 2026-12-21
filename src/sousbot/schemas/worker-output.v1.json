@@ -26,13 +26,14 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["priority", "title", "body", "file", "line"],
+        "required": ["priority", "title", "body", "file", "line", "advisor_decision"],
         "properties": {
           "priority": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
           "title": {"type": "string"},
           "body": {"type": "string"},
           "file": {"type": "string"},
-          "line": {"type": "integer"}
+          "line": {"type": "integer"},
+          "advisor_decision": {"type": "integer"}
         }
       }
     },

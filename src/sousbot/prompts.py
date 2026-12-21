@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 from sousbot.handoff import QUALITY_WORDS
+from sousbot.prbody import render_advisor_decisions
 from sousbot.tasks import Task
 
 SERIOUS_HARM = """\
@@ -84,6 +85,7 @@ Reply with one JSON object matching the given schema, and nothing else:
 - `questions`: questions only a person or the planner can answer, or an empty list.
 - `follow_ups`: work that should happen later, outside this task; exclude reviewing or merging this task.
 - `findings`: {findings}. For each finding use `line` 0 when no line applies.
+  Each finding requires integer `advisor_decision`; use 0 when none applies.
 - `door`: `one-way` if the change is hard to undo once merged, otherwise `two-way`.
   Adding local records, files or functions is two-way.
   Deleting data, live writes, publishing, or changing a format others depend on is one-way.
@@ -107,7 +109,8 @@ Before you finish, run the test command and keep the output for your claims.
 """
 
 
-def reviewer_prompt(task: Task, brief: str, base_sha: str, recheck: str) -> str:
+def reviewer_prompt(task: Task, brief: str, base_sha: str, recheck: str,
+                    decisions: list[dict] | None = None) -> str:
     return f"""\
 Role: reviewer
 
@@ -119,6 +122,13 @@ You review one task's change. Do not edit any file. Read the diff with
 ## What the runner already checked
 
 {recheck}
+
+## Advisor decisions on this task
+
+{render_advisor_decisions(decisions or [])}
+
+If you disagree with decision N, report a finding with `advisor_decision` set to N
+at any priority. Use 0 for a finding that does not disagree with an advisor decision.
 
 ## How to review
 

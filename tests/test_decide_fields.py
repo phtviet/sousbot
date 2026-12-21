@@ -186,3 +186,178 @@ def test_cli_refusal_does_not_sync_notices(setup_decision, monkeypatch, tmp_path
                                              no_continue=True)) == 1
     assert calls == []
     assert snapshot(store) == before
+
+
+ADVISOR = dict(decided_by="advisor", advisor_reason="Reason marker",
+               advisor_rejected="Rejected marker", advisor_report="advisor/a-q1.md")
+
+
+@pytest.mark.parametrize("field", ["advisor_reason", "advisor_rejected", "advisor_report"])
+@pytest.mark.parametrize("value", [None, "", "   ", 4])
+def test_advisor_requires_nonempty_fields(setup_decision, field, value):
+    store = setup_decision("retry")
+    decision = dict(decision="retry", ruling="Use marker", **ADVISOR)
+    if value is None:
+        decision.pop(field)
+    else:
+        decision[field] = value
+    before = snapshot(store)
+    with pytest.raises(DecisionError, match=field):
+        apply_decision(store, "a", decision)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("extra", [dict(advisor_reason="x"), dict(advisor_rejected="x"),
+                                    dict(advisor_report="x"), dict(advisor_other="x"),
+                                    dict(decided_by="unknown")])
+def test_advisor_metadata_refused_without_advisor(setup_decision, extra):
+    store = setup_decision("retry")
+    before = snapshot(store)
+    with pytest.raises(DecisionError):
+        apply_decision(store, "a", dict(decision="retry", ruling="Use marker", **extra))
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("kind", ["accept", "fix"])
+@pytest.mark.parametrize("codex", [False, True])
+def test_advisor_cannot_accept_or_defer_codex(setup_decision, kind, codex):
+    store = setup_decision(codex=codex)
+    before = snapshot(store)
+    decision = dict(decision=kind, **ADVISOR)
+    if codex:
+        decision["reason"] = "Defer marker"
+    if kind == "fix":
+        decision["findings"] = [0]
+    with pytest.raises(DecisionError, match="advisor"):
+        apply_decision(store, "a", decision)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("decider", ["planner", "advisor", "owner"])
+@pytest.mark.parametrize("kind", ["fix", "accept", "retry"])
+def test_disagreement_requires_owner_question(setup_decision, decider, kind):
+    store = setup_decision()
+    state = store.task_state("a")
+    state["needs"]["findings"] = [dict(FINDINGS[0], advisor_decision=999)]
+    store.replace_task("a", state)
+    before = snapshot(store)
+    decision = dict(decision=kind, decided_by=decider)
+    if kind == "retry":
+        decision["ruling"] = "Try again"
+    if decider == "advisor":
+        decision.update(ADVISOR)
+    with pytest.raises(DecisionError):
+        apply_decision(store, "a", decision)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("answer", ["fix", "accept", "stop"])
+@pytest.mark.parametrize("decider", [None, "owner"])
+def test_owner_question_allows_disagreement_answer(setup_decision, answer, decider):
+    store = setup_decision()
+    state = store.task_state("a")
+    state["needs"]["findings"] = [dict(FINDINGS[0], advisor_decision=999)]
+    store.replace_task("a", state)
+    apply_decision(store, "a", dict(decision="owner", question="Both views?",
+                                    options=["Fix", "Keep"]))
+    decision = dict(decision=answer)
+    if decider is not None:
+        decision["decided_by"] = decider
+    if answer == "stop":
+        decision["reason"] = "Stop marker"
+    result = apply_decision(store, "a", decision)
+    assert result["status"] == ("stopped" if answer == "stop" else "running")
+    assert result["needs"] is None
+    assert any(r["type"] == "owner_question" for r in store.read_log())
+
+
+@pytest.mark.parametrize("kind", ["fix", "accept", "retry", "stop", "owner"])
+@pytest.mark.parametrize("advisor_decision", [0, 999])
+def test_advisor_cannot_answer_owner_question(setup_decision, monkeypatch, kind,
+                                            advisor_decision):
+    from sousbot import github
+
+    store = setup_decision()
+    state = store.task_state("a")
+    state["needs"]["findings"] = [dict(FINDINGS[0], advisor_decision=advisor_decision)]
+    store.replace_task("a", state)
+    apply_decision(store, "a", dict(decision="owner", question="Both views?",
+                                    options=["Fix", "Keep"]))
+    store.update_task("a", pr={"number": 7})
+    comments = []
+    monkeypatch.setattr(github, "repo_slug", lambda *a: "org/app")
+    monkeypatch.setattr(github, "comment", lambda *a: comments.append(a))
+    decision = dict(decision=kind, **ADVISOR)
+    if kind in ("fix", "retry"):
+        decision["ruling"] = "Use marker"
+    if kind == "stop":
+        decision["reason"] = "Stop marker"
+    if kind == "owner":
+        decision.update(question="Another question?", options=["Fix", "Keep"])
+    before = snapshot(store)
+    with pytest.raises(DecisionError, match="advisor cannot answer an owner question"):
+        apply_decision(store, "a", decision)
+    assert snapshot(store) == before
+    assert comments == []
+
+
+@pytest.mark.parametrize("decider", [None, "planner", "owner", "advisor"])
+def test_decision_log_preserves_text_and_decider(setup_decision, decider):
+    store = setup_decision("retry")
+    decision = dict(decision="retry", ruling="Use marker", later=["Later marker"])
+    if decider:
+        decision["decided_by"] = decider
+    if decider == "advisor":
+        decision.update(ADVISOR)
+    apply_decision(store, "a", decision)
+    record = next(r for r in store.read_log() if r["type"] == "decision")
+    assert record["decided_by"] == (decider or "planner")
+    for field, value in decision.items():
+        assert record[field] == value
+
+
+def test_advisor_comment_failure_writes_nothing(setup_decision, monkeypatch):
+    from sousbot import github
+    store = setup_decision("retry")
+    store.update_task("a", pr={"number": 7})
+    monkeypatch.setattr(github, "repo_slug", lambda *a: "org/app")
+    def fail(*a, **kw):
+        raise github.GitHubError("comment failed")
+    monkeypatch.setattr(github, "comment", fail)
+    before = snapshot(store)
+    with pytest.raises(DecisionError, match="comment failed"):
+        apply_decision(store, "a", dict(decision="retry", ruling="Use marker", **ADVISOR))
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("kind", ["fix", "retry", "stop", "owner", "owner_fix"])
+def test_advisor_allowed_on_each_permitted_type(setup_decision, kind):
+    store = setup_decision(kind)
+    decision = dict(decision="fix" if kind == "owner_fix" else kind, **ADVISOR)
+    if kind in ("retry", "fix", "owner_fix"):
+        decision["ruling"] = "Use marker"
+    if kind == "owner_fix":
+        decision["changes"] = [dict(title="Change marker", body="Change detail")]
+    if kind == "stop":
+        decision["reason"] = "Stop marker"
+    if kind == "owner":
+        decision.update(question="Question marker?", options=["A", "B"])
+    apply_decision(store, "a", decision)
+    record = next(r for r in store.read_log() if r["type"] == "decision")
+    assert all(record[key] == value for key, value in decision.items())
+
+
+def test_advisor_fix_all_codex_findings_allowed(setup_decision):
+    store = setup_decision(codex=True)
+    state = apply_decision(store, "a", dict(decision="fix", **ADVISOR))
+    assert state["pending_fix"]["findings"] == FINDINGS
+    assert not state.get("codex_accepted")
+
+
+def test_disagreement_allows_stop_without_owner_question(setup_decision):
+    store = setup_decision()
+    state = store.task_state("a")
+    state["needs"]["findings"] = [dict(FINDINGS[0], advisor_decision=1)]
+    store.replace_task("a", state)
+    state = apply_decision(store, "a", dict(decision="stop", reason="Wait for owner"))
+    assert state["status"] == "stopped"

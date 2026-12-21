@@ -80,3 +80,16 @@ def test_codex_table_keeps_titles_with_table_markup_on_one_row():
              "url": "https://example.com/comment/1"}),
     ])
     assert "| #3 | none | Check &#124; totals again | https://example.com/comment/1 | no |" in draft
+
+
+def test_report_lists_advisor_decisions_from_log():
+    from sousbot.report import draft_report
+    records = [dict(type="decision", task="a", decision="retry", decided_by="advisor",
+                    ruling="Use marker", advisor_reason="Reason marker",
+                    advisor_rejected="Rejected marker", advisor_report="private/report.md")]
+    draft = draft_report(TaskList(Path("0002-tasks.json"), "brief.md", 8), records, [])
+    assert "## Advisor decisions" in draft
+    assert all(text in draft for text in ["Use marker", "Reason marker", "Rejected marker"])
+    assert "private/report.md" not in draft
+    assert "Owner's outside-chat minutes" in draft
+    assert "Owner's relay minutes" not in draft

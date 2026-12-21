@@ -6,6 +6,7 @@ Suggested follow-ups section. Worker statements stay labelled as claims.
 
 from __future__ import annotations
 
+import json
 import re
 
 from sousbot.tasks import Task, TaskList
@@ -37,7 +38,32 @@ def _unique(items: list[str], *, normalize: bool = False) -> list[str]:
     return seen
 
 
-def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> str:
+def advisor_decisions(records: list[dict], task_id: str | None = None) -> list[dict]:
+    """Advisor decisions in log order, optionally for one task."""
+    return [r for r in records if r.get("type") == "decision" and r.get("decided_by") == "advisor"
+            and (task_id is None or r.get("task") == task_id)]
+
+
+def render_advisor_decisions(decisions: list[dict]) -> str:
+    """Public decision text, excluding the saved report's local path."""
+    entries = []
+    for number, decision in enumerate(decisions, 1):
+        text = []
+        for key in ("ruling", "reason", "question", "options", "recommended", "later", "changes"):
+            if key in decision:
+                value = decision[key]
+                text.append(f"{key}: " + (value if isinstance(value, str)
+                                          else json.dumps(value, ensure_ascii=False)))
+        task = f"Task `{decision['task']}`: " if decision.get("task") else ""
+        entries.append(f"{number}. {task}{decision.get('decision', '')}\n\n"
+                       + "\n\n".join(text)
+                       + f"\n\nReason: {decision['advisor_reason']}"
+                       + f"\n\nRejected option: {decision['advisor_rejected']}")
+    return "\n\n".join(entries) if entries else "None."
+
+
+def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict,
+            decisions: list[dict] | None = None) -> str:
     makers = [h for h in handoffs if h["role"] in ("builder", "fixer")]
     reviews = [h for h in handoffs if h["role"] == "reviewer"]
     last_maker = makers[-1] if makers else None
@@ -101,5 +127,6 @@ def pr_body(task: Task, tasks: TaskList, handoffs: list[dict], state: dict) -> s
         normalize=True,
     )
     lines += [f"- {item}" for item in follow_ups] or ["- None."]
+    lines += ["", "## Advisor decisions", "", render_advisor_decisions(decisions or [])]
     lines += ["", "Each handoff is posted below as a comment."]
     return "\n".join(lines) + "\n"
