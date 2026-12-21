@@ -161,7 +161,8 @@ def test_valid_review_uses_read_only_worker(checkpoint, review_gh, fake_codex, c
     assert Path(argv[argv.index("--cd") + 1]) == checkpoint.parents[4]
     assert Path(argv[argv.index("--output-schema") + 1]).name == "plan-review.v1.json"
     for phrase in ("AGENTS.md", "VISION.md", "docs/decisions/", "docs/brief-review.md",
-                   "real external things", "edit nothing", "anything else under .sousbot/"):
+                   "real external things", "edit nothing", "anything else under .sousbot/",
+                   "Check each entry", "Advisor decisions", "by name"):
         assert phrase in call["prompt"]
     assert json.loads(checkpoint.with_name("review-codex.json").read_text()) == data
     markdown = checkpoint.with_name("review-codex.md")

@@ -38,6 +38,9 @@ Real-use check: <Owner-decided real use, who checks it and what evidence counts.
 An issue number may be cited as a source but never stands in for the decision,
 because workers cannot read issues.>
 
+### Advisor decisions
+<Write each advisor decision in full with its reason and rejected option, or None.>
+
 ### Not in scope
 <Explicit boundaries.>
 

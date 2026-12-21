@@ -22,6 +22,8 @@ Does every check have a pass and fail rule? Does anything leave the repo dirty?
 For safety and serious harm ask: can any step touch real external things: a real
 repo, real data, a live write? Check public-repo privacy, owner decisions written
 out in full, and BUSINESS questions following decision 0082.
+Check each entry in the brief's "Advisor decisions" section by name: its decision,
+reason and rejected option, and whether it belongs to the owner instead.
 Read the checkpoint folder named below, AGENTS.md, VISION.md, docs/decisions/,
 docs/brief-review.md and the code. Do not read anything else under .sousbot/.
 You have no network; use the saved issue copies. Apply docs/brief-review.md.

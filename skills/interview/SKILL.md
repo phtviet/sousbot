@@ -36,15 +36,24 @@ BUSINESS covers the problem, intended users, outcome, scope, serious harm and
 anything only the owner's domain knowledge can decide. TECHNICAL covers design,
 interfaces, dependencies and verification; ground recommendations in existing code.
 Use plain words and explain technical tradeoffs in terms of their effect on users.
+TECHNICAL interview questions are decided by the advisor in its checkpoint review
+and recorded under the brief's 'Advisor decisions', with reason and rejected option.
+A round with no BUSINESS question does not stop for the owner, except that a question
+that changes a guard, the charter or a one-way door goes to the owner whatever its label.
+Treat a question as BUSINESS when unsure.
 
 For BUSINESS questions, apply decision 0082: give each decision with a recommendation,
 the reason in a full sentence and any risk, never cutting what could change the decision.
 For one-way doors and direction-setting choices (which brief to run next, charter or guard
 changes), give the options first without a pick and the recommendation after the owner answers.
+For a BUSINESS question that takes a recommendation, the owner sees the advisor's
+recommendation; the planner's blind pick stays in its verdict section. Where they
+differ, show both views with no default, with their reasons. Options-first questions
+carry no pick from either until the owner answers.
 When the owner asks "what would you pick?", answer at once. Give your own view and
-push back if it differs. TECHNICAL questions keep the recommendation first, with a short
-reason grounded in the code. Suggestion mode follows the options-first exception;
-the size check keeps its pick: you may say which option you would start with.
+push back if it differs. TECHNICAL questions in the advisor's review keep the
+recommendation first, with a short reason grounded in the code. Suggestion mode
+follows the options-first exception; the size check keeps its pick: you may say which option you would start with.
 
 For anything the files or earlier answers settle (outcome, real-use check, serious
 harm, not in scope, task split, levels), draft an answer with its source and ask the
@@ -78,6 +87,9 @@ Source: the brief and section, or the interview's planning PR
 
 Use `Decided by: owner` only for an answer the owner gave, including an inferred
 draft the owner confirmed. For "you decide", use `Decided by: agent default`.
+Durable advisor decisions use `Decided by: advisor`, with `Source:` naming the brief's
+Advisor decisions or a planning or change-course PR. Record them only through a
+planning or change-course docs PR. If the owner overturns one, move it to Owner decisions.
 A changed decision gets a new record with `Supersedes:` naming the old record.
 Add `Superseded by:` to the old record and otherwise keep it.
 

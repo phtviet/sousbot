@@ -18,6 +18,9 @@ including comments, reviews and older attempts. Gather every later finding, merg
 duplicates with all sources and details retained, including semantic duplicates and
 prose that the bullet collector could not recognize. Do not claim the template is
 a finished close-out. Read run logs too; find repeated mistakes for the retro.
+The report lists every advisor decision with its reason and rejected option in plain
+words. Check it against both the run log and the brief's 'Advisor decisions'; include
+build-time decisions and decisions the owner overturned.
 The task PRs are not the only source. Also read the map issue's follow-ups and every
 other PR merged into main while the brief ran (hand-made fixes and spikes), and
 gather their later findings and suggested follow-ups in the same way.

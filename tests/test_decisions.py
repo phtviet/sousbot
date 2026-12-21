@@ -4,10 +4,13 @@ from datetime import date
 from pathlib import Path
 import re
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 # Records 0001 to SEED_LAST were seeded from briefs 0001 to 0003 (brief 0003, R8).
 SEED_LAST = 60
+BRIEF_ADVISOR_DECISIONS = r"\.\./briefs/(\d{4})-[a-z0-9-]+\.md#advisor-decisions"
 BRIEF_OWNER_DECISIONS = r"\.\./briefs/(\d{4})-[a-z0-9-]+\.md#owner-decisions"
 PLANNING_PR = r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+"
 TERMS = (
@@ -51,7 +54,7 @@ def test_decision_records_have_fields_and_sources():
             fields[name] = values[0]
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", fields["Date"]), path
         date.fromisoformat(fields["Date"])
-        assert fields["Decided by"] in {"owner", "agent default"}, path
+        assert fields["Decided by"] in {"owner", "agent default", "advisor"}, path
         sources = links(fields["Source"], path.parent)
         if fields["Decided by"] == "owner":
             if int(path.name[:4]) <= SEED_LAST:
@@ -63,6 +66,9 @@ def test_decision_records_have_fields_and_sources():
                 # where the owner answered (skills/interview/SKILL.md).
                 assert any(re.fullmatch(BRIEF_OWNER_DECISIONS, s) or re.fullmatch(PLANNING_PR, s)
                            for s in sources), path
+        if fields["Decided by"] == "advisor":
+            assert any(re.fullmatch(BRIEF_ADVISOR_DECISIONS, s) or re.fullmatch(PLANNING_PR, s)
+                       for s in sources), path
         for name, reverse in (("Supersedes", "Superseded by"),
                               ("Superseded by", "Supersedes")):
             for value in re.findall(rf"^{name}: (.+)$", text, re.M):
@@ -102,3 +108,34 @@ def test_later_owner_records_may_cite_any_brief_or_a_planning_pr():
                    for t in targets), source
     seeded_only = re.fullmatch(BRIEF_OWNER_DECISIONS, "../briefs/0004-x.md#owner-decisions")
     assert seeded_only and int(seeded_only[1]) > 3  # allowed later, refused for seeded records
+
+
+@pytest.mark.parametrize("decider,source,allowed", [
+    ("advisor", "../briefs/0099-example.md#advisor-decisions", True),
+    ("advisor", "https://github.com/example/app/pull/90", True),
+    ("advisor", "https://github.com/example/app/pull/91", True),
+    ("advisor", "../briefs/0099-example.md#owner-decisions", False),
+    ("advisor", "../briefs/0099-example.md", False),
+    ("advisor", "../briefs/0099-example.md#chosen-design", False),
+    ("planner", "https://github.com/example/app/pull/90", False),
+    ("agent", "https://github.com/example/app/pull/90", False),
+    ("unknown", "https://github.com/example/app/pull/90", False),
+])
+def test_advisor_record_provenance(tmp_path, monkeypatch, decider, source, allowed):
+    monkeypatch.setattr(f"{__name__}.ROOT", tmp_path)
+    folder = tmp_path / "docs/decisions"
+    folder.mkdir(parents=True)
+    briefs = tmp_path / "docs/briefs"
+    briefs.mkdir()
+    (briefs / "0099-example.md").write_text(
+        "### Owner decisions\n\n### Advisor decisions\n\n### Chosen design\n", encoding="utf-8",
+    )
+    (folder / "0099-example.md").write_text(
+        "Decision: Use local evidence\nReason: Reversible\nDate: 2026-12-21\n"
+        f"Decided by: {decider}\nSource: [decision source]({source})\n", encoding="utf-8",
+    )
+    if allowed:
+        test_decision_records_have_fields_and_sources()
+    else:
+        with pytest.raises(AssertionError):
+            test_decision_records_have_fields_and_sources()

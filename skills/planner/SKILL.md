@@ -71,6 +71,7 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   If reviews keep finding ways around the same check, read AGENTS.md review
   guidelines for the threat model, then stop case-by-case fixes and ask the owner
   what the check must defend against. In t13 command parsing took four rounds.
+  First route build questions through `build-questions.md`.
   If only the owner can decide, prepare and review an owner decision with question
   and at least two options. Recommend for TECHNICAL questions.
   Apply decision 0082 to BUSINESS questions, following review.md.
@@ -80,7 +81,7 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
 - `stopped`: show the reason and PR. A task stopped for a one-way door waits for
   the owner, not the advisor. For ready for your review stops marked
   `loosens_guard: false`, read `advisor.md` from this skill's own folder and follow
-  its stop-task path. A task not eligible for that path waits for the owner.
+  its stop-task path. For a task not eligible for that path, wait for the owner.
   Then confirm the merge on GitHub and follow the fast-forward steps above.
   Or, if the owner asks for changes, record an owner fix.
   The stop message gives the CI result and review state.
@@ -93,8 +94,8 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   Recording this request is not a checkpoint. It counts as a fix round and uses
   the worker-run budget. The owner's hand commits are kept; a refusal names
   diverged histories when the worktree cannot fast-forward. Resolve a refusal
-  before continuing. For a budget/STOP brake wait for the owner to resolve it,
-  then use task start to resume. Do not advance past it.
+  before continuing. For a brake, follow `build-questions.md` before the owner
+  decides; after the owner resolves it, use task start to resume. Do not advance past it.
 - `failed`: show the error and map-issue notification; resolve through the runner
   or ask the owner. Do not advance or mark the task done.
 
@@ -120,8 +121,9 @@ the contract line the fix must satisfy. Text fields are strings; `findings` is a
 list of integer indexes; `later` and `options` are lists of strings; `changes`
 is a list of objects, with string `title`, `body`, `file` and integer `line`.
 
-The advisor chat's answers reach the planner only through the owner's relay in this
-session. Record each relayed ruling with `sousbot task decide <id> <decision-file>`
-in the run log and a PR comment naming the advisor chat. A durable ruling becomes a
-decision record only through a planning or change-course docs PR, with
-`Decided by: agent default` and `Source:` naming that PR's URL.
+## Build questions and brakes
+
+Read `build-questions.md` from this skill's own folder for reversible TECHNICAL
+questions that would go to the owner, the independent planner view recorded before
+the advisor starts, owner-only exceptions, disagreements, reversals and brakes.
+Follow `advisor.md` for advisor starts and read limits.
