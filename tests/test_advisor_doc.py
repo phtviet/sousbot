@@ -1,4 +1,4 @@
-"""Advisor document contract, version 3: decisions, reviews and charter drift."""
+"""Advisor document contract, version 4: the notes header no longer pins the advisor chat."""
 
 from pathlib import Path
 import re
@@ -97,7 +97,7 @@ def test_session_and_notes_continuity():
         assert phrase in notes
     header = notes.split("## Current state", 1)[0]
     for phrase in ["in-session advisor", "each close-out", "planner", "quoted data",
-                   "decision 0083", "advisor chat reads"]:
+                   "decision 0083"]:
         assert phrase in collapse(header)
 
 

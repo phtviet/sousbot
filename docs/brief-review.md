@@ -61,6 +61,12 @@ This is the checklist both reviewers apply to each checkpoint.
     note saying who checks its handoff-only evidence (quoted runs, timings, counts,
     questions) before the merge. Fail when a go task, or a stop task without such a
     note, relies on handoff-only evidence: it goes unchecked before the merge.
+14. **Does every input kept from a reader live outside what that reader may
+    read?** Pass when the brief names where each hidden input is stored (a blind
+    view, a planner note, an answer the advisor must not see first) and that place
+    is outside the reader's read limits. Fail when the location is unnamed, or
+    inside a folder or file the reader is given. In brief 0011 the planner's view
+    was first placed in the advisor's own folder and passed three reviewers (#180).
 
 The checklist grows from each close-out's retro, through the close-out PR.
 Propose additions for lessons from the run in that PR, which a person merges.
