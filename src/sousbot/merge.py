@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from time import sleep
 
 from sousbot import github, gitops, worktree
-from sousbot.codex_review import BOT, codex_comment_record, review_state
+from sousbot.codex_review import BOT, ReviewState, codex_comment_record, review_state
 from sousbot.state import iso, now, parse_iso
 
 POLL_SECONDS = 15
@@ -88,6 +88,16 @@ def merge_checks(engine, state: dict, pr) -> Iterator[str]:
         yield "last recheck is not verified yes; ready for your review"
 
 
+def codex_request(engine, state: dict, pr) -> dict | None:
+    """Find a request for this head, including a log write interrupted before state."""
+    request = state.get("codex_request")
+    if request and request.get("head") == pr.head_sha and request.get("pr") == pr.number:
+        return request
+    return next((record for record in engine.store.read_log()
+                 if record.get("type") == "codex_request" and record.get("task") == engine.task_id
+                 and record.get("pr") == pr.number and record.get("head") == pr.head_sha), None)
+
+
 def codex_evidence(engine, state: dict, slug: str, pr, age: float, *, mutate=False):
     """Read current Codex status; only the existing loop settles remote threads."""
     number = pr.number
@@ -106,11 +116,15 @@ def codex_evidence(engine, state: dict, slug: str, pr, age: float, *, mutate=Fal
     closed = (settle_codex_findings(slug, number, state.get("codex_accepted") or [], threads)
               if mutate else {int(i["comment_id"]) for i in state.get("codex_accepted") or []}
               | {cid for thread in threads if thread.resolved for cid in thread.comment_ids})
+    request = codex_request(engine, state, pr)
+    if request:
+        age = (now() - parse_iso(request["at"])).total_seconds()
     review = review_state(comments, reactions, inline, pr.head_sha,
                           age,
                           pushed_at=state.get("pushed_at"),
                           eyes_seen=state.get("codex_started_sha") == pr.head_sha,
-                          closed_ids=closed)
+                          closed_ids=closed,
+                          requested_at=request["at"] if request else None)
     return review, comments, inline, closed
 
 
@@ -149,7 +163,18 @@ def step_merge(engine, state: dict) -> None:
             stop(reason)
         return
     age = (now() - parse_iso(state["pushed_at"])).total_seconds()
+    request = codex_request(engine, state, pr)
+    if request and state.get("codex_request") != request:
+        engine.update(codex_request=request, codex_started_sha=None)
+        state = engine.state()
     review, comments, inline, closed = codex_evidence(engine, state, slug, pr, age, mutate=True)
+    if stop_level and not request and review.status in ("absent", "failed", "timeout"):
+        request = {"type": "codex_request", "task": engine.task_id, "pr": number,
+                   "head": pr.head_sha, "at": iso(now())}
+        github.comment(slug, number, "@codex review")
+        engine.store.append_log(request)
+        engine.update(codex_request=request, codex_started_sha=None)
+        review = ReviewState("waiting")
     if review.started:
         engine.update(codex_started_sha=pr.head_sha)
     if review.status == "clean":

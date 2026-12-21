@@ -223,3 +223,65 @@ def test_settled_legacy_findings_complete_the_review():
 def test_nested_marker_with_findings_blocks():
     result = review_state([marker(unresolved=True)], [], [finding()], "head", 99)
     assert result.status == "findings" and result.findings[0]["comment_id"] == 42
+
+
+REQUEST = "2026-12-21T01:00:00Z"
+BEFORE = "2026-12-21T00:59:59Z"
+AFTER = "2026-12-21T01:00:01Z"
+
+
+def test_requested_review_counts_an_edited_marker():
+    edited = dict(marker(), created_at=BEFORE, updated_at=AFTER)
+    assert review_state([edited], [], [], "head", 1, requested_at=REQUEST).status == "clean"
+    edited = dict(marker("old"), created_at=BEFORE, updated_at=AFTER)
+    assert review_state([edited], [], [], "head", 1, requested_at=REQUEST).status == "waiting"
+
+
+@pytest.mark.parametrize("age,expected", [(0, "waiting"), (600, "waiting"),
+                                        (1799, "waiting"), (1800, "timeout")])
+def test_request_ignores_old_failure_and_uses_full_deadline(age, expected):
+    old = dict(marker(status="failed"), created_at=BEFORE, updated_at=BEFORE)
+    result = review_state([old], [], [], "head", age, requested_at=REQUEST)
+    assert result.status == expected
+    if expected == "timeout":
+        assert "no Codex review after a request" in result.reason
+
+
+def test_new_failure_after_request_has_specific_reason():
+    failed = dict(marker(status="failed", reason="quota used up"), updated_at=AFTER)
+    result = review_state([failed], [], [], "head", 1, requested_at=REQUEST)
+    assert result.status == "failed"
+    assert "Codex review failed after a request" in result.reason
+    assert "quota used up" in result.reason
+
+
+@pytest.mark.parametrize("evidence", ["comment", "thumbs", "eyes"])
+@pytest.mark.parametrize("timestamp", [BEFORE, REQUEST, AFTER, None])
+def test_requested_review_filters_start_and_completion_evidence(evidence, timestamp):
+    item = {"user": {"login": BOT}, "created_at": timestamp}
+    inline = [dict(item, **finding(priority="P2"))] if evidence == "comment" else []
+    reactions = [dict(item, content="+1" if evidence == "thumbs" else "eyes")] if not inline else []
+    result = review_state([], reactions, inline, "head", 601, requested_at=REQUEST)
+    assert result.status == ("clean" if timestamp == AFTER and evidence != "eyes" else "waiting")
+    assert result.started == (timestamp == AFTER and evidence == "eyes")
+
+
+def test_request_preserves_earlier_unresolved_findings_until_settled():
+    old_finding = dict(finding(), created_at=BEFORE)
+    clean = dict(marker(), updated_at=AFTER)
+    for comments in ([], [dict(marker(status="failed"), updated_at=BEFORE), clean]):
+        result = review_state(comments, [], [old_finding], "head", 1, requested_at=REQUEST)
+        assert result.status == "findings"
+        assert result.findings[0]["comment_id"] == 42
+    assert review_state([clean], [], [old_finding], "head", 1,
+                        requested_at=REQUEST, closed_ids={42}).status == "clean"
+
+
+def test_new_completed_marker_can_report_earlier_settled_findings():
+    completed = dict(marker(unresolved=True), updated_at=AFTER)
+    old_finding = dict(finding(), created_at=BEFORE)
+    assert review_state([completed], [], [old_finding], "head", 1,
+                        requested_at=REQUEST, closed_ids={42}).status == "clean"
+    # Without a new completion signal, the old settled comment is not a review.
+    assert review_state([], [], [old_finding], "head", 1,
+                        requested_at=REQUEST, closed_ids={42}).status == "waiting"
