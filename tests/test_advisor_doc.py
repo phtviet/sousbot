@@ -1,4 +1,4 @@
-"""Advisor document contract, version 2: in-session reviews and charter drift."""
+"""Advisor document contract, version 3: decisions, reviews and charter drift."""
 
 from pathlib import Path
 import re
@@ -28,7 +28,7 @@ def test_handbook_has_required_sections_and_generic_references():
         "Close-out review", "Judging findings", "When you disagree",
         "Your own failure modes", "Ping the owner when",
         "Keeping the owner able to take over", "Writing to the owner",
-        "Checkpoint review", "Summaries", "The advisor chat until brief 0011",
+        "Checkpoint review", "Summaries", "Owner reviews", "Build questions", "Brakes",
     ]:
         assert section(handbook, heading).strip()
     assert "the map issue named in AGENTS.md" in handbook
@@ -66,6 +66,8 @@ def test_merge_checklist_quotes_the_current_charter():
     assert quotes
     for quote in quotes:
         assert collapse(quote) in charter, quote
+    clauses = re.findall(r"(?:^| )- (\*\*.*?)(?= - \*\*|$)", charter)
+    assert [collapse(quote) for quote in quotes] == clauses
     # Preserve all five charter clauses, including limits on the advisor's own files.
     for phrase in ["**The advisor may:**", "**The owner keeps:**",
                    "**Changes that loosen a guard**", "**Evidence:**", "**Rulings:**",
@@ -123,16 +125,28 @@ def test_owner_decision_and_explanation_rules():
     assert writing.index(rule) < writing.index("- **The brief report**")
 
 
-def test_charter_is_brief_r7_verbatim_and_guards_are_listed():
-    brief = read("docs/briefs/0010-in-session-advisor.md")
-    r7 = brief.split('7. **Charter (AGENTS.md).**', 1)[1].split(
-        "   (The quote marks above", 1)[0]
-    expected = "\n".join(
-        line.removeprefix("   > ") if line.startswith("   > ") else ""
-        for line in r7.splitlines() if line.startswith("   >")
-    )
+def test_charter_has_brief_0011_powers_and_guards_are_listed():
     agents = read("AGENTS.md")
-    assert section(agents, "Advisor charter").strip() == expected.strip()
+    charter = collapse(section(agents, "Advisor charter"))
+    for phrase in ["decide TECHNICAL interview questions in its checkpoint review",
+                   "decide reversible TECHNICAL build questions",
+                   "under the limits in the owner decisions",
+                   "recommend on brakes other than a secret brake",
+                   "review stop tasks the owner merges", "carve-out",
+                   "what the advisor may do, read or write", "its inputs",
+                   "a merge rule it acts under", "a check on the advisor's decisions",
+                   "no merge recommendation", "no advisor review",
+                   "It keeps `docs/advisor-notes.md`.",
+                   "durable decisions become decision records only through a planning or "
+                   "change-course docs PR, as `Decided by: advisor`"]:
+        assert phrase in charter, phrase
+    for path in ["AGENTS.md", "docs/advisor.md"]:
+        text = collapse(read(path))
+        for old in ["answers reach the planner only through the owner",
+                    "records a relayed ruling", "the advisor chat reads them",
+                    "keeps answering TECHNICAL questions and ruling on brakes until brief 0011",
+                    "Decided by: agent default", "The advisor chat until brief 0011"]:
+            assert old not in text
     for path in ["src/sousbot/advise.py", "src/sousbot/tasks.py", "skills/planner/advisor.md"]:
         assert f"- `{path}`" in section(agents, "sousbot")
     assert ("Authors of published works may be named where the work is cited as a source."
@@ -142,7 +156,7 @@ def test_charter_is_brief_r7_verbatim_and_guards_are_listed():
             in collapse(agents))
 
 
-def test_checkpoint_summary_and_advisor_chat_contracts():
+def test_checkpoint_summary_and_decision_contracts():
     handbook = read("docs/advisor.md")
     checkpoint = section(handbook, "Checkpoint review")
     for phrase in ["checkpoint.md", "reviewer reports", "triage.md", "copies",
@@ -154,11 +168,35 @@ def test_checkpoint_summary_and_advisor_chat_contracts():
                    "docs/reports/NNNN.md", "one thing worth learning", "word for word",
                    "one-way doors", "direction-setting choices", "not verified"]:
         assert phrase in summary
-    chat = collapse(section(handbook, "The advisor chat until brief 0011"))
-    for phrase in ["technical answers", "brake rulings", "owner's relay", "decision 0070",
-                   "end with brief 0011", "PR alone", "first brief", "second read",
-                   "owner's checks, not charter duties"]:
-        assert phrase in chat
+    checkpoint = collapse(checkpoint)
+    for phrase in ["each TECHNICAL interview question", "decision with its reason and rejected option",
+                   "one recommendation on each BUSINESS question that takes one",
+                   "BUSINESS when unsure", "guard, charter and one-way questions to the owner"]:
+        assert phrase in checkpoint, phrase
+    assert ("approval summary lists what still needs the owner, then each advisor decision "
+            "with its reason and rejected option" in summary)
+
+
+def test_new_review_modes_and_model_switch_routes():
+    handbook = read("docs/advisor.md")
+    owner = collapse(section(handbook, "Owner reviews"))
+    for phrase in ["findings, what the owner should read, then a merge recommendation",
+                   "carve-out", "no merge recommendation", "posts nothing",
+                   "never runs `sousbot task advise`", "no advisor review"]:
+        assert phrase in owner, phrase
+    build = collapse(section(handbook, "Build questions"))
+    for phrase in [".sousbot/planner/build-questions/<task>-q<n>/", "state.json",
+                   "Read, Grep and Glob only", "running no command there",
+                   "never reads `.sousbot/planner/planner-views/` or any other planner file",
+                   "reason and rejected option", "accept or defer", "BUSINESS when unsure"]:
+        assert phrase in build, phrase
+    brakes = collapse(section(handbook, "Brakes"))
+    for phrase in ["one recommendation", "runner allows", "owner decides",
+                   "decides nothing", "`secret`", "Refuse"]:
+        assert phrase in brakes, phrase
+    notes = collapse(read("docs/advisor-notes.md"))
+    assert "`/config`" in notes and '"Ask each time"' in notes
+    assert "desktop app's toggle set to off" in notes
 
 
 @pytest.mark.parametrize("relative", ["docs/advisor.md", "docs/advisor-notes.md"])

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.29 - 2026-12-21
+
+- Extend the advisor charter, agent and handbook with technical decisions, owner
+  reviews and brake recommendations, with fixed read limits and the carve-out.
+- End the charter's owner relay and teach the planner to save and post owner
+  reviews and preserve independent build-question answers.
+- Document both model-switch settings routes.
+
 ## 0.1.28 - 2026-12-21
 
 - Teach interview and planner skills the advisor's technical decisions, independent
