@@ -32,7 +32,7 @@ from sousbot.brakes import (
 from sousbot.events import parse_events_file
 from sousbot.github import GitHubError
 from sousbot.handoff import build_handoff, render_markdown
-from sousbot.prbody import pr_body, pr_title
+from sousbot.prbody import advisor_decisions, pr_body, pr_title, render_advisor_decisions
 from sousbot.prompts import builder_prompt, fixer_prompt, reviewer_prompt
 from sousbot.recheck import apply_level, check_handoff, recheck
 from sousbot.state import RunStore, iso, now, parse_iso, worker_run_record
@@ -421,6 +421,7 @@ class Engine:
         if result.verified != "yes":
             finding = {
                 "priority": "P1",
+                "advisor_decision": 0,
                 "title": "The runner's test run failed",
                 "body": f"`{self.task.test_command}` exited with {result.test.exit_code}. "
                 f"Last output:\n{result.test.output_tail}",
@@ -433,10 +434,16 @@ class Engine:
 
     def step_review(self, state: dict) -> None:
         recheck_summary = (state.get("last_recheck") or {}).get("summary", "(no recheck yet)")
-        prompt = reviewer_prompt(self.task, self.tasks.brief, state["base_sha"], recheck_summary)
+        prompt = reviewer_prompt(self.task, self.tasks.brief, state["base_sha"], recheck_summary,
+                                 advisor_decisions(self.store.read_log(), self.task_id))
         ruling = state.get("ruling")
         if ruling:
             prompt += f"\n## The planner's ruling\n\n{ruling}\n"
+        prompt += "\n<!-- sousbot reviewer prompt version 1 -->\n"
+        self.store.ensure()
+        count = len(list(self.store.workers_dir.glob(f"{self.task_id}-reviewer-*.prompt.md")))
+        (self.store.workers_dir / f"{self.task_id}-reviewer-{count + 1:02d}.prompt.md").write_text(
+            prompt, encoding="utf-8")
         reviewed_commit = gitops.head_sha(self.worktree)
         reviewed_tree = gitops.tree_sha(self.worktree, reviewed_commit)
         self.update(reviewed_commit=reviewed_commit, reviewed_tree=reviewed_tree,
@@ -598,6 +605,7 @@ class Engine:
         slug = github.repo_slug(self.repo_root)
         branch = state.get("branch") or self.tasks.branch(self.task_id)
         handoffs = [self.load_handoff(stem) for stem in state.get("handoffs", [])]
+        decisions = advisor_decisions(self.store.read_log(), self.task_id)
         pr = state.get("pr")
         if not pr:
             created = github.create_pr(
@@ -605,7 +613,7 @@ class Engine:
                 head=branch,
                 base="main",
                 title=pr_title(self.task),
-                body=pr_body(self.task, self.tasks, handoffs, state),
+                body=pr_body(self.task, self.tasks, handoffs, state, decisions),
             )
             pr = {"number": created.number, "url": created.url}
             self.update(pr=pr)
@@ -638,7 +646,7 @@ class Engine:
             posted.append(stem)
             self.update(posted_handoffs=posted)
         if state.get("pr"):
-            github.update_pr_body(slug, pr["number"], pr_body(self.task, self.tasks, handoffs, state))
+            github.update_pr_body(slug, pr["number"], pr_body(self.task, self.tasks, handoffs, state, decisions))
         self.update(step="pr_open")
 
     def load_handoff(self, stem: str) -> dict:
@@ -660,6 +668,12 @@ def apply_decision(
         raise DecisionError(f"no state for task {task_id}")
     changes = _decision_changes(state, task_id, decision)
 
+    if decision.get("decided_by") == "advisor" and state.get("pr"):
+        try:
+            github.comment(github.repo_slug(store.repo_root), int(state["pr"]["number"]),
+                           "## Advisor decision\n\n" + render_advisor_decisions([decision]))
+        except (GitHubError, OSError) as exc:
+            raise DecisionError(f"advisor decision comment failed: {exc}") from exc
     needs = state.get("needs") or {}
     if state.get("status") == STOPPED:
         from sousbot.taskcmd import prepare_owner_fix
@@ -676,6 +690,8 @@ def apply_decision(
     if needs.get("since"):
         waited = (now() - parse_iso(needs["since"])).total_seconds()
     store.append_log({
+        **decision,
+        "decided_by": decision.get("decided_by", "planner"),
         "type": "decision",
         "task": task_id,
         "decision": decision.get("decision"),
@@ -703,6 +719,21 @@ def _check_decision_fields(state: dict, decision: dict) -> None:
     kind = decision.get("decision")
     if not isinstance(kind, str) or kind not in DECISIONS:
         raise DecisionError(f"decision must be one of {', '.join(DECISIONS)}, not {kind!r}")
+    decider = decision.get("decided_by", "planner")
+    if not isinstance(decider, str) or decider not in ("planner", "advisor", "owner"):
+        raise DecisionError("decided_by must be planner, advisor or owner")
+    advisor_fields = {"advisor_reason", "advisor_rejected", "advisor_report"}
+    if decider == "advisor":
+        for name in sorted(advisor_fields):
+            value = decision.get(name)
+            if not isinstance(value, str) or not value.strip():
+                raise DecisionError(f"{name} must be non-empty text for an advisor decision")
+        if kind == "accept":
+            raise DecisionError("advisor cannot accept findings; ask the owner")
+    else:
+        for name in decision:
+            if name.startswith("advisor_"):
+                raise DecisionError(f"{name} requires decided_by advisor")
     owner_fix = state.get("status") == STOPPED and kind == "fix"
     needs = state.get("needs") or {}
     if needs.get("kind") == "owner":
@@ -715,6 +746,7 @@ def _check_decision_fields(state: dict, decision: dict) -> None:
         "stop": {"reason", "later"},
         "owner": {"question", "options", "recommended", "later"},
     }[kind] if not owner_fix else {"changes", "ruling"}
+    allowed = allowed | {"decided_by"} | (advisor_fields if decider == "advisor" else set())
     # A fix's reason is checked after indexes, once we know it defers findings.
     if codex and kind in ("accept", "fix") and not owner_fix:
         allowed = allowed | {"reason"}
@@ -723,7 +755,7 @@ def _check_decision_fields(state: dict, decision: dict) -> None:
             continue
         if name not in allowed:
             raise DecisionError(f"{name} is not used by this {kind} decision")
-        if name in ("ruling", "reason", "question", "recommended"):
+        if name in ("ruling", "reason", "question", "recommended", "decided_by") or name in advisor_fields:
             valid = isinstance(value, str)
         elif name in ("later", "options"):
             valid = isinstance(value, list) and all(isinstance(v, str) for v in value)
@@ -738,6 +770,8 @@ def _check_decision_fields(state: dict, decision: dict) -> None:
         indexes = decision.get("findings", list(range(len(findings))))
         if any(i < 0 or i >= len(findings) for i in indexes):
             raise DecisionError(f"findings must be indexes into the {len(findings)} finding(s)")
+        if decider == "advisor" and len(set(indexes)) < len(findings):
+            raise DecisionError("advisor cannot defer Codex findings; ask the owner")
         if "reason" in decision and len(set(indexes)) == len(findings):
             raise DecisionError("reason is only used when a Codex triage fix defers findings")
     required = "ruling" if kind == "retry" else "reason" if (
@@ -792,6 +826,9 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
     if kind not in DECISIONS:
         raise DecisionError(f"decision must be one of {', '.join(DECISIONS)}, not {kind!r}")
     needs = state.get("needs") or {}
+    if (needs.get("kind") == "triage" and kind not in ("owner", "stop")
+            and any(f.get("advisor_decision", 0) > 0 for f in needs.get("findings", []))):
+        raise DecisionError("advisor disagreement requires an owner question before an answer")
     ruling = decision.get("ruling", "")
     later = decision.get("later", [])
     common = {

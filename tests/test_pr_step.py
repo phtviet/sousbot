@@ -13,7 +13,7 @@ from sousbot.taskcmd import run_task, start_task
 TASKS = Path("docs/briefs/0001-tasks.json")
 PASS = {"write": {"result.txt": "pass\n"}, "commands": [["python check.py", 0]],
         "output": {"follow_ups": ["Add logging."], "blast_radius": "result.txt only."}}
-FINDING = {"priority": "P3", "title": "Name", "body": "Rename it.", "file": "result.txt", "line": 1}
+FINDING = {"advisor_decision": 0, "priority": "P3", "title": "Name", "body": "Rename it.", "file": "result.txt", "line": 1}
 
 
 def run(project: Path, task_id: str = "a") -> dict:
@@ -478,3 +478,24 @@ def test_blast_radius_includes_builder_and_test_only_fixer(tmp_path: Path) -> No
     duplicate = dict(fixer, fix_round=2)
     body = body_for(tmp_path, [builder, fixer, duplicate])
     assert "\nBlast radius: Application behavior. Tests only.\n" in body
+
+
+def test_advisor_comment_scrub_and_pr_body_rebuilt(project, fake_codex, fake_gh):
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    run(project)
+    store = RunStore.for_brief(project, "0001")
+    store.update_task("a", status="needs_planner", needs=dict(kind="ruling", step="build"))
+    decision = dict(decision="retry", ruling=f"Use {Path.home()}/work/result.txt",
+                    decided_by="advisor", advisor_reason="Reason marker",
+                    advisor_rejected="Rejected marker", advisor_report="private/report.md")
+    apply_decision(store, "a", decision)
+    comment = fake_gh.state()["comments"]["1"][-1]["body"]
+    assert "Reason marker" in comment and "Rejected marker" in comment
+    assert str(Path.home()) not in comment and "private/report.md" not in comment
+    assert "result.txt" in comment
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    run_task(project, project / TASKS, "a")
+    body = fake_gh.state()["pulls"][0]["body"]
+    assert "## Advisor decisions" in body
+    assert "Reason marker" in body and "Rejected marker" in body
+    assert "private/report.md" not in body

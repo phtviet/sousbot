@@ -26,7 +26,7 @@ OUTPUT = {
     "blast_radius": "The parser only.",
 }
 
-FINDING = {"priority": "P1", "title": "Off by one", "body": "Loop skips the last item.",
+FINDING = {"advisor_decision": 0, "priority": "P1", "title": "Off by one", "body": "Loop skips the last item.",
            "file": "src/app.py", "line": 12}
 
 
@@ -171,3 +171,37 @@ def test_quality_words_without_quotes_are_flagged() -> None:
 def test_negative_line_is_refused_locally() -> None:
     data, errors = parse_worker_output(json.dumps(dict(OUTPUT, findings=[dict(FINDING, line=-1)])))
     assert data is None and errors == ["$.findings[0].line: must be at least 0"]
+
+
+@pytest.mark.parametrize("number", [0, 1, 999])
+def test_advisor_decision_number_is_preserved(number):
+    finding = dict(FINDING, advisor_decision=number)
+    output, errors = parse_worker_output(json.dumps(dict(OUTPUT, findings=[finding])))
+    assert errors == []
+    handoff = build_handoff(task="a", role="reviewer", attempt=1, output=output,
+                            events=EventSummary(), worker_exit="ok", files_changed=[])
+    assert validate_handoff(handoff) == []
+    assert handoff["findings"] == [finding]
+
+
+def test_missing_advisor_decision_fails_schema():
+    finding = {k: v for k, v in FINDING.items() if k != "advisor_decision"}
+    output, errors = parse_worker_output(json.dumps(dict(OUTPUT, findings=[finding])))
+    assert output is None
+    assert "$.findings[0].advisor_decision: missing" in errors
+
+
+@pytest.mark.parametrize("value", [True, 1.5, "1", None])
+def test_advisor_decision_requires_integer(value):
+    output, errors = parse_worker_output(json.dumps(dict(
+        OUTPUT, findings=[dict(FINDING, advisor_decision=value)])))
+    assert output is None
+    assert "$.findings[0].advisor_decision: must be integer" in errors
+
+
+def test_handoff_requires_advisor_decision():
+    handoff = build_handoff(task="a", role="reviewer", attempt=1,
+                            output=dict(OUTPUT, findings=[FINDING]),
+                            events=EventSummary(), worker_exit="ok", files_changed=[])
+    handoff["findings"] = [{k: v for k, v in FINDING.items() if k != "advisor_decision"}]
+    assert "$.findings[0].advisor_decision: missing" in validate_handoff(handoff)

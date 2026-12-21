@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.27 - 2026-12-21
+
+- Record advisor decisions with reasons and rejected options, publish them on task
+  PRs, and include them in reviewer prompts and close-out reports.
+- Require a decision reference on worker findings and send disagreements to the
+  owner before allowing an answer. Save reviewer prompts as run evidence.
+
 ## 0.1.26 - 2026-12-21
 
 - Request a missing, failed or timed-out Codex review once per head on stop tasks,

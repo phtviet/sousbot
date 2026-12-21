@@ -233,3 +233,12 @@ def test_relative_paths_are_resolved(tmp_path: Path, fake_codex, monkeypatch) ->
     assert result.exit_code == 0
     assert (tmp_path / "run" / "t1-builder-1.last-message.json").exists()
     assert parse_worker_output(result.last_message)[1] == []
+
+
+def test_prompts_explain_advisor_decision_field():
+    for text in [builder_prompt(TASK, "brief.md"),
+                 fixer_prompt(TASK, "brief.md", "base", [], "")]:
+        assert "advisor_decision" in text and "use 0" in text
+    text = reviewer_prompt(TASK, "brief.md", "base", "checked")
+    assert "Advisor decisions on this task" in text
+    assert "advisor_decision" in text and "any priority" in text

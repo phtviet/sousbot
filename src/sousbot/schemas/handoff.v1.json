@@ -195,7 +195,8 @@
           "title",
           "body",
           "file",
-          "line"
+          "line",
+          "advisor_decision"
         ],
         "properties": {
           "priority": {
@@ -219,6 +220,9 @@
           "line": {
             "type": "integer",
             "minimum": 0
+          },
+          "advisor_decision": {
+            "type": "integer"
           }
         }
       }

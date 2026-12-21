@@ -26,7 +26,7 @@ import pathlib, sys
 p = pathlib.Path("result.txt")
 sys.exit(0 if p.exists() and p.read_text().strip() == "pass" else 1)
 """
-FINDING = {"priority": "P1", "title": "Bug", "body": "It breaks.", "file": "app.py", "line": 3}
+FINDING = {"advisor_decision": 0, "priority": "P1", "title": "Bug", "body": "It breaks.", "file": "app.py", "line": 3}
 PASS = {"write": {"result.txt": "pass\n"}, "commands": [["python check.py", 0]]}
 FAIL = {"write": {"result.txt": "fail\n"}, "output": {"claims": ['tests printed "1 passed"']}}
 CLEAN = {}
@@ -770,3 +770,35 @@ def test_push_resume_preserves_only_published_history(project, fake_codex, monke
     expected_parent = before if published else engine.state()["base_sha"]
     assert git(engine.worktree, "rev-parse", "HEAD^") == expected_parent
     assert git(engine.worktree, "rev-parse", "HEAD^{tree}") == tree
+
+
+def test_reviewer_prompt_saved_with_advisor_decisions(repo, fake_codex):
+    engine = make_engine(repo)
+    engine.store.append_log(dict(type="decision", task="t1", decision="retry",
+                                 decided_by="advisor", ruling="Use marker",
+                                 advisor_reason="Reason marker", advisor_rejected="Rejected marker",
+                                 advisor_report="advisor/t1-q1.md"))
+    fake_codex.set({"builder": [PASS], "reviewer": [WITH_FINDING, CLEAN], "fixer": [PASS]})
+    state = engine.run()
+    first = engine.store.workers_dir / "t1-reviewer-01.prompt.md"
+    text = first.read_text(encoding="utf-8")
+    assert fake_codex.calls("reviewer")[0]["prompt"] == text
+    assert "Advisor decisions on this task" in text
+    assert all(marker in text for marker in ["1.", "Use marker", "Reason marker", "Rejected marker"])
+    assert "advisor/t1-q1.md" not in text
+    apply_decision(engine.store, "t1", dict(decision="fix"))
+    engine.run()
+    assert (engine.store.workers_dir / "t1-reviewer-02.prompt.md").is_file()
+    assert first.read_text(encoding="utf-8") == text
+    assert state["needs"]["findings"][0]["advisor_decision"] == 0
+
+
+def test_unknown_advisor_number_reaches_triage(repo, fake_codex):
+    engine = make_engine(repo)
+    finding = dict(FINDING, advisor_decision=999)
+    fake_codex.set({"builder": [PASS], "reviewer": [{"output": {"findings": [finding]}}]})
+    state = engine.run()
+    assert state["needs"]["kind"] == "triage"
+    assert state["needs"]["findings"] == [finding]
+    with pytest.raises(DecisionError, match="owner"):
+        apply_decision(engine.store, "t1", dict(decision="fix"))

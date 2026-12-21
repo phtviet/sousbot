@@ -5,6 +5,7 @@ from __future__ import annotations
 from string import Template
 
 from sousbot.tasks import TaskList
+from sousbot.prbody import advisor_decisions, render_advisor_decisions
 
 
 REPORT_TEMPLATE = Template('''---
@@ -20,7 +21,7 @@ owner_fix_rounds: $owner_fix_rounds
 stops: $stops
 hand_commits: "[planner: Count commits outside the runner, excluding main updates]"
 findings: {codex: $codex_count, plan_reviewer: "[planner: Finding count]", advisor: "[planner: Finding count]"}
-owner_minutes: {active: "[planner: Owner's active minutes]", relay: "[planner: Owner's relay minutes]"}
+owner_minutes: {active: "[planner: Owner's active minutes]", relay: "[planner: Owner's outside-chat minutes]"}
 ---
 
 # Brief $brief report: [planner: Brief title]
@@ -78,6 +79,10 @@ Take advisor merges from the Advisor merges section of `sousbot closeout`.]
 | Decision or merge | Decided by | Evidence |
 |---|---|---|
 | [planner: Decision or merge] | [planner: Deciding role] | [planner: Evidence link] |
+
+## Advisor decisions
+
+$advisor_decisions
 
 ## Codex findings
 
@@ -141,6 +146,7 @@ def draft_report(tasks: TaskList, records: list[dict],
         stops=summary.get("stops", '"[planner: Stops; summary missing]"'),
         owner_fix_rounds=sum(r.get("type") == "decision" and r.get("needs") == "owner_fix"
                              for r in records),
+        advisor_decisions=render_advisor_decisions(advisor_decisions(records)),
         codex_count=len(codex_comments),
         codex_rows="\n".join(rows) if rows else "\nNo Codex inline comments.",
     )
