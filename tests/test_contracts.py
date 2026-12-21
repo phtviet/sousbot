@@ -259,3 +259,17 @@ def test_advisor_command_references_are_not_invocations():
                     "sousbot task advise"):
         with pytest.raises(AssertionError, match="parser exited 2"):
             assert_commands_parse("sample.md", named_commands(f"Run `{command}`."))
+
+
+def test_build_question_commands_and_advisor_routing():
+    path = "skills/planner/build-questions.md"
+    body = read(path)
+    commands = list(named_commands(body))
+    assert "sousbot task planner-view <task> <view-file>" in commands
+    assert "sousbot task decide <id> <decision-file>" in commands
+    assert_commands_parse(path, commands)
+    normalized = " ".join(body.split())
+    for phrase in ("Decided by: advisor", "planning or change-course docs PR",
+                   "Source:", "Advisor decisions", "advisor's recommendation",
+                   "recommendation only", "owner decides", "never start the advisor"):
+        assert phrase in normalized, phrase

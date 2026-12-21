@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.28 - 2026-12-21
+
+- Teach interview and planner skills the advisor's technical decisions, independent
+  build-question flow, owner-only exceptions and brake recommendations.
+- Name Advisor decisions in plan review and record durable advisor provenance.
+
 ## 0.1.27 - 2026-12-21
 
 - Record advisor decisions with reasons and rejected options, publish them on task

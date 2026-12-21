@@ -23,7 +23,8 @@ Read this file at each checkpoint, including questions not named above.
      `review-codex.json` and `review-codex.md`.
 2. Write `checkpoint.md` and your own non-empty recommendation under
    `## Planner verdict` before running any review or reading any report.
-   Do not edit the verdict afterward.
+   Do not edit the verdict afterward. For options-first questions, the non-empty
+   verdict gives options and reasoning with no pick until the owner answers.
    Add these lines at the start of their own lines whenever the named file exists:
    `Brief: docs/briefs/NNNN-slug.md`, `Tasks: docs/briefs/NNNN-tasks.json`,
    and, for run evidence, `Run: .sousbot/runs/<run-id>` (the run folder).
@@ -64,13 +65,24 @@ reviewer with no findings. A business dispute always goes to the owner with no d
 Apply decision 0082 to BUSINESS questions, following the interview rules.
 Do not silently drop findings.
 An advisor finding the planner disputes goes to the owner with no default.
+A Codex plan-review finding against an advisor decision goes to the owner with both
+views at any priority, overriding the technical P2-or-lower default above.
 
 After triage, read `advisor.md` from this skill's own folder. For brief start,
 interview rounds, approval and close-out only, save `triage.md` and run the advisor
 last, saving `review-advisor.md`. At approval and close-out show its summary
 word for word before the planner's own text, followed by any fixes made after it.
-The advisor supplements the reviews above; it does not review build questions or
-change-course approvals. Follow advisor.md's model-warning and owner-wait rules.
+The advisor decides TECHNICAL interview questions in its checkpoint review, with
+reason and rejected option recorded in the brief's 'Advisor decisions'. It passes
+BUSINESS or unsure, guard, charter and one-way questions to the owner. A round with
+no BUSINESS question does not stop for the owner unless an owner-only exception applies.
+For BUSINESS recommendations, show the advisor's; keep the planner's blind pick in
+its verdict. If they differ, show both views with reasons and no default. Options-first
+questions carry no pick from either until the owner answers.
+The advisor supplements the reviews above; it does not review change-course approvals.
+Build questions go to the advisor under `advisor.md`; follow `build-questions.md`
+for the separate folder, prior planner view and brake flow.
+Follow advisor.md's model-warning and owner-wait rules.
 
 ## What the owner sees
 

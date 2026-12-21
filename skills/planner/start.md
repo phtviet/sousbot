@@ -57,6 +57,8 @@ and say why. At this brief's close-out, ask the owner to tick the earlier box.
    `loosens a guard: yes` or `loosens a guard: no`; the owner approves these markings.
    Run the approval checkpoint and follow `advisor.md`: show its summary word for word
    before the planner's own text, then list any fixes made after that review.
+   The approval summary lists what still needs the owner, then each advisor decision
+   with its reason and rejected option; the owner can overturn any at approval.
    Ask for one explicit approval
    covering both the brief and task list. Validation or silence is not approval.
    Wait for that approval; corrections go into both drafts and the revised summary.

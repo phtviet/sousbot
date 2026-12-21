@@ -23,7 +23,7 @@ def read(path):
 
 def test_planner_decision_fields():
     body = read("skills/planner/SKILL.md")
-    fields = body.split("## Decision fields\n", 1)[1].split("\nThe advisor chat", 1)[0]
+    fields = body.split("## Decision fields\n", 1)[1].split("\n## Build questions", 1)[0]
     rows = [" ".join(row.split()) for row in fields.split("\n- ")[1:]]
     for row, names in zip(rows, [
         ["triage `fix`", "`findings`", "`ruling`", "`later`", "`reason`", "deferred", "Codex"],
@@ -628,9 +628,7 @@ def test_planner_fast_forwards_before_task_starts():
     ("SKILL.md", [
         "advisor.md", "loosens_guard: false",
         "wait for the owner", "confirm the merge on GitHub",
-        "advisor chat's answers reach the planner only through the owner's relay",
-        "sousbot task decide <id> <decision-file>", "PR comment naming the advisor chat",
-        "Decided by: agent default", "planning or change-course docs PR",
+        "build-questions.md", "sousbot task decide <id> <decision-file>",
     ]),
     ("start.md", [
         "each stop task", "loosens a guard: yes", "loosens a guard: no",
@@ -758,3 +756,65 @@ def test_planner_advisor_checkpoint_and_closeout_contract():
     review = " ".join(read("skills/planner/review.md").split())
     assert "Brief start" in review
     assert "An advisor finding the planner disputes goes to the owner with no default." in review
+
+
+@pytest.mark.parametrize("path,phrases", [
+    ("skills/interview/SKILL.md", [
+        "TECHNICAL interview questions are decided by the advisor in its checkpoint review",
+        "brief's 'Advisor decisions'", "reason and rejected option",
+        "A round with no BUSINESS question does not stop for the owner",
+        "Decided by: advisor", "planner's blind pick stays in its verdict section",
+        "owner sees the advisor's recommendation", "both views with no default",
+        "no pick from either until the owner answers",
+        "guard, the charter or a one-way door goes to the owner whatever its label",
+    ]),
+    ("skills/to-brief/SKILL.md", ["### Advisor decisions", "reason and rejected option"]),
+    ("skills/planner/start.md", [
+        "what still needs the owner, then each advisor decision with its reason and rejected option",
+        "owner can overturn any at approval",
+    ]),
+    ("skills/planner/review.md", [
+        "advisor decides TECHNICAL interview questions", "Codex plan-review finding",
+        "against an advisor decision goes to the owner with both views at any priority",
+        "Build questions go to the advisor under `advisor.md`",
+    ]),
+    ("skills/planner/closeout.md", [
+        "every advisor decision with its reason and rejected option in plain words",
+        "run log", "brief's 'Advisor decisions'",
+    ]),
+    ("skills/planner/build-questions.md", [
+        "reversible TECHNICAL question", ".sousbot/planner/build-questions/<task>-q<n>/",
+        ".sousbot/planner/planner-views/<task>-q<n>.md",
+        "outside the folder the advisor is given", "SHA-256",
+        "before starting the advisor", "After the advisor answers", "compares the two",
+        "difference goes to the owner with both views", "decided_by: advisor",
+        "advisor_reason", "advisor_rejected", "advisor_report",
+        "BUSINESS or unsure", "guard, the charter or a one-way door",
+        "what cannot be undone", "accept or defer a finding",
+        "runner's Codex reviewer or from Codex on GitHub",
+        "`advisor_decision` above 0", "owner with both views",
+        "before the merge", "owner fix round", "pending question",
+        "after the merge", "change course or a new task",
+        "brake other than `secret`", "brake's record", "actions the runner allows",
+        "build question: <folder>", "<run folder>/advisor/<task>-q<n>.md",
+        "before the owner decides", "On a `secret` brake", "never start the advisor",
+    ]),
+])
+def test_advisor_interview_and_build_duties(path, phrases):
+    body = " ".join(read(path).split())
+    for phrase in phrases:
+        assert phrase in body, (path, phrase)
+
+
+def test_build_question_independence_and_brake_replaces_relay():
+    main = " ".join(read("skills/planner/SKILL.md").split())
+    assert "build-questions.md" in main
+    assert "advisor chat's answers reach the planner" not in main
+    assert "For a budget/STOP brake wait for the owner to resolve it" not in main
+    body = " ".join(read("skills/planner/build-questions.md").split())
+    assert (body.index("first writes its own answer")
+            < body.index("sousbot task planner-view <task> <view-file>")
+            < body.index("Start the advisor")
+            < body.index("After the advisor answers"))
+    template = read("skills/to-brief/SKILL.md")
+    assert template.index("### Owner decisions") < template.index("### Advisor decisions") < template.index("### Not in scope")
