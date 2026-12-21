@@ -724,6 +724,8 @@ def _check_decision_fields(state: dict, decision: dict) -> None:
         raise DecisionError("decided_by must be planner, advisor or owner")
     advisor_fields = {"advisor_reason", "advisor_rejected", "advisor_report"}
     if decider == "advisor":
+        if (state.get("needs") or {}).get("kind") == "owner":
+            raise DecisionError("advisor cannot answer an owner question; the answer must be the owner's")
         for name in sorted(advisor_fields):
             value = decision.get(name)
             if not isinstance(value, str) or not value.strip():

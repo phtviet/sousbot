@@ -252,18 +252,53 @@ def test_disagreement_requires_owner_question(setup_decision, decider, kind):
 
 
 @pytest.mark.parametrize("answer", ["fix", "accept", "stop"])
-def test_owner_question_allows_disagreement_answer(setup_decision, answer):
+@pytest.mark.parametrize("decider", [None, "owner"])
+def test_owner_question_allows_disagreement_answer(setup_decision, answer, decider):
     store = setup_decision()
     state = store.task_state("a")
     state["needs"]["findings"] = [dict(FINDINGS[0], advisor_decision=999)]
     store.replace_task("a", state)
     apply_decision(store, "a", dict(decision="owner", question="Both views?",
                                     options=["Fix", "Keep"]))
-    decision = dict(decision=answer, decided_by="owner")
+    decision = dict(decision=answer)
+    if decider is not None:
+        decision["decided_by"] = decider
     if answer == "stop":
         decision["reason"] = "Stop marker"
-    apply_decision(store, "a", decision)
+    result = apply_decision(store, "a", decision)
+    assert result["status"] == ("stopped" if answer == "stop" else "running")
+    assert result["needs"] is None
     assert any(r["type"] == "owner_question" for r in store.read_log())
+
+
+@pytest.mark.parametrize("kind", ["fix", "accept", "retry", "stop", "owner"])
+@pytest.mark.parametrize("advisor_decision", [0, 999])
+def test_advisor_cannot_answer_owner_question(setup_decision, monkeypatch, kind,
+                                            advisor_decision):
+    from sousbot import github
+
+    store = setup_decision()
+    state = store.task_state("a")
+    state["needs"]["findings"] = [dict(FINDINGS[0], advisor_decision=advisor_decision)]
+    store.replace_task("a", state)
+    apply_decision(store, "a", dict(decision="owner", question="Both views?",
+                                    options=["Fix", "Keep"]))
+    store.update_task("a", pr={"number": 7})
+    comments = []
+    monkeypatch.setattr(github, "repo_slug", lambda *a: "org/app")
+    monkeypatch.setattr(github, "comment", lambda *a: comments.append(a))
+    decision = dict(decision=kind, **ADVISOR)
+    if kind in ("fix", "retry"):
+        decision["ruling"] = "Use marker"
+    if kind == "stop":
+        decision["reason"] = "Stop marker"
+    if kind == "owner":
+        decision.update(question="Another question?", options=["Fix", "Keep"])
+    before = snapshot(store)
+    with pytest.raises(DecisionError, match="advisor cannot answer an owner question"):
+        apply_decision(store, "a", decision)
+    assert snapshot(store) == before
+    assert comments == []
 
 
 @pytest.mark.parametrize("decider", [None, "planner", "owner", "advisor"])
