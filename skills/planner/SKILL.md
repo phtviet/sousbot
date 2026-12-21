@@ -59,7 +59,8 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   stop, owner or retry. Save a decision JSON
   and call `sousbot task decide <id> <decision-file>`; then return to the wait loop.
   For triage use accept, or fix with finding indexes; for a stall/ruling use retry
-  or stop, with a reason. Never accept a failed runner recheck or bypass a brake.
+  with a non-empty ruling, or stop, with a reason (non-empty).
+  Never accept a failed runner recheck or bypass a brake.
   Record every later finding with its reason in the decision's later list AND a
   PR comment once the PR exists, including post-push findings. Do not rely on local
   state to carry later findings to close-out.
@@ -87,7 +88,7 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   open PR. Anything outside that, or to a merged task, follows
   "Change course at a task boundary".
   Write the owner's requested changes into a decision file with `"decision": "fix"`,
-  a non-empty `changes` list (each with non-empty `title` and `body`) and `reason`.
+  a non-empty `changes` list (each with non-empty `title` and `body`) and `ruling`.
   Run `sousbot task decide <id> <decision-file>`, then return to the wait loop.
   Recording this request is not a checkpoint. It counts as a fix round and uses
   the worker-run budget. The owner's hand commits are kept; a refusal names
@@ -100,6 +101,24 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
 A wait command error or unknown status is not done. Inspect and resolve it. You
 may end a turn when waiting for the owner, or when the run has stopped or failed;
 say what is needed to resume. Never end a turn with a running task.
+
+## Decision fields
+
+Every decision carries `decision`. Use only these fields; others and wrong types
+are refused before anything is written:
+- triage `fix`: `findings`, `ruling`, `later`; `reason` only when findings are
+  deferred on a Codex triage, posted on each thread.
+- `accept`: `later`; `reason` only on a Codex triage, required there and posted
+  on each thread.
+- `retry`: `ruling` (required and non-empty), `later`.
+- `stop`: `reason` (required and non-empty), `later`.
+- `owner` (question): `question`, `options`, `recommended`, `later`.
+- owner fix (stopped at `pr_open`): `changes`, `ruling`; each change allows only
+  `title`, `body`, `file`, `line`.
+Both fixes use `ruling` as guidance. A ruling that prescribes how to fix quotes
+the contract line the fix must satisfy. Text fields are strings; `findings` is a
+list of integer indexes; `later` and `options` are lists of strings; `changes`
+is a list of objects, with string `title`, `body`, `file` and integer `line`.
 
 The advisor chat's answers reach the planner only through the owner's relay in this
 session. Record each relayed ruling with `sousbot task decide <id> <decision-file>`

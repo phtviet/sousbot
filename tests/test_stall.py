@@ -97,7 +97,7 @@ def test_stall_yields_and_retry_starts_a_fresh_worker(repo, fake_codex, monkeypa
     first_pid = fake_codex.calls("builder")[0]["pid"]
     assert not pid_alive(first_pid)
     monkeypatch.setattr(StallWatch, "check", check)
-    apply_decision(engine.store, "t1", {"decision": "retry"})
+    apply_decision(engine.store, "t1", {"decision": "retry", "ruling": "Try the build again."})
     state = engine.run()
     assert state["step"] == "push"
     assert len(fake_codex.calls("builder")) == 2

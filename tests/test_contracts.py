@@ -149,8 +149,8 @@ DECISIONS = [
     ("accept", ["For triage use accept"], {"decision": "accept"}, "triage", "push"),
     ("finding fix", ["fix with finding indexes"],
      {"decision": "fix", "findings": [0]}, "triage", "fix"),
-    ("retry", ["for a stall/ruling use retry", "with a reason"],
-     {"decision": "retry", "reason": "Try the local check again."}, "ruling", "review"),
+    ("retry", ["for a stall/ruling use retry", "with a non-empty ruling"],
+     {"decision": "retry", "ruling": "Try the local check again."}, "ruling", "review"),
     ("stop", ["or stop, with a reason"],
      {"decision": "stop", "reason": "Scope needs a decision."}, "ruling", None),
     ("owner without pick", ["owner decision with question", "at least two options",
@@ -162,13 +162,13 @@ DECISIONS = [
      {"decision": "owner", "question": "Which approach?", "options": ["Local", "Remote"],
       "recommended": "Local"}, "ruling", None),
     ("owner fix", ['`"decision": "fix"`', "non-empty `changes` list",
-                   "non-empty `title` and `body`", "`reason`"],
+                   "non-empty `title` and `body`", "`ruling`"],
      {"decision": "fix", "changes": [{"title": "Adjust output", "body": "Explain the result."}],
-      "reason": "Owner requested an in-scope change."}, "owner_fix", "fix"),
+      "ruling": "Owner requested an in-scope change."}, "owner_fix", "fix"),
     ("owner fix location", ['`"decision": "fix"`', "`changes` list"],
      {"decision": "fix", "changes": [{"title": "Adjust output", "body": "Explain the result.",
                                          "file": "src/example.py", "line": 7}],
-      "reason": "Owner requested an in-scope change."}, "owner_fix", "fix"),
+      "ruling": "Owner requested an in-scope change."}, "owner_fix", "fix"),
 ]
 
 

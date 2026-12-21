@@ -327,7 +327,7 @@ def test_owner_triage_cannot_bypass_fix_limit_or_accept_failed_recheck(tmp_path,
     apply_decision(store, "a", {"decision": "owner", "question": "Keep exports?",
                               "options": ["Keep", "Remove"], "recommended": "Keep"})
     with pytest.raises(DecisionError, match="retry answers a ruling"):
-        apply_decision(store, "a", {"decision": "retry"})
+        apply_decision(store, "a", {"decision": "retry", "ruling": "Retry the work."})
     with pytest.raises(DecisionError, match="last test run did not pass"):
         apply_decision(store, "a", {"decision": "accept"})
     state = apply_decision(store, "a", {"decision": "fix"})
@@ -420,7 +420,7 @@ def test_paused_runner_exits_quietly_when_the_pause_ends(tmp_path, monkeypatch, 
         clock["now"] += timedelta(seconds=seconds)
         if not after and clock["now"] - start >= timedelta(minutes=10):
             if ending == "decision":
-                apply_decision(store, "a", {"decision": "retry"})
+                apply_decision(store, "a", {"decision": "retry", "ruling": "Continue this scope."})
             else:
                 store.update_task("a", status="stopped", reason="STOP")
             after.update(store.task_state("a"))

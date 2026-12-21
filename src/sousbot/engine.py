@@ -698,6 +698,66 @@ def apply_decision(
     return result
 
 
+def _check_decision_fields(state: dict, decision: dict) -> None:
+    """Validate R6's field contract before any decision has side effects."""
+    kind = decision.get("decision")
+    if not isinstance(kind, str) or kind not in DECISIONS:
+        raise DecisionError(f"decision must be one of {', '.join(DECISIONS)}, not {kind!r}")
+    owner_fix = state.get("status") == STOPPED and kind == "fix"
+    needs = state.get("needs") or {}
+    if needs.get("kind") == "owner":
+        needs = needs.get("pending_needs") or needs
+    codex = needs.get("kind") == "triage" and needs.get("step") == "pr_open"
+    allowed = {
+        "fix": {"findings", "ruling", "later"},
+        "accept": {"later"},
+        "retry": {"ruling", "later"},
+        "stop": {"reason", "later"},
+        "owner": {"question", "options", "recommended", "later"},
+    }[kind] if not owner_fix else {"changes", "ruling"}
+    # A fix's reason is checked after indexes, once we know it defers findings.
+    if codex and kind in ("accept", "fix") and not owner_fix:
+        allowed = allowed | {"reason"}
+    for name, value in decision.items():
+        if name == "decision":
+            continue
+        if name not in allowed:
+            raise DecisionError(f"{name} is not used by this {kind} decision")
+        if name in ("ruling", "reason", "question", "recommended"):
+            valid = isinstance(value, str)
+        elif name in ("later", "options"):
+            valid = isinstance(value, list) and all(isinstance(v, str) for v in value)
+        elif name == "findings":
+            valid = isinstance(value, list) and all(type(v) is int for v in value)
+        else:  # changes
+            valid = isinstance(value, list)
+        if not valid:
+            raise DecisionError(f"{name} has the wrong type")
+    if not owner_fix and kind == "fix" and needs.get("kind") == "triage":
+        findings = needs.get("findings", [])
+        indexes = decision.get("findings", list(range(len(findings))))
+        if any(i < 0 or i >= len(findings) for i in indexes):
+            raise DecisionError(f"findings must be indexes into the {len(findings)} finding(s)")
+        if "reason" in decision and len(set(indexes)) == len(findings):
+            raise DecisionError("reason is only used when a Codex triage fix defers findings")
+    required = "ruling" if kind == "retry" else "reason" if (
+        kind == "stop" or (kind == "accept" and codex)
+    ) else None
+    if required and not decision.get(required, "").strip():
+        raise DecisionError(f"give a {required}: {kind} requires a non-empty {required}")
+    if owner_fix:
+        for change in decision.get("changes", []):
+            if not isinstance(change, dict):
+                raise DecisionError("each changes item must be an object with title and body")
+            for name, value in change.items():
+                if name not in ("title", "body", "file", "line"):
+                    raise DecisionError(f"unknown changes field {name}")
+                if not (type(value) is int if name == "line" else isinstance(value, str)):
+                    if name in ("title", "body"):
+                        raise DecisionError("each owner fix change needs a non-empty title and body")
+                    raise DecisionError(f"changes field {name} has the wrong type")
+
+
 def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
     if state.get("status") == STOPPED:
         if state.get("brake"):
@@ -706,6 +766,7 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
             raise DecisionError(f"task {task_id} is stopped at step {state.get('step')}, not pr_open")
         if decision.get("decision") != "fix":
             raise DecisionError(f"task {task_id} is stopped at pr_open; only fix is allowed")
+        _check_decision_fields(state, decision)
         requested = decision.get("changes")
         if not isinstance(requested, list) or not requested:
             raise DecisionError("owner fix changes must be a non-empty list")
@@ -721,17 +782,18 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         return _fix_changes(state, {
             "runner": None, "needs": None, "attempt": 0, "ruling": None,
             "reason": None, "brake": None, "resume_step": None,
-        }, findings, str(decision.get("reason") or ""))
+        }, findings, decision.get("ruling", ""))
     if state.get("status") != NEEDS_PLANNER:
         raise DecisionError(
             f"task {task_id} is {state.get('status')}, not waiting for the planner"
         )
+    _check_decision_fields(state, decision)
     kind = decision.get("decision")
     if kind not in DECISIONS:
         raise DecisionError(f"decision must be one of {', '.join(DECISIONS)}, not {kind!r}")
     needs = state.get("needs") or {}
-    ruling = str(decision.get("ruling", ""))
-    later = [str(item) for item in decision.get("later", [])]
+    ruling = decision.get("ruling", "")
+    later = decision.get("later", [])
     common = {
         "runner": None,  # the runner that asked for this decision must not carry on
         "needs": None,
@@ -760,7 +822,7 @@ def _decision_changes(state: dict, task_id: str, decision: dict) -> dict:
         needs = needs.get("pending_needs") or needs
 
     if kind == "stop":
-        reason = str(decision.get("reason") or "no reason given")
+        reason = decision["reason"]
         return dict(common, status=STOPPED, reason=f"stopped by the planner: {reason}", brake=None)
 
     if kind == "retry":
@@ -833,7 +895,7 @@ def _settle_codex_findings(state: dict, findings: list[dict], kind: str, decisio
     settled = list(state.get("codex_accepted") or [])
     if not findings:
         return settled
-    reason = str(decision.get("reason") or decision.get("ruling") or "").strip()
+    reason = (decision.get("reason") or decision.get("ruling") or "").strip()
     if not reason:
         raise DecisionError(f"to {kind} Codex findings, give a reason; it is posted on each thread")
     known = {item["comment_id"] for item in settled}

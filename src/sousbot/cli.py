@@ -64,9 +64,6 @@ def cmd_task_decide(args: argparse.Namespace) -> int:
         print(f"{args.file}: the decision must be a JSON object")
         return 1
     deliver_by = time.monotonic() + notify.COMMAND_S
-    # A stopped-task refusal must leave even pending notice records untouched.
-    if (store.task_state(args.id) or {}).get("status") != "stopped":
-        notify.sync(store, deadline=deliver_by)
     try:
         state = apply_decision(store, args.id, decision, deliver_by=deliver_by)
     except DecisionError as exc:
@@ -279,10 +276,16 @@ def build_parser() -> argparse.ArgumentParser:
         command.set_defaults(func=cmd_task_advise)
 
     decide = task_commands.add_parser(
-        "decide", help="record a planner decision or an owner fix on a stopped open PR"
+        "decide", help="record a planner decision or an owner fix on a stopped open PR",
+        description=("Every decision carries decision; unused fields and wrong types are refused. "
+                     "Triage fix: findings, ruling, later; reason only when deferring Codex findings. "
+                     "Accept: later; reason required on Codex triage, refused otherwise. "
+                     "Retry: ruling (required), later. Stop: reason (required), later. "
+                     "Owner question: question, options, recommended, later. "
+                     "Owner fix at pr_open: changes, ruling; changes items: title, body, file, line.")
     )
     decide.add_argument("id")
-    decide.add_argument("file", type=Path, help="JSON: decision, changes, findings, later, ruling, reason")
+    decide.add_argument("file", type=Path, help="decision JSON using the fields listed above")
     decide.add_argument("--no-continue", action="store_true", help=argparse.SUPPRESS)
     decide.set_defaults(func=cmd_task_decide)
 
