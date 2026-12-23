@@ -198,7 +198,7 @@ Decision: [in-session-advisor](docs/decisions/0083-in-session-advisor.md).
 
 ## advisor notes
 
-Definition: The advisor's continuity notes for one repo, `docs/advisor-notes.md`: working practice and open items, read in full at the start of each advisor run and by the advisor chat. From brief 0010 the in-session advisor returns updated notes in its close-out report and the planner copies them as quoted data after a naming check (brief 0010's own close-out first copies the advisor chat's final notes from a PR comment). Not rulings: a durable ruling becomes a decision record.
+Definition: The advisor's continuity notes for one repo, `docs/advisor-notes.md`: working practice and open items, read in full at the start of each advisor run. From brief 0010 the in-session advisor returns updated notes in its close-out report and the planner copies them as quoted data after a naming check (brief 0010's own close-out first copies the advisor chat's final notes from a PR comment). Not rulings: a durable ruling becomes a decision record.
 
 Synonyms: advisor-notes file; continuity notes.
 

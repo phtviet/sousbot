@@ -5,3 +5,4 @@ Reason: Stop tasks stopped before CI and Codex finished, so a Codex P1 arrived a
 Date: 2026-12-12
 Decided by: owner
 Source: [0005-stop-task-fixes.md: Owner decisions](../briefs/0005-stop-task-fixes.md#owner-decisions)
+Superseded by: [codex-request-every-level](0090-codex-request-every-level.md)

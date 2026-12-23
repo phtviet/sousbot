@@ -1,0 +1,138 @@
+{
+  "brief": "docs/briefs/0012-runner-upkeep.md",
+  "worker_run_budget": 24,
+  "tasks": [
+    {
+      "id": "t01-review-copy-guard",
+      "goal": "Make `sousbot review` refuse a checkpoint copy that would overwrite a reserved file, exactly as the brief's R1 to R3 say (#155). In src/sousbot/review.py, before any copy is written, check every file named by a `Brief:`, `Tasks:` or `Run:` line. R1: refuse a `Brief:` or `Tasks:` file whose name, compared without regard to upper or lower case, is `checkpoint.md` or the checkpoint file's own name, starts with `triage` or `review-`, is `run-log.jsonl`, `state-excerpt.md` or `.review-codex.lock`, or matches `issue-<number>.md`; the refusal takes the form other refused checkpoint paths take today: the command prints `review failed: refused checkpoint path: <the path as named> (reserved name)` and exits with code 1. R2: refuse, in the same form with `(same name as <the other path>)`, two named files whose copies would have the same name without regard to case; this includes two `Run:` lines, whose copies are always `run-log.jsonl` and `state-excerpt.md`. R3: nothing is written on a refusal; a copy whose name is not reserved replaces an existing file of that name in the folder, as today, so a rerun in the same folder after a failed issue fetch still works. Bump the version to 0.1.32 with a CHANGELOG entry.",
+      "done_when": "tests/test_review.py shows: a `Brief:` file named `checkpoint.md`, one named `Checkpoint.md`, one named `review-codex.md`, one named `issue-12.md` and a `Tasks:` file named `run-log.jsonl` are each refused with exit code 1, the message `review failed: refused checkpoint path: <the path as named> (reserved name)` and nothing written in the folder; a `Brief:` file with the checkpoint file's own name is refused; two named files with one name, and two `Run:` lines, are refused with `(same name as <the other path>)`; a brief and a task list that follow the naming convention (`NNNN-slug.md`, `NNNN-tasks.json`) are copied; a second run in the same folder replaces its own earlier copies and exits 0; the existing review tests pass; the full suite passes.",
+      "files": [
+        "src/sousbot/review.py",
+        "tests/test_review.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task. Marked loosens a guard: yes to keep it for the owner, not because it loosens one: it changes the code that prepares the advisor's inputs, and the owner's standing reading of the charter (brief 0012, owner decision B6) is that such a task is not eligible for the advisor's verdict. The owner merges, after the advisor's owner review (findings and what to read, no recommendation) and an outside-chat review."
+    },
+    {
+      "id": "t02-codex-request",
+      "goal": "Request a missing Codex review on every task, once per head, exactly as the brief's R4 to R8 say (#189, #190, #195). R4: in src/sousbot/merge.py step_merge, a task of any level whose Codex review on the current head is absent, failed or timed out gets the request and the wait that stop tasks get today. R5: the merge call is reached only under an explicit `review.status == \"clean\"` check; remove the branch that posts a 'no Codex review' comment and merges; a go task whose review is failed or timed out after a request stops with the same message form as a stop task (the reason, 'ready for your review', the PR link, the CI and Codex notes); add no resume path. R6: one request per head, in this order; steps (a) and (b) run in step_merge on every poll before the review's state is judged (before `codex_evidence` is called), and only step (c) depends on the review's state: (a) a request recorded for this head in task state or the run log, as today; (b) otherwise read the PR's comments: a comment counts as the request for the current head when its body, trimmed of whitespace, is exactly `@codex review` and, where the PR has a handoff comment from the runner (one carrying the runner's handoff marker), its author is the same account as the latest such comment and it is later than that comment (a later `created_at`, or an equal `created_at` and a higher comment id); the latest handoff comment is the one with the highest `created_at`, then the highest comment id; with no handoff comment on the PR every comment with that body counts; the marker is `HANDOFF_MARKER_RE` in src/sousbot/engine.py, which merge.py imports inside the function (engine.py imports merge) and does not copy; if one counts, post nothing, record the request from it (`source: found`) and judge the review against it, so evidence from before that request does not count; if more than one counts, the earliest is the request (the lowest `created_at`, then the lowest comment id), so a later comment does not restart the wait; (c) only when (a) and (b) give no request and the review is absent, failed or timed out, post `@codex review` and record the request from GitHub's answer (`source: posted`). R7: the `codex_request` run-log record and task state keep, beside today's fields, `comment_id`, `source` (`posted` or `found`) and `at` as the comment's `created_at` from GitHub. R8: `after_request` in src/sousbot/codex_review.py keeps its rule and compares GitHub's times with the request's `created_at`; the 30-minute wait stays this machine's time minus that `created_at`; do not change the filter that drops a reaction created before the push time (#211). Extend `github.comment` or add a helper in src/sousbot/github.py so the POST's `created_at` is available. Leave src/sousbot/advise.py and the signature of `merge.codex_evidence` unchanged. Bump the version to 0.1.33 with a CHANGELOG entry.",
+      "done_when": "tests/test_merge.py shows, for a go task: an absent, a failed and a timed-out review each post exactly one request and log one record; a go task in each status other than clean never calls the merge endpoint, with one named test per route of serious harm 1 (no review after 10 minutes, a failed review, no review 30 minutes after the request, a lost answer to the request, a resume after an interruption, a request comment already on the PR); a go task stopped for a missing or failed review has the reason, 'ready for your review', the PR link and the CI and Codex notes in its stop message; a go task with a clean review merges; no code path posts 'no Codex review'. For R6 and R7: an interruption after the POST and before the record, then a resume, posts nothing more and records `source: found`; a POST whose answer was lost, then a resume, does the same; a request comment by another account does not count; a request older than the runner's latest handoff comment does not count, so a fix-round push with a new handoff comment gets its own request; a request with the same `created_at` as the latest handoff comment and a higher id counts, so a recovery posts no second request; with no handoff comment on the PR a request comment counts; with two comments that count, the record takes the earlier one's id and time; with two handoff comments in the same second, the one with the higher id is the latest; an unrecorded request comment with a Codex review of the head from before it is recorded as found, the review is not counted, the task stops and nothing merges; an unrecorded request comment with a clean review after it is recorded as found, the review counts and a go task merges; a fresh PR with no request and no review posts nothing before the 10 minutes are up; the record holds `comment_id`, `source` and the comment's `created_at`. For R8, in tests/test_codex_review.py and tests/test_merge.py: with this machine's clock 10 minutes fast and 10 minutes slow there is one request on the head, a review created after the request is counted, nothing merges without a review and the wait ends between 20 and 40 minutes; a review that arrived before the request is not counted, the task stops and nothing merges; a Codex P1 from before the request still blocks. Existing tests, in tests/test_merge.py as in tests/test_advisor_merge.py, tests/test_pr_step.py, tests/test_engine.py, tests/test_task_wait.py and tests/test_task_start.py, are changed for three reasons only: the test relied on a go task getting no request or merging with no review; it asserts the exact fields of the request record, which R7 extends (one such test is `test_missing_stop_review_requests_once_across_resume`); or it must set the stand-in's comment time. Each existing test that is changed, in any of these files, carries a one-line comment naming which of the three it was. Every other existing stop-task and advisor-merge test passes unchanged. The stand-in (tests/fakes/fake_gh.py, tests/conftest.py) returns a posted comment's `created_at` and author from values in its state file, never from the wall clock. The full suite passes.",
+      "files": [
+        "src/sousbot/merge.py",
+        "src/sousbot/codex_review.py",
+        "src/sousbot/github.py",
+        "tests/test_merge.py",
+        "tests/test_codex_review.py",
+        "tests/test_github.py",
+        "tests/test_advisor_merge.py",
+        "tests/test_pr_step.py",
+        "tests/test_engine.py",
+        "tests/test_task_wait.py",
+        "tests/test_task_start.py",
+        "tests/fakes/fake_gh.py",
+        "tests/conftest.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t01-review-copy-guard"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "wide_reason": "Three source files and their three test files, the shared GitHub stand-in (two files), four test files whose go-task tests relied on a merge with no Codex review, and the advisor-merge tests, which set a request comment's time.",
+      "pr_note": "Stop task. Marked loosens a guard: yes to keep it for the owner: it changes a merge rule the advisor acts under (the Codex request and what counts as a review). It tightens the go-task rule by the owner's decision (brief 0012, 3a). The owner merges, after the advisor's owner review (findings and what to read, no recommendation) and an outside-chat review. Before merging, the owner checks from the diff that every existing test this PR changes carries a one-line comment naming one of the three allowed reasons (the test relied on a go task getting no request or merging with no review; it asserts the request record's exact fields; it must set the stand-in's comment time), and that no existing test changed without one. At the close-out the planner edits the map issue's 'PR review' and 'Merging' lines."
+    },
+    {
+      "id": "t03-windows-test",
+      "goal": "Remove the random failure of tests/test_task_start.py::test_local_states and the other dead-PID tests, exactly as the brief's R9 says (#192). Change test files only: tests/test_task_start.py and tests/test_task_wait.py must no longer depend on the id of a process that has really ended and been freed (the `dead_pid` helper in both files). Change the helper, or the lines of a test that use the value it returns. Put a comment in each changed test file that says which dependence was removed. Change no file under src/. Leave every existing `pid_alive(...)` assertion on a process that really ended as it is, line for line, also inside a test whose other lines change (two tests in tests/test_task_start.py call both `dead_pid()` and `pid_alive(worker.pid)`). Do not touch tests/test_proctree.py or tests/test_stall.py. You need not reproduce the failure. If you find `pid_alive` in src/sousbot/background.py itself wrong, hand back `blocked` with your evidence and change nothing there. Bump the version to 0.1.34 with a CHANGELOG entry.",
+      "done_when": "The changed tests pass; each changed test file carries a comment naming the dependence that was removed; the diff touches no file under src/, leaves every existing `pid_alive(...)` assertion line on a really ended process as it was, and touches neither tests/test_proctree.py nor tests/test_stall.py; the full suite passes.",
+      "files": [
+        "tests/test_task_start.py",
+        "tests/test_task_wait.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-codex-request"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t04-pr-create-retry",
+      "goal": "Keep the HTTP status and retry once when opening a task PR fails, exactly as the brief's R10 to R12 say (#163). R10: in `github.create_pr` (src/sousbot/github.py), when the POST fails and no open PR for the branch is found, wait 60 seconds, post once more and look for an open PR again; if both tries fail and no PR is found, raise GitHubError with both errors, so the task ends as `failed` at the PR step as today; never a third POST; if the look for an open PR itself fails, raise as today with no second POST, and the failed POST before it still gets its record. R11: each failed try is appended to the run log when it fails, from `step_pr` in src/sousbot/engine.py, as a `pr_create_failed` record with `task`, `attempt` (1 or 2), `status`, `error` and `at`; `create_pr` reports each failed try to its caller (for example through a callback) so that two failures leave two records before the error is raised. R12: the PR-creation POST, and no other call, is made with `gh api --include`; `status` is the number in the first line of standard output when that line is an HTTP status line, otherwise the text `unknown`; `error` always keeps gh's own error text; on success the JSON body after the headers is parsed as today; if `gh` exits with code 0 but its output has no empty line between headers and body, or the body is not valid JSON, the try counts as failed and `create_pr` treats it as it treats a GitHubError (the look for an open PR, the record with the status that was read or `unknown`, and the retry), with `error` naming what could not be parsed; no other exception type leaves `create_pr` for this case. Read the brief's Chosen design for what was observed of `gh api --include` and what is not verified. In src/sousbot/engine.py change `step_pr` only, and in it only the `create_pr` call and the failure records: the `decisions` value and both `pr_body` calls stay as they are, and `apply_decision`, `_check_decision_fields`, `_decision_changes` and `step_review` are unchanged (serious harm 7). Bump the version to 0.1.35 with a CHANGELOG entry.",
+      "done_when": "tests/test_github.py and tests/test_pr_step.py show, with a stand-in gh: a first try that fails and a second that succeeds opens one PR and logs one `pr_create_failed` record; a first POST that created the PR with its answer lost finds that PR and posts no second time; two failed tries log two records, raise with both errors and leave the task `failed` at the PR step, with no third POST; a first output line `HTTP/2.0 502 Bad Gateway` gives `status` 502; output of only 'unexpected end of JSON input' gives `status` 'unknown' and keeps that text; a success with headers before the JSON body is parsed; no other `gh api` call gains `--include`; a failed POST followed by a failed look for an open PR raises as today, with one record and no second POST; exit code 0 with output that has no empty line, and exit code 0 with a body that is not JSON, are each recorded as a failed try with the status that was read, followed by the look for an open PR, and raise nothing but GitHubError; the stand-in (tests/fakes/fake_gh.py) accepts `--include` and can print a status line on standard output for a failure; the 60-second pause is not slept in tests. The diff leaves `apply_decision`, `_check_decision_fields`, `_decision_changes`, `step_review`, the `decisions` value in `step_pr` and both `pr_body` calls unchanged; the full suite passes.",
+      "files": [
+        "src/sousbot/github.py",
+        "src/sousbot/engine.py",
+        "tests/test_github.py",
+        "tests/test_pr_step.py",
+        "tests/fakes/fake_gh.py",
+        "tests/conftest.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t03-windows-test"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task by the owner's decision at approval (brief 0012), for the same reason as t05: none of its files is a stop file, but it edits the statement in `step_pr` that puts the advisor's decisions into the PR description. Marked loosens a guard: yes to keep it for the owner, not because it loosens one. The owner merges, after the advisor's owner review (findings and what to read, no recommendation) and an outside-chat review. The reviewer checks from the diff that the `decisions` value and both `pr_body` calls are untouched."
+    },
+    {
+      "id": "t05-ruff-prompt",
+      "goal": "Make worker prompts read the task worktree's Ruff setting, exactly as the brief's R13 says (#151). In src/sousbot/prompts.py, `_rules` reads `pyproject.toml` from the task's worktree, parses it with `tomllib`, and adds the Ruff rule when the `tool` table has a `ruff` key; a missing file, one that cannot be read or decoded (OSError, UnicodeDecodeError), one that does not parse, or one whose `tool` value is not a table, gives no rule and does not stop the prompt from being built; the runner's own folder is no longer read. The worktree reaches `_rules` as one added argument through `builder_prompt`, `reviewer_prompt` and `fixer_prompt`, and the engine passes it at its three calls in src/sousbot/engine.py. Change nothing else in those functions or calls: the `decisions` argument of `reviewer_prompt`, the decision block it builds and the `advisor_decision` line of `_output_block` stay byte for byte as they are; in `step_review` only the one added argument in the `reviewer_prompt` call changes; `apply_decision`, `_check_decision_fields` and `_decision_changes` are unchanged (serious harm 7). Bump the version to 0.1.36 with a CHANGELOG entry.",
+      "done_when": "tests/test_worker.py shows: a worktree whose `pyproject.toml` has `[tool.ruff]`, `[tool.ruff ]`, `[tool.ruff.lint]`, or a `ruff` key under a plain `[tool]` table gives the Ruff rule in the builder, reviewer and fixer prompts; one without Ruff, a missing file, a file that cannot be decoded, a file that does not parse and one whose `tool` value is not a table give none and still build the prompt; a `pyproject.toml` with Ruff in the runner's own folder gives no rule when the worktree has none; the reviewer prompt's advisor-decision text is the same as before for the same decisions. The diff changes, in `step_review`, only the `reviewer_prompt` call's added argument, and leaves `apply_decision`, `_check_decision_fields`, `_decision_changes`, the decision block of `reviewer_prompt` and the `advisor_decision` line of `_output_block` unchanged; the full suite passes.",
+      "files": [
+        "src/sousbot/prompts.py",
+        "src/sousbot/engine.py",
+        "tests/test_worker.py",
+        "tests/test_engine.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t04-pr-create-retry"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task by the owner's decision (brief 0012, B9): none of its files is a stop file, but it changes the function that carries the advisor's decisions to the reviewer. Marked loosens a guard: yes to keep it for the owner, not because it loosens one. The owner merges, after the advisor's owner review (findings and what to read, no recommendation) and an outside-chat review. The reviewer checks from the diff that the decision text is untouched."
+    },
+    {
+      "id": "t06-push-records",
+      "goal": "Record a push whose answer was lost, exactly as the brief's R14 says (#152). In `step_push` (src/sousbot/engine.py), on a resume where `push_prepared_sha` is set, no push is recorded yet (`pushed_sha` is empty), the remote task branch's head is that SHA, and the worktree's HEAD is a different commit, first record the prepared push in task state and as a `push` run-log record with `first: true` and that push's own `commits_over_base`; the push of HEAD that follows is then recorded with `first: false`. When HEAD is the prepared SHA itself, nothing changes from today: the repeated push succeeds and leaves one record with `first: true`, and no second record is written. The recovered record's `at`, and the task's `pushed_at`, are the time of the recovery, as a repeated push records today. Change `step_push` only: `push_check` (the same file) and `merge_checks` (src/sousbot/merge.py) stay unchanged, as do `apply_decision`, `_check_decision_fields`, `_decision_changes`, `step_review` and `step_pr` (serious harms 5 and 7). Bump the version to 0.1.37 with a CHANGELOG entry.",
+      "done_when": "tests/test_engine.py shows: a first push that reached origin with its answer lost, followed by a new commit with the same reviewed tree before the resume, gives two `push` records, the first with `first: true` and the prepared push's `commits_over_base`, the second with `first: false`; a lost answer with no later commit (HEAD is the prepared SHA) gives one record with `first: true` and no second record; the recovered record's `at` and the task's `pushed_at` are the recovery's time; the existing push tests pass unchanged. The diff leaves `push_check`, `merge_checks`, `apply_decision`, `_check_decision_fields`, `_decision_changes`, `step_review` and `step_pr` unchanged; the full suite passes.",
+      "files": [
+        "src/sousbot/engine.py",
+        "tests/test_engine.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t05-ruff-prompt"
+      ],
+      "level": "go",
+      "test_command": "uv run pytest"
+    }
+  ]
+}

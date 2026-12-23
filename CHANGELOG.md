@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.31 - 2026-12-24
+
+- Plan brief 0012 (runner upkeep): the brief, its approved six-task list, and decision
+  records 0089 to 0099. A task of any level gets one Codex review request per head and
+  no go task merges without a Codex review (0090; supersedes 0025, 0067 and 0086). The
+  advisor decides every technical question while planning (0092), and a fallback
+  advisor runs when the advisor's model reaches its usage limit (0098).
+- Stop saying in CONTEXT.md that the advisor chat reads the advisor notes (#194).
+
 ## 0.1.30 - 2026-12-22
 
 - Close out brief 0011, the advisor's remaining duties in the planner session
