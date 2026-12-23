@@ -5,3 +5,4 @@ Reason: A Codex outage on one PR should not move a stop task's review to the own
 Date: 2026-12-21
 Decided by: owner
 Source: [0011-advisor-duties-in-session.md: Owner decisions](../briefs/0011-advisor-duties-in-session.md#owner-decisions)
+Superseded by: [codex-request-every-level](0090-codex-request-every-level.md)
