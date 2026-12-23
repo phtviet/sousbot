@@ -106,9 +106,12 @@ def _markdown(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _checkpoint_files(root: Path, text: str) -> dict[str, bytes]:
-    """Read explicitly named evidence, refusing paths outside its allowed folder."""
+def _checkpoint_files(root: Path, text: str, checkpoint_name: str) -> dict[str, bytes]:
+    """Read named evidence, refusing unsafe paths and colliding copy names."""
     copies = {}
+    names = {}
+    reserved = {"checkpoint.md", checkpoint_name.casefold(), "run-log.jsonl",
+                "state-excerpt.md", ".review-codex.lock"}
     for line in text.splitlines():
         match = re.match(r"^(Brief|Tasks|Run): (.*)$", line)
         if not match:
@@ -124,6 +127,15 @@ def _checkpoint_files(root: Path, text: str) -> dict[str, bytes]:
         source = root.joinpath(*relative.parts).resolve()
         if not source.is_relative_to((root / str(allowed)).resolve()):
             raise ValueError(f"refused checkpoint path: {named}")
+        destinations = ("run-log.jsonl", "state-excerpt.md") if kind == "Run" else (source.name,)
+        for destination in destinations:
+            name = destination.casefold()
+            if kind != "Run" and (name in reserved or name.startswith(("triage", "review-"))
+                                  or re.fullmatch(r"issue-[0-9]+\.md", name)):
+                raise ValueError(f"refused checkpoint path: {named} (reserved name)")
+            if name in names:
+                raise ValueError(f"refused checkpoint path: {named} (same name as {names[name]})")
+            names[name] = named
         try:
             if kind != "Run":
                 copies[source.name] = source.read_bytes()
@@ -176,6 +188,7 @@ def review_checkpoint(checkpoint: Path, *, prepare_only: bool = False, timeout: 
         if not map_issue:
             print("review refused: missing map-issue in AGENTS.md's ## sousbot section")
             return 2
+        evidence = _checkpoint_files(root, text, checkpoint.name)
         # Serialize reviews in a folder so neither reports nor logs are overwritten.
         lock = folder / ".review-codex.lock"
         try:
@@ -185,7 +198,6 @@ def review_checkpoint(checkpoint: Path, *, prepare_only: bool = False, timeout: 
             return 2
         try:
             with handle:
-                evidence = _checkpoint_files(root, text)
                 copies = []
                 for name, content in evidence.items():
                     destination = folder / name

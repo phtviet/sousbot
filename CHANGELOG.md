@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.32 - 2026-12-24
+
+- Refuse reserved or duplicate checkpoint copy names without regard to case before
+  writing any review evidence. Keep replacing ordinary evidence copies on reruns,
+  including after a failed issue fetch (#155).
+
 ## 0.1.31 - 2026-12-24
 
 - Plan brief 0012 (runner upkeep): the brief, its approved six-task list, and decision
