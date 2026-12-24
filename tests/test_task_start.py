@@ -47,10 +47,27 @@ def store(project: Path) -> RunStore:
     return RunStore.for_brief(project, "0001")
 
 
-def dead_pid() -> int:
-    process = subprocess.Popen([sys.executable, "-c", "pass"])
-    process.wait()
-    return process.pid
+def dead_pid(monkeypatch) -> int:
+    from sousbot import taskcmd
+
+    # Remove dependence on a freed real process ID, which Windows can reuse.
+    pid = -1
+    real_pid_alive = taskcmd.pid_alive
+    monkeypatch.setattr(taskcmd, "pid_alive",
+                        lambda candidate: False if candidate == pid else real_pid_alive(candidate))
+    return pid
+
+
+def test_dead_pid_does_not_spawn_a_process(monkeypatch) -> None:
+    from sousbot import taskcmd
+
+    def refuse_spawn(*args, **kwargs):
+        pytest.fail("dead PID setup must not spawn a real process")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse_spawn)
+    pid = dead_pid(monkeypatch)
+    assert not taskcmd.pid_alive(pid)
+    assert taskcmd.pid_alive(os.getpid())
 
 
 @pytest.mark.parametrize("diverged", [False, True], ids=["behind", "diverged"])
@@ -153,13 +170,13 @@ def test_fresh_start_records_the_task_and_returns_quickly(project: Path) -> None
     assert state["branch"] == "task/0001-a" and state["worktree"] == ".sousbot/worktrees/a"
 
 
-def test_local_states(project: Path) -> None:
+def test_local_states(project: Path, monkeypatch) -> None:
     runs = store(project)
     runs.replace_task("a", {"status": "needs_planner", "step": "review"})
     assert "waiting for the planner" in start(project).message
     runs.replace_task("a", {"status": "running", "step": "build", "pid": os.getpid()})
     assert "already running" in start(project).message
-    runs.replace_task("a", {"status": "running", "step": "review", "pid": dead_pid()})
+    runs.replace_task("a", {"status": "running", "step": "review", "pid": dead_pid(monkeypatch)})
     outcome = start(project)
     assert outcome.code == 0 and "continuing at step review" in outcome.message
     runs.replace_task("a", {"status": "stopped", "step": "push", "reason": "a secret", "brake": "secret"})
@@ -368,13 +385,13 @@ def test_fresh_never_removes_another_tasks_worktree(project: Path, fake_codex) -
     assert (worktree / "unsaved.txt").read_text() == "work in progress"
 
 
-def test_worker_of_a_dead_runner_is_stopped_before_restarting(project: Path) -> None:
+def test_worker_of_a_dead_runner_is_stopped_before_restarting(project: Path, monkeypatch) -> None:
     from sousbot.background import pid_alive
     from sousbot.worker import popen_group_kwargs
 
     worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **popen_group_kwargs())
     try:
-        store(project).replace_task("a", {"status": "running", "step": "build", "pid": dead_pid(),
+        store(project).replace_task("a", {"status": "running", "step": "build", "pid": dead_pid(monkeypatch),
                                           "worker_pid": worker.pid})
         outcome = start(project)
         assert outcome.code == 0 and "continuing at step build" in outcome.message
@@ -401,13 +418,13 @@ def test_worker_pid_is_recorded_while_it_runs(project: Path, fake_codex) -> None
     assert store(project).task_state("a")["worker_pid"] is None
 
 
-def test_fresh_stops_a_dead_runners_worker(project: Path) -> None:
+def test_fresh_stops_a_dead_runners_worker(project: Path, monkeypatch) -> None:
     from sousbot.background import pid_alive
     from sousbot.worker import popen_group_kwargs
 
     worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **popen_group_kwargs())
     try:
-        store(project).replace_task("a", {"status": "failed", "step": "build", "pid": dead_pid(),
+        store(project).replace_task("a", {"status": "failed", "step": "build", "pid": dead_pid(monkeypatch),
                                           "worker_pid": worker.pid, "error": "runner died"})
         assert start(project, fresh=True).code == 0
         worker.wait(timeout=10)

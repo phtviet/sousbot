@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.34 - 2026-12-24
+
+- Replace freed process IDs in task start and wait tests with a simulated dead
+  runner, avoiding Windows process ID reuse (#192). Keep real worker exit checks.
+
 ## 0.1.33 - 2026-12-24
 
 - Request a missing, failed or timed-out Codex review for every task once per head.

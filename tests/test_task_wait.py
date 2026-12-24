@@ -15,10 +15,27 @@ def store(tmp_path: Path) -> RunStore:
     return RunStore.for_brief(tmp_path, "0001")
 
 
-def dead_pid() -> int:
-    process = subprocess.Popen([sys.executable, "-c", "pass"])
-    process.wait()
-    return process.pid
+def dead_pid(monkeypatch) -> int:
+    from sousbot import taskcmd
+
+    # Remove dependence on a freed real process ID, which Windows can reuse.
+    pid = -1
+    real_pid_alive = taskcmd.pid_alive
+    monkeypatch.setattr(taskcmd, "pid_alive",
+                        lambda candidate: False if candidate == pid else real_pid_alive(candidate))
+    return pid
+
+
+def test_dead_pid_does_not_spawn_a_process(monkeypatch) -> None:
+    from sousbot import taskcmd
+
+    def refuse_spawn(*args, **kwargs):
+        pytest.fail("dead PID setup must not spawn a real process")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse_spawn)
+    pid = dead_pid(monkeypatch)
+    assert not taskcmd.pid_alive(pid)
+    assert taskcmd.pid_alive(os.getpid())
 
 
 def test_running_returns_at_the_timeout_with_activity(tmp_path: Path) -> None:
@@ -96,8 +113,8 @@ def test_wait_reports_final_step_after_merge(merge_engine, fake_gh, monkeypatch,
     assert bool(fake_gh.state().get("merge_payload")) == (merged_by == "runner")
 
 
-def test_dead_runner_is_reported_as_failed(tmp_path: Path) -> None:
-    store(tmp_path).replace_task("a", {"status": "running", "step": "review", "pid": dead_pid()})
+def test_dead_runner_is_reported_as_failed(tmp_path: Path, monkeypatch) -> None:
+    store(tmp_path).replace_task("a", {"status": "running", "step": "review", "pid": dead_pid(monkeypatch)})
     result = wait_task(tmp_path, "a", timeout_s=30)
     assert result["status"] == "failed" and "ended during step review" in result["error"]
 
