@@ -285,3 +285,36 @@ def test_new_completed_marker_can_report_earlier_settled_findings():
     # Without a new completion signal, the old settled comment is not a review.
     assert review_state([], [], [old_finding], "head", 1,
                         requested_at=REQUEST, closed_ids={42}).status == "waiting"
+
+
+# Brief 0012 GitHub clock comparison tests, version 1.
+@pytest.mark.parametrize("offset", [-600, 600])
+@pytest.mark.parametrize("evidence", ["marker", "inline", "reaction"])
+def test_request_evidence_uses_github_times_with_machine_clock_offset(offset, evidence):
+    from datetime import timedelta
+    from sousbot.state import parse_iso
+
+    requested = parse_iso(REQUEST)
+    machine = requested + timedelta(seconds=offset)
+    after = dict(marker(), created_at=AFTER, updated_at=AFTER)
+    old = dict(marker(), created_at=BEFORE, updated_at=BEFORE)
+    inline_after = dict(finding(priority="P2"), created_at=AFTER)
+    inline_before = dict(finding(priority="P2"), created_at=BEFORE)
+    reaction_after = {"user": {"login": BOT}, "content": "+1", "created_at": AFTER}
+    reaction_before = dict(reaction_after, created_at=BEFORE)
+    def check(later, age):
+        return review_state(
+            [after if later else old] if evidence == "marker" else [],
+            [reaction_after if later else reaction_before] if evidence == "reaction" else [],
+            [inline_after if later else inline_before] if evidence == "inline" else [],
+            "head", age, requested_at=REQUEST,
+            pushed_at="2026-12-21T00:30:00Z")
+    assert check(True, (machine - requested).total_seconds()).status == "clean"
+    assert check(False, (machine - requested).total_seconds()).status == "waiting"
+    assert check(False, 1799).status == "waiting"
+    assert check(False, 1800).status == "timeout"
+    elapsed = 1800 - offset
+    assert 1200 <= elapsed <= 2400
+    old_p1 = dict(finding(), created_at=BEFORE)
+    result = review_state([after], [], [old_p1], "head", offset, requested_at=REQUEST)
+    assert result.status == "findings"

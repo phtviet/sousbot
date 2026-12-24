@@ -132,30 +132,29 @@ def test_one_way_handoff_never_merges(merge_engine, fake_gh, role, fix_round, le
 
 
 @pytest.mark.parametrize("stale_marker", [False, True])
-def test_no_review_merges_and_cleans_up(merge_engine, fake_gh, monkeypatch, stale_marker):
+def test_no_review_stops_without_cleanup(merge_engine, fake_gh, monkeypatch, stale_marker):
+    # R4/R7: previously relied on a go task merging with no review.
     from sousbot import merge
     if stale_marker:
         data = fake_gh.state()
         data["comments"]["1"] = [marker("old")]
         fake_gh.set(data)
-    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("no review past ten minutes must not wait"))
     removed = []
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: removed.append(engine.worktree))
     state = merge_engine.run()
-    assert state["status"] == "done"
-    data = fake_gh.state()
-    assert data["pulls"][0]["merged"]
-    assert data["merge_payload"]["merge_method"] == "squash"
-    assert data["merge_payload"]["sha"] == "head"
-    assert "no Codex review" in data["merge_payload"]["commit_message"]
-    assert any(item["body"] == "no Codex review" for item in data["comments"]["1"])
-    assert data["deleted_branches"] == ["task/0001-a"]
-    assert removed == [merge_engine.worktree]
+    assert_review_stop(state, "no Codex review after a request")
+    assert_no_merge(fake_gh)
+    assert not removed
+    assert not fake_gh.state().get("deleted_branches")
+    assert not fake_gh.state().get("merge_payload")
 
 
 def test_stale_marker_with_current_eyes_stops_after_wait(merge_engine, fake_gh, monkeypatch):
+    # R4/R7: previously relied on a go task getting no request.
     from sousbot import merge
 
+    current = merge.now()
+    monkeypatch.setattr(merge, "now", lambda: current)
     data = fake_gh.state()
     data["comments"]["1"] = [marker("old")]
     data["reactions"] = [{"content": "eyes", "user": {"login": BOT}, "created_at": iso(now())}]
@@ -163,19 +162,22 @@ def test_stale_marker_with_current_eyes_stops_after_wait(merge_engine, fake_gh, 
     waited = []
 
     def expire_wait(seconds):
+        nonlocal current
+        current += timedelta(seconds=1801)
         waited.append(seconds)
         merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1801)))
 
     monkeypatch.setattr(merge, "sleep", expire_wait)
     state = merge_engine.run()
-    assert waited == [merge.POLL_SECONDS]
+    assert waited == [merge.POLL_SECONDS, merge.POLL_SECONDS]
     assert state["status"] == "stopped"
-    assert state["reason"] == "Codex review did not complete within 30 minutes"
+    assert_review_stop(state, "no Codex review after a request")
     assert not fake_gh.state()["pulls"][0].get("merged")
 
 
 @pytest.mark.parametrize("case,reason", [("stop", "ready for your review"), ("failed", "quota used up"), ("eyes", "30 minutes")])
 def test_stops_never_merge(merge_engine, fake_gh, case, reason):
+    # R4/R7: previously relied on a go task getting no request.
     data = fake_gh.state()
     if case == "stop":
         merge_engine.update(level="stop")
@@ -186,6 +188,8 @@ def test_stops_never_merge(merge_engine, fake_gh, case, reason):
         data["reactions"] = [{"content": "eyes", "user": {"login": BOT}}]
         merge_engine.update(pushed_at=iso(now() - timedelta(seconds=1801)))
     fake_gh.set(data)
+    if case != "stop":
+        reason = "no Codex review after a request"
     state = merge_engine.run()
     assert state["status"] == "stopped" and reason in state["reason"]
     assert not fake_gh.state()["pulls"][0].get("merged")
@@ -326,11 +330,16 @@ def test_completed_review_merges_without_no_review_note(merge_engine, fake_gh, m
 
 
 def test_eyes_seen_is_remembered_when_reaction_disappears(merge_engine, fake_gh, monkeypatch):
+    # R4/R7: previously relied on a go task getting no request.
     from sousbot import merge
+    current = merge.now()
+    monkeypatch.setattr(merge, "now", lambda: current)
     data = fake_gh.state()
     data["reactions"] = [{"content": "eyes", "user": {"login": BOT}}]
     fake_gh.set(data)
     def finish_wait(_):
+        nonlocal current
+        current += timedelta(seconds=1801)
         data = fake_gh.state()
         data["reactions"] = []
         fake_gh.set(data)
@@ -338,7 +347,7 @@ def test_eyes_seen_is_remembered_when_reaction_disappears(merge_engine, fake_gh,
     monkeypatch.setattr(merge, "sleep", finish_wait)
     state = merge_engine.run()
     assert state["status"] == "stopped"
-    assert "30 minutes" in state["reason"]
+    assert_review_stop(state, "no Codex review after a request")
     assert not fake_gh.state()["pulls"][0].get("merged")
 
 
@@ -355,10 +364,12 @@ def test_check_runs_must_pass(merge_engine, fake_gh, monkeypatch, conclusion):
 
 
 def test_merge_refusal_keeps_branch_and_worktree(merge_engine, fake_gh, monkeypatch):
+    # R4/R7: previously relied on a go task merging with no review.
     from sousbot import merge
     removed = []
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: removed.append(True))
     data = fake_gh.state()
+    data["comments"]["1"] = [marker()]
     data["merge_result"] = {"merged": False, "message": "Head branch was modified"}
     fake_gh.set(data)
     assert merge_engine.run()["status"] == "failed"
@@ -396,20 +407,30 @@ def test_recent_push_waits_without_review(merge_engine, fake_gh, monkeypatch):
 
 
 def test_review_failure_stops_even_when_ci_is_pending(merge_engine, fake_gh):
+    # R4/R7: previously relied on a go task getting no request.
+    from sousbot import merge
+    requested = iso(merge.now() - timedelta(seconds=1))
+    merge_engine.update(codex_request={"pr": 1, "head": "head", "at": requested})
     data = fake_gh.state()
     data["ci"]["state"] = "pending"
     data["comments"]["1"] = [marker(status="failed", reason="quota used up")]
+    data["comments"]["1"][-1]["updated_at"] = iso(merge.now())
     fake_gh.set(data)
-    assert merge_engine.run()["reason"] == "quota used up"
+    assert "Codex review failed after a request: quota used up" in merge_engine.run()["reason"]
     assert not fake_gh.state()["pulls"][0].get("merged")
 
 
 def test_marker_on_later_page_is_read(merge_engine, fake_gh):
+    # R4/R7: previously relied on a go task getting no request.
+    from sousbot import merge
+    requested = iso(merge.now() - timedelta(seconds=1))
+    merge_engine.update(codex_request={"pr": 1, "head": "head", "at": requested})
     data = fake_gh.state()
     data["comments"]["1"] = [{"body": "owner comment"}] * 100 + [marker(status="failed", reason="quota used up")]
+    data["comments"]["1"][-1]["updated_at"] = iso(merge.now())
     fake_gh.set(data)
     state = merge_engine.run()
-    assert state["status"] == "stopped" and state["reason"] == "quota used up"
+    assert state["status"] == "stopped" and "Codex review failed after a request: quota used up" in state["reason"]
     assert not fake_gh.state()["pulls"][0].get("merged")
 
 
@@ -506,9 +527,11 @@ def test_codex_finding_without_a_comment_cannot_be_accepted(merge_engine):
 
 
 def test_checks_alone_can_supply_ci(merge_engine, fake_gh, monkeypatch):
+    # R4/R7: previously relied on a go task merging with no review.
     from sousbot import merge
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: None)
     data = fake_gh.state()
+    data["comments"]["1"] = [marker()]
     data["ci"] = {"state": "pending", "statuses": []}
     data["checks"] = {"check_runs": [{"status": "completed", "conclusion": "success"}]}
     fake_gh.set(data)
@@ -605,6 +628,7 @@ def test_stop_task_reports_checks_without_merging(merge_engine, fake_gh, monkeyp
 @pytest.mark.parametrize("ci", ["passed", "failed", "pending", "error"])
 @pytest.mark.parametrize("level", ["go", "stop"])
 def test_review_stop_reads_ci(merge_engine, fake_gh, monkeypatch, review, ci, level):
+    # R4/R7: previously relied on a go task getting no request.
     from sousbot import merge
 
     merge_engine.update(level=level)
@@ -616,16 +640,15 @@ def test_review_stop_reads_ci(merge_engine, fake_gh, monkeypatch, review, ci, le
         data["reactions"] = [{"content": "eyes", "user": {"login": BOT}}]
         merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1801)))
         review_reason = "Codex review did not complete within 30 minutes"
-    if level == "stop":
-        request = {"type": "codex_request", "task": "a", "pr": 1, "head": "head",
-                   "at": iso(merge.now() - timedelta(seconds=1801 if review == "timeout" else 1))}
-        merge_engine.store.append_log(request)
-        merge_engine.update(codex_request=request)
-        if review == "failed":
-            data["comments"]["1"][0]["updated_at"] = iso(merge.now())
-            review_reason = "Codex review failed after a request: quota used up"
-        else:
-            review_reason = "no Codex review after a request"
+    request = {"type": "codex_request", "task": "a", "pr": 1, "head": "head",
+               "at": iso(merge.now() - timedelta(seconds=1801 if review == "timeout" else 1))}
+    merge_engine.store.append_log(request)
+    merge_engine.update(codex_request=request)
+    if review == "failed":
+        data["comments"]["1"][0]["updated_at"] = iso(merge.now())
+        review_reason = "Codex review failed after a request: quota used up"
+    else:
+        review_reason = "no Codex review after a request"
     ci_note = ci
     if ci == "failed":
         data["checks"] = {"check_runs": [
@@ -643,11 +666,8 @@ def test_review_stop_reads_ci(merge_engine, fake_gh, monkeypatch, review, ci, le
     state = merge_engine.run()
 
     assert state["status"] == "stopped"
-    if level == "stop":
-        assert state["reason"] == (
-            f"{review_reason}; ready for your review; url; CI: {ci_note}; Codex: {review_reason}")
-    else:
-        assert state["reason"] == review_reason
+    assert state["reason"] == (
+        f"{review_reason}; ready for your review; url; CI: {ci_note}; Codex: {review_reason}")
     assert any("commits/head/status" in call["path"] for call in fake_gh.calls())
     assert not fake_gh.state()["pulls"][0].get("merged")
     assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
@@ -760,6 +780,7 @@ def test_reviewed_tree_merge_gate(merge_engine, fake_gh, monkeypatch, level, cas
 @pytest.mark.parametrize("case", ["absent", "failed", "timeout"])
 @pytest.mark.parametrize("one_way", [False, True])
 def test_missing_stop_review_requests_once_across_resume(merge_engine, fake_gh, monkeypatch, case, one_way):
+    # R4/R7: exact request record fields extended by R7.
     from sousbot import merge
 
     merge_engine.update(level="stop", pushed_at=iso(now() - timedelta(seconds=1801)))
@@ -783,7 +804,8 @@ def test_missing_stop_review_requests_once_across_resume(merge_engine, fake_gh, 
     requests = [r for r in merge_engine.store.read_log() if r.get("type") == "codex_request"]
     assert len(requests) == 1
     assert requests[0] == {"type": "codex_request", "task": "a", "pr": 1,
-                           "head": "head", "at": requests[0]["at"]}
+                           "head": "head", "at": requests[0]["at"],
+                           "comment_id": requests[0]["comment_id"], "source": "posted"}
     assert merge_engine.state()["codex_request"] == requests[0]
     assert sum(c.get("body") == "@codex review" for c in fake_gh.state()["comments"]["1"]) == 1
     assert not fake_gh.state()["pulls"][0].get("merged")
@@ -849,3 +871,277 @@ def test_request_for_another_head_does_not_suppress_current_request(merge_engine
     assert merge_engine.state()["codex_request"]["head"] == "head"
     assert len([r for r in merge_engine.store.read_log() if r.get("type") == "codex_request"]) == 2
     assert sum(c.get("body") == "@codex review" for c in fake_gh.state()["comments"]["1"]) == 1
+
+
+# Brief 0012 request regression tests, version 1.
+def request_records(engine):
+    return [r for r in engine.store.read_log() if r.get("type") == "codex_request"]
+
+
+def issue_comment(cid, at, body="@codex review", author="runner"):
+    return {"id": cid, "created_at": at, "body": body, "user": {"login": author}}
+
+
+def assert_no_merge(fake_gh):
+    assert not any(c["path"].endswith("/merge") for c in fake_gh.calls())
+    assert not fake_gh.state()["pulls"][0].get("merged")
+    assert all(c["body"] != "no Codex review" for c in fake_gh.state()["comments"]["1"])
+
+
+def assert_review_stop(state, reason):
+    assert state["status"] == "stopped"
+    for part in (reason, "ready for your review", state["pr"]["url"], "CI: passed", "Codex:"):
+        assert part in state["reason"]
+
+
+@pytest.mark.parametrize("status", ["absent", "failed", "timeout"])
+def test_go_requests_once_for_each_missing_review_status(merge_engine, fake_gh, monkeypatch, status):
+    from sousbot import merge
+    data = fake_gh.state()
+    if status == "failed":
+        data["comments"]["1"] = [marker(status="failed")]
+    if status == "timeout":
+        merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1801)), codex_started_sha="head")
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    for engine in (merge_engine, resumed_engine(merge_engine), resumed_engine(merge_engine)):
+        merge.step_merge(engine, engine.state())
+    posted = [c for c in fake_gh.state()["comments"]["1"] if c["body"] == "@codex review"]
+    assert len(posted) == 1
+    assert request_records(merge_engine) == [{
+        "type": "codex_request", "task": "a", "pr": 1, "head": "head",
+        "comment_id": posted[0]["id"], "source": "posted", "at": posted[0]["created_at"]}]
+    assert merge_engine.state()["codex_request"] == request_records(merge_engine)[0]
+    assert_no_merge(fake_gh)
+
+
+def test_go_no_review_after_ten_minutes_never_merges(merge_engine, fake_gh):
+    assert_review_stop(merge_engine.run(), "no Codex review after a request")
+    assert len(request_records(merge_engine)) == 1
+    assert_no_merge(fake_gh)
+
+
+def test_go_failed_review_never_merges(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    def fail_review(_):
+        data = fake_gh.state()
+        data["comments"]["1"].append(dict(marker(status="failed", reason="quota used up"),
+                                              updated_at=iso(merge.now() + timedelta(seconds=1))))
+        fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", fail_review)
+    assert_review_stop(merge_engine.run(), "Codex review failed after a request: quota used up")
+    assert_no_merge(fake_gh)
+
+
+def test_go_no_review_thirty_minutes_after_request_never_merges(merge_engine, fake_gh):
+    from sousbot import merge
+    data = fake_gh.state()
+    data["comments"]["1"] = [issue_comment(50, iso(merge.now() - timedelta(minutes=30)))]
+    fake_gh.set(data)
+    assert_review_stop(merge_engine.run(), "no Codex review after a request")
+    assert_no_merge(fake_gh)
+
+
+def recover_interrupted_request(
+        merge_engine, fake_gh, monkeypatch, lost_answer):
+    from sousbot import github, merge
+    original = github.post_comment
+    def interrupt(*args, **kwargs):
+        answer = original(*args, **kwargs)
+        if lost_answer:
+            raise github.GitHubError("answer lost after POST")
+        return answer
+    if lost_answer:
+        monkeypatch.setattr(github, "post_comment", interrupt)
+        error = github.GitHubError
+    else:
+        append = merge_engine.store.append_log
+        def interrupt_log(record):
+            if record["type"] == "codex_request":
+                raise KeyboardInterrupt("after POST before record")
+            append(record)
+        monkeypatch.setattr(merge_engine.store, "append_log", interrupt_log)
+        error = KeyboardInterrupt
+    with pytest.raises(error):
+        merge.step_merge(merge_engine, merge_engine.state())
+    assert not request_records(merge_engine)
+    monkeypatch.setattr(github, "post_comment", original)
+    resumed = resumed_engine(merge_engine)
+    assert_review_stop(resumed.run(), "no Codex review after a request")
+    assert len(request_records(resumed)) == 1
+    assert request_records(resumed)[0]["source"] == "found"
+    assert sum(c["method"] == "POST" and c["path"].endswith("/issues/1/comments") for c in fake_gh.calls()) == 1
+    assert_no_merge(fake_gh)
+
+
+def test_go_lost_request_answer_never_merges_or_posts_twice(merge_engine, fake_gh, monkeypatch):
+    recover_interrupted_request(merge_engine, fake_gh, monkeypatch, lost_answer=True)
+
+
+def test_go_interruption_before_request_record_recovers_once(merge_engine, fake_gh, monkeypatch):
+    recover_interrupted_request(merge_engine, fake_gh, monkeypatch, lost_answer=False)
+
+
+def test_go_resume_after_interruption_never_merges(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    with monkeypatch.context() as patch:
+        patch.setattr(merge, "sleep", lambda _: None)
+        merge.step_merge(merge_engine, merge_engine.state())
+    resumed = resumed_engine(merge_engine)
+    assert_review_stop(resumed.run(), "no Codex review after a request")
+    assert len(request_records(resumed)) == 1
+    assert_no_merge(fake_gh)
+
+
+@pytest.mark.parametrize("review_time,expected", [(None, "stopped"), (-1, "stopped"), (1, "done")])
+def test_go_request_comment_already_on_pr_filters_review_before_merge(
+        merge_engine, fake_gh, monkeypatch, review_time, expected):
+    from sousbot import merge
+    at = merge.now() - timedelta(minutes=30)
+    data = fake_gh.state()
+    data["comments"]["1"] = [issue_comment(50, iso(at))]
+    if review_time is not None:
+        data["comments"]["1"].append(dict(marker(), updated_at=iso(at + timedelta(seconds=review_time))))
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "remove_worktree", lambda _: [])
+    state = merge_engine.run()
+    assert state["status"] == expected
+    assert request_records(merge_engine)[0]["source"] == "found"
+    assert request_records(merge_engine)[0]["comment_id"] == 50
+    assert not any(c["method"] == "POST" and c["path"].endswith("/issues/1/comments") for c in fake_gh.calls())
+    if expected == "stopped":
+        assert_review_stop(state, "no Codex review after a request")
+        assert_no_merge(fake_gh)
+    else:
+        assert fake_gh.state()["pulls"][0]["merged"]
+
+
+@pytest.mark.parametrize("case,found_id", [
+    ("no_handoff", 30), ("no_handoff_other_account", 30), ("other_account", None), ("older_request", None),
+    ("equal_time_higher_id", 30), ("two_requests", 30),
+    ("two_handoffs_same_second", None), ("two_requests_same_second", 30),
+    ("latest_handoff_author", 30), ("not_exact_body", None),
+])
+def test_request_discovery_uses_latest_handoff_and_earliest_request(
+        merge_engine, fake_gh, monkeypatch, case, found_id):
+    from sousbot import merge
+    at = merge.now()
+    earlier, same, later = [iso(at + timedelta(seconds=s)) for s in (-2, -1, 0)]
+    handoff = "<!-- sousbot-handoff:run/reviewer -->"
+    comments = [issue_comment(20, earlier, handoff), issue_comment(30, same, "  @codex review\n")]
+    if case in ("no_handoff", "no_handoff_other_account"):
+        comments = comments[1:]
+        if case == "no_handoff_other_account":
+            comments[0]["user"]["login"] = "someone"
+    elif case == "other_account":
+        comments[1]["user"]["login"] = "someone"
+    elif case == "older_request":
+        comments[0]["created_at"] = later
+    elif case == "equal_time_higher_id":
+        comments[0]["created_at"] = same
+    elif case == "two_requests":
+        comments.insert(0, issue_comment(40, later))
+    elif case == "two_requests_same_second":
+        comments.insert(0, issue_comment(40, same))
+    elif case == "two_handoffs_same_second":
+        comments[0]["created_at"] = same
+        comments.insert(0, issue_comment(40, same, handoff))
+    elif case == "latest_handoff_author":
+        comments.insert(0, issue_comment(10, earlier, handoff, "someone"))
+    elif case == "not_exact_body":
+        comments[1]["body"] = "@codex review please"
+    data = fake_gh.state()
+    data["comments"]["1"] = comments
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    merge.step_merge(merge_engine, merge_engine.state())
+    record = request_records(merge_engine)[0]
+    assert record["source"] == ("found" if found_id else "posted")
+    if found_id:
+        assert record["comment_id"] == found_id
+        assert record["at"] == same
+    assert sum(c["method"] == "POST" and c["path"].endswith("/issues/1/comments") for c in fake_gh.calls()) == (0 if found_id else 1)
+    assert_no_merge(fake_gh)
+
+
+def test_fix_round_new_handoff_gets_own_request(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    merge.step_merge(merge_engine, merge_engine.state())
+    data = fake_gh.state()
+    data["pulls"][0]["head"]["sha"] = "new-head"
+    data["comments"]["1"].append(issue_comment(2000, iso(merge.now() + timedelta(seconds=1)),
+                                               "<!-- sousbot-handoff:run/fixer -->"))
+    data["comment_created_at"] = iso(merge.now() + timedelta(seconds=2))
+    fake_gh.set(data)
+    merge_engine.update(pushed_sha="new-head", pushed_at=iso(merge.now() - timedelta(seconds=601)))
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert [r["head"] for r in request_records(merge_engine)] == ["head", "new-head"]
+    assert [r["source"] for r in request_records(merge_engine)] == ["posted", "posted"]
+    assert_no_merge(fake_gh)
+
+
+def test_fresh_pr_posts_no_request_before_ten_minutes(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=599)))
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert not request_records(merge_engine)
+    assert not any(c["method"] == "POST" and c["path"].endswith("/issues/1/comments") for c in fake_gh.calls())
+    assert_no_merge(fake_gh)
+
+
+@pytest.mark.parametrize("offset", [-10, 10])
+@pytest.mark.parametrize("evidence", ["none", "before", "after", "old_p1"])
+def test_request_github_time_with_machine_clock_offset(
+        merge_engine, fake_gh, monkeypatch, offset, evidence):
+    from sousbot import merge
+    real = merge.now()
+    current = real + timedelta(minutes=offset)
+    monkeypatch.setattr(merge, "now", lambda: current)
+    merge_engine.update(pushed_at=iso(current - timedelta(minutes=31)))
+    data = fake_gh.state()
+    data["comment_created_at"] = iso(real)
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert request_records(merge_engine)[0]["at"] == iso(real)
+    merge_engine = resumed_engine(merge_engine)
+    data = fake_gh.state()
+    if evidence in ("before", "after", "old_p1"):
+        review_at = iso(real + timedelta(seconds=-1 if evidence == "before" else 1))
+        data["comments"]["1"].append(dict(marker(), created_at=review_at, updated_at=review_at))
+    if evidence == "old_p1":
+        data["review_comments"] = [dict(inline_comment(42, priority="P1"), created_at=iso(real - timedelta(seconds=1)))]
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "remove_worktree", lambda _: [])
+    if evidence in ("none", "before"):
+        elapsed = 29 - offset
+        current = real + timedelta(minutes=elapsed + offset)
+        merge.step_merge(merge_engine, merge_engine.state())
+        assert merge_engine.state()["status"] == "running"
+        assert_no_merge(fake_gh)
+        elapsed += 1
+        current = real + timedelta(minutes=elapsed + offset)
+        merge.step_merge(merge_engine, merge_engine.state())
+        assert_review_stop(merge_engine.state(), "no Codex review after a request")
+        assert 20 <= elapsed <= 40
+    else:
+        merge.step_merge(merge_engine, merge_engine.state())
+        assert merge_engine.state()["status"] == ("done" if evidence == "after" else "needs_planner")
+    assert len(request_records(merge_engine)) == 1
+    assert sum(c["body"] == "@codex review" for c in fake_gh.state()["comments"]["1"]) == 1
+    if evidence != "after":
+        assert_no_merge(fake_gh)
+
+
+@pytest.mark.parametrize("status", ["absent", "failed", "timeout", "waiting", "findings", "unknown"])
+def test_go_each_non_clean_review_status_blocks_merge_endpoint(merge_engine, fake_gh, monkeypatch, status):
+    from sousbot import merge
+    from sousbot.codex_review import ReviewState
+
+    review = ReviewState(status, "review not clean")
+    monkeypatch.setattr(merge, "codex_evidence", lambda *args, **kwargs: (review, [], [], set()))
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert_no_merge(fake_gh)

@@ -167,7 +167,9 @@ def main() -> int:
     if len(rest) == 3 and rest[0] == "issues" and rest[2] == "comments":
         comments = state.setdefault("comments", {}).setdefault(rest[1], [])
         if method == "POST":
-            comment = {"id": 1000 + sum(len(c) for c in state["comments"].values()), "body": payload["body"]}
+            comment = {"id": 1000 + sum(len(c) for c in state["comments"].values()), "body": payload["body"],
+                       "created_at": state["comment_created_at"],
+                       "user": {"login": state["comment_author"]}}
             comments.append(comment)
             save(state)
             print(json.dumps(comment))

@@ -148,6 +148,11 @@ class FakeGitHub:
         self.log_path = folder / "gh-calls.jsonl"
 
     def set(self, state: dict) -> None:
+        from sousbot import merge
+        from sousbot.state import iso
+
+        state.setdefault("comment_created_at", iso(merge.now()))
+        state.setdefault("comment_author", "runner")
         self.state_path.write_text(json.dumps(state), encoding="utf-8")
 
     def state(self) -> dict:

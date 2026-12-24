@@ -98,6 +98,34 @@ def codex_request(engine, state: dict, pr) -> dict | None:
                  and record.get("pr") == pr.number and record.get("head") == pr.head_sha), None)
 
 
+def find_request_comment(slug: str, number: int) -> dict | None:
+    """Recover the earliest request after the latest runner handoff, version 1."""
+    from sousbot.engine import HANDOFF_MARKER_RE
+
+    comments = github.api_list(f"repos/{slug}/issues/{number}/comments")
+
+    def order(item):
+        return parse_iso(item["created_at"]), int(item["id"])
+
+    handoffs = [item for item in comments if HANDOFF_MARKER_RE.search(item.get("body") or "")]
+    handoff = max(handoffs, key=order) if handoffs else None
+    requests = [item for item in comments if (item.get("body") or "").strip() == "@codex review"
+                and (handoff is None or
+                     ((item.get("user") or {}).get("login") ==
+                      (handoff.get("user") or {}).get("login") and order(item) > order(handoff)))]
+    return min(requests, key=order) if requests else None
+
+
+def record_codex_request(engine, pr, comment: dict, source: str) -> dict:
+    """Keep the request's GitHub identity and time in the log and state, version 1."""
+    request = {"type": "codex_request", "task": engine.task_id, "pr": pr.number,
+               "head": pr.head_sha, "comment_id": int(comment["id"]), "source": source,
+               "at": comment["created_at"]}
+    engine.store.append_log(request)
+    engine.update(codex_request=request, codex_started_sha=None)
+    return request
+
+
 def codex_evidence(engine, state: dict, slug: str, pr, age: float, *, mutate=False):
     """Read current Codex status; only the existing loop settles remote threads."""
     number = pr.number
@@ -134,8 +162,8 @@ def step_merge(engine, state: dict) -> None:
     stop_level = state.get("level", engine.task.level) == "stop" or source is not None
     ci_note = codex_note = "not checked"
 
-    def stop(reason: str) -> None:
-        if stop_level:
+    def stop(reason: str, *, review_stop: bool = False) -> None:
+        if stop_level or review_stop:
             if source is not None:
                 label = source["role"]
                 if "fix_round" in source:
@@ -164,16 +192,17 @@ def step_merge(engine, state: dict) -> None:
         return
     age = (now() - parse_iso(state["pushed_at"])).total_seconds()
     request = codex_request(engine, state, pr)
+    if not request:
+        found = find_request_comment(slug, number)
+        if found:
+            request = record_codex_request(engine, pr, found, "found")
     if request and state.get("codex_request") != request:
         engine.update(codex_request=request, codex_started_sha=None)
         state = engine.state()
     review, comments, inline, closed = codex_evidence(engine, state, slug, pr, age, mutate=True)
-    if stop_level and not request and review.status in ("absent", "failed", "timeout"):
-        request = {"type": "codex_request", "task": engine.task_id, "pr": number,
-                   "head": pr.head_sha, "at": iso(now())}
-        github.comment(slug, number, "@codex review")
-        engine.store.append_log(request)
-        engine.update(codex_request=request, codex_started_sha=None)
+    if not request and review.status in ("absent", "failed", "timeout"):
+        comment = github.post_comment(slug, number, "@codex review")
+        request = record_codex_request(engine, pr, comment, "posted")
         review = ReviewState("waiting")
     if review.started:
         engine.update(codex_started_sha=pr.head_sha)
@@ -196,7 +225,7 @@ def step_merge(engine, state: dict) -> None:
             ci_note = reason.removeprefix("CI ") if ci == "failed" else ci
         except (github.GitHubError, OSError) as exc:
             ci_note = f"not checked ({exc})"
-        stop(review.reason)
+        stop(review.reason, review_stop=True)
         return
     ci, reason = github.ci_state(slug, pr.head_sha)
     if ci == "passed":
@@ -213,25 +242,22 @@ def step_merge(engine, state: dict) -> None:
         engine.needs_planner("triage", "Codex has open P0 or P1 findings (unresolved, not accepted)",
                              review.findings)
         return
-    if review.status not in ("clean", "absent") or ci == "pending":
+    if ci == "pending":
         sleep(POLL_SECONDS)
         return
-    if stop_level:
-        reason = "ready for your review"
-        if review.status == "absent" and source is None:
-            reason += "; no Codex review started"
-        stop(reason)
+    if review.status == "clean":
+        if stop_level:
+            stop("ready for your review")
+            return
+        # GitHub atomically checks this SHA, rejecting a concurrent push.
+        result = github.gh_api(f"repos/{slug}/pulls/{number}/merge", method="PUT", payload={
+            "merge_method": "squash", "sha": pr.head_sha,
+            "commit_message": "Codex reviewed the latest commit"})
+        if not isinstance(result, dict) or not result.get("merged"):
+            raise github.GitHubError(f"merge refused: {result}")
+        merged = github.get_pr(slug, number)
+        if not merged.merged:
+            raise github.GitHubError("GitHub did not confirm the merged PR")
+        _cleanup(engine, slug, merged)
         return
-    note = "no Codex review" if review.status == "absent" else "Codex reviewed the latest commit"
-    if review.status == "absent":
-        if not any(item.get("body") == "no Codex review" for item in comments):
-            github.comment(slug, number, "no Codex review")
-    # GitHub atomically checks this SHA, rejecting a concurrent push.
-    result = github.gh_api(f"repos/{slug}/pulls/{number}/merge", method="PUT", payload={
-        "merge_method": "squash", "sha": pr.head_sha, "commit_message": note})
-    if not isinstance(result, dict) or not result.get("merged"):
-        raise github.GitHubError(f"merge refused: {result}")
-    merged = github.get_pr(slug, number)
-    if not merged.merged:
-        raise github.GitHubError("GitHub did not confirm the merged PR")
-    _cleanup(engine, slug, merged)
+    sleep(POLL_SECONDS)
