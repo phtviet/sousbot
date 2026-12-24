@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.37 - 2026-12-24
+
+- Recover a first push whose answer was lost before pushing a newer task commit.
+  Record each push with its own commit count, mark only the first as first, and
+  use the recovery time for the recovered push (#152).
+
 ## 0.1.36 - 2026-12-24
 
 - Read the task worktree's Ruff setting as TOML for builder, reviewer and fixer

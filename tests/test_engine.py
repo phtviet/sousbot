@@ -776,6 +776,64 @@ def test_push_resume_preserves_only_published_history(project, fake_codex, monke
     assert git(engine.worktree, "rev-parse", "HEAD^{tree}") == tree
 
 
+@pytest.mark.parametrize("later_commit", [False, True])
+def test_push_recovers_lost_answer_records(project, fake_codex, monkeypatch, later_commit):
+    from sousbot.state import iso, parse_iso
+
+    engine = prepared_push(project, fake_codex)
+    prepared_sha = gitops.head_sha(engine.worktree)
+    original = gitops.git
+    current = parse_iso("2026-12-24T01:00:00Z")
+    monkeypatch.setattr("sousbot.engine.now", lambda: current)
+
+    def lost_answer(cwd, *args, **kwargs):
+        result = original(cwd, *args, **kwargs)
+        if args[0] == "push":
+            assert result.returncode == 0
+            raise OSError("lost push response")
+        return result
+
+    monkeypatch.setattr(gitops, "git", lost_answer)
+    with pytest.raises(OSError, match="lost push response"):
+        engine.step_push(engine.state())
+    assert engine.state()["push_prepared_sha"] == prepared_sha
+    assert not engine.state().get("pushed_sha")
+    assert not [r for r in engine.store.read_log() if r["type"] == "push"]
+    monkeypatch.setattr(gitops, "git", original)
+    if later_commit:
+        git(engine.worktree, "commit", "--allow-empty", "-m", "same reviewed tree")
+    head = gitops.head_sha(engine.worktree)
+    assert gitops.tree_sha(engine.worktree, head) == engine.state()["reviewed_tree"]
+    current = parse_iso("2026-12-24T02:00:00Z")
+    recovery_at = iso(current)
+
+    def resume_push(cwd, *args, **kwargs):
+        nonlocal current
+        if args[0] == "push":
+            pushes = [r for r in engine.store.read_log() if r["type"] == "push"]
+            if later_commit:
+                assert pushes == [{"type": "push", "task": "t1", "sha": prepared_sha,
+                                   "commits_over_base": 1, "first": True, "at": recovery_at}]
+                assert engine.state()["pushed_sha"] == prepared_sha
+                assert engine.state()["pushed_at"] == recovery_at
+                current = parse_iso("2026-12-24T02:01:00Z")
+            else:
+                assert pushes == []
+        return original(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(gitops, "git", resume_push)
+    engine.step_push(engine.state())
+    pushes = [r for r in engine.store.read_log() if r["type"] == "push"]
+    expected = [(True, prepared_sha, 1, recovery_at)]
+    if later_commit:
+        expected.append((False, head, 2, iso(current)))
+    assert [(r["first"], r["sha"], r["commits_over_base"], r["at"]) for r in pushes] == expected
+    assert engine.state()["step"] == "pr"
+    assert engine.state()["pushed_sha"] == head
+    assert engine.state()["pushed_at"] == iso(current)
+    assert git(engine.worktree, "ls-remote", "origin", "refs/heads/task/0001-t1").split()[0] == head
+
+
 @pytest.mark.parametrize("ruff", [False, True])
 def test_reviewer_prompt_saved_with_advisor_decisions(repo, fake_codex, monkeypatch, ruff):
     engine = make_engine(repo)
