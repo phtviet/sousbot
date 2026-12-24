@@ -89,6 +89,7 @@ def test_create_pr_and_comment(fake_gh) -> None:
     assert comment_id >= 1000
     assert fake_gh.state()["comments"]["1"][0]["body"] == body
     assert github.get_pr("acme/app", 1).head == "task/0001-a"
+    assert [call["include"] for call in fake_gh.calls()] == [True, False, False]
 
 
 def test_transient_failures_are_retried(fake_gh) -> None:
@@ -210,12 +211,15 @@ def test_create_pr_whose_answer_was_lost_is_found(fake_gh) -> None:
     assert pr.number == number and pr.state == "open"
 
 
-def test_create_pr_failure_without_a_pr_raises(fake_gh) -> None:
+def test_create_pr_failure_without_a_pr_raises(fake_gh, monkeypatch) -> None:
     state = fake_gh.state()
-    state["fail"] = [{"method": "POST", "path": "pulls", "times": 1, "message": "connection reset"}]
+    state["fail"] = [{"method": "POST", "path": "pulls", "times": 2, "message": "connection reset"}]
     fake_gh.set(state)
+    pauses = []
+    monkeypatch.setattr(github, "sleep", pauses.append)
     with pytest.raises(GitHubError):
         github.create_pr("acme/app", head="task/0001-a", base="main", title="t", body="b")
+    assert pauses == [60]
 
 
 def test_gh_api_ends_by_its_deadline(monkeypatch) -> None:
@@ -263,3 +267,91 @@ def test_post_comment_returns_github_metadata(fake_gh):
     assert answer == fake_gh.state()["comments"]["1"][0]
     assert answer["created_at"] == "2026-12-21T01:00:00Z"
     assert answer["user"]["login"] == "runner"
+
+
+# Brief 0012 PR retry regression tests, version 1.
+@pytest.mark.parametrize("output,status,exit_code,error", [
+    ("HTTP/2.0 502 Bad Gateway\n\n", 502, 1, "gateway broke"),
+    ("unexpected end of JSON input", "unknown", 1, "unexpected end of JSON input"),
+    ("HTTP/2.0 201 Created\nContent-Type: application/json\n{}", 201, 0, "headers"),
+    ("HTTP/2.0 201 Created\n\nnot JSON", 201, 0, "JSON"),
+    ("no status\n\nnot JSON", "unknown", 0, "JSON"),
+])
+def test_pr_retry_records_failure_before_lookup(fake_gh, monkeypatch, output, status, exit_code, error):
+    data = fake_gh.state()
+    data["fail"] = [{"method": "POST", "path": "pulls", "times": 1,
+                     "stdout": output, "exit_code": exit_code, "message": error}]
+    if status == "unknown" and exit_code == 1:
+        data["fail"][0]["stderr"] = ""
+    fake_gh.set(data)
+    failures, pauses = [], []
+
+    def failed(attempt, status, error):
+        assert [c["method"] for c in fake_gh.calls()] == ["POST"]
+        failures.append((attempt, status, error))
+
+    monkeypatch.setattr(github, "sleep", pauses.append)
+    pr = github.create_pr("acme/app", head="task/a", base="main", title="test", body="",
+                          on_failure=failed)
+    assert pr.number == 1 and len(fake_gh.state()["pulls"]) == 1
+    assert pauses == [60]
+    assert len(failures) == 1 and failures[0][:2] == (1, status)
+    assert error in failures[0][2]
+    assert [c["method"] for c in fake_gh.calls()] == ["POST", "GET", "POST"]
+    assert [c["include"] for c in fake_gh.calls()] == [True, False, True]
+
+
+def test_pr_lost_answer_is_adopted_without_retry(fake_gh, monkeypatch):
+    data = fake_gh.state()
+    data["pr_answer_lost"] = True
+    fake_gh.set(data)
+    failures, pauses = [], []
+    monkeypatch.setattr(github, "sleep", pauses.append)
+    pr = github.create_pr("acme/app", head="task/a", base="main", title="test", body="",
+                          on_failure=lambda *args: failures.append(args))
+    assert pr.number == 1 and len(fake_gh.state()["pulls"]) == 1
+    assert len(failures) == 1 and "connection reset after creation" in failures[0][2]
+    assert [c["method"] for c in fake_gh.calls()] == ["POST", "GET"]
+    assert pauses == []
+
+
+@pytest.mark.parametrize("malformed", [False, "body", "headers"])
+def test_pr_two_failures_raise_both_errors(fake_gh, monkeypatch, malformed):
+    rules = []
+    for message in ("first failure", "second failure"):
+        output = "HTTP/2.0 201 Created" + ("\n\n" if malformed == "body" else "\n") + message
+        rules.append({"method": "POST", "path": "pulls", "times": 1, "message": message,
+                      "stdout": output if malformed else "",
+                      "exit_code": 0 if malformed else 1})
+    data = fake_gh.state()
+    data["fail"] = rules
+    fake_gh.set(data)
+    failures, pauses = [], []
+    monkeypatch.setattr(github, "sleep", pauses.append)
+    with pytest.raises(GitHubError) as raised:
+        github.create_pr("acme/app", head="task/a", base="main", title="test", body="",
+                         on_failure=lambda *args: failures.append(args))
+    assert len(failures) == 2 and [f[0] for f in failures] == [1, 2]
+    for _, _, error in failures:
+        assert error in str(raised.value)
+    if not malformed:
+        assert "first failure" in str(raised.value) and "second failure" in str(raised.value)
+    assert [c["method"] for c in fake_gh.calls()] == ["POST", "GET", "POST", "GET"]
+    assert pauses == [60]
+
+
+def test_pr_lookup_failure_records_post_and_never_reposts(fake_gh, monkeypatch):
+    data = fake_gh.state()
+    data["fail"] = [
+        {"method": "POST", "path": "pulls", "times": 1, "message": "POST failed"},
+        {"method": "GET", "path": "pulls", "times": 1, "message": "HTTP 403: lookup failed"},
+    ]
+    fake_gh.set(data)
+    failures, pauses = [], []
+    monkeypatch.setattr(github, "sleep", pauses.append)
+    with pytest.raises(GitHubError, match="lookup failed"):
+        github.create_pr("acme/app", head="task/a", base="main", title="test", body="",
+                         on_failure=lambda *args: failures.append(args))
+    assert len(failures) == 1 and "POST failed" in failures[0][2]
+    assert [c["method"] for c in fake_gh.calls()] == ["POST", "GET"]
+    assert pauses == []

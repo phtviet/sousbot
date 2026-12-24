@@ -17,6 +17,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
+from time import sleep
 from urllib.parse import quote
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +31,10 @@ RETRY_SLEEP_S = 3.0
 
 class GitHubError(Exception):
     """A `gh` call failed."""
+
+    def __init__(self, message: str, *, status: int | str = "unknown") -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass
@@ -98,6 +104,7 @@ def gh_api(
     payload: dict | None = None,
     idempotent: bool | None = None,
     deadline: float | None = None,
+    include: bool = False,
 ) -> object:
     """Call `gh api` and return the parsed JSON answer.
 
@@ -108,6 +115,8 @@ def gh_api(
     if idempotent is None:
         idempotent = method == "GET"
     command = [_gh(), "api", "-X", method, path]
+    if include:
+        command.append("--include")
     for key, value in (fields or {}).items():
         command += ["-f", f"{key}={value}"]
     input_path = None
@@ -121,6 +130,7 @@ def gh_api(
         command += ["--input", input_path]
     try:
         last_error = ""
+        status: int | str = "unknown"
         for attempt in range(RETRIES):
             timeout = None if deadline is None else deadline - time.monotonic()
             if timeout is not None and timeout <= 0:
@@ -134,8 +144,28 @@ def gh_api(
             except subprocess.TimeoutExpired:
                 last_error = f"timed out after {timeout:.0f}s"
                 break
+            if include:
+                first_line = result.stdout.split("\n", 1)[0].rstrip("\r")
+                match = re.fullmatch(r"HTTP/\d+(?:\.\d+)?\s+(\d{3})(?:\s+.*)?", first_line)
+                status = int(match.group(1)) if match else "unknown"
             if result.returncode == 0:
-                text = result.stdout.strip()
+                text = result.stdout
+                if include:
+                    _, separator, text = text.replace("\r\n", "\n").partition("\n\n")
+                    parse_error = ""
+                    if not separator:
+                        parse_error = "could not parse PR response headers: no empty line before body"
+                    else:
+                        try:
+                            return json.loads(text)
+                        except json.JSONDecodeError as exc:
+                            parse_error = f"could not parse PR response JSON body: {exc}"
+                    detail = result.stderr.strip()
+                    raise GitHubError(
+                        f"gh api {method} {path} failed: {parse_error}"
+                        + (f"; {detail}" if detail else ""), status=status,
+                    )
+                text = text.strip()
                 return json.loads(text) if text else None
             last_error = (result.stderr or result.stdout).strip()
             if _is_client_error(last_error) or not idempotent:
@@ -145,7 +175,7 @@ def gh_api(
                 if deadline is not None and time.monotonic() + pause >= deadline:
                     break
                 time.sleep(pause)
-        raise GitHubError(f"gh api {method} {path} failed: {last_error}")
+        raise GitHubError(f"gh api {method} {path} failed: {last_error}", status=status)
     finally:
         if input_path:
             os.unlink(input_path)
@@ -193,20 +223,36 @@ def get_pr(slug: str, number: int) -> PullRequest:
     return PullRequest.from_api(gh_api(f"repos/{slug}/pulls/{number}"))
 
 
-def create_pr(slug: str, *, head: str, base: str, title: str, body: str) -> PullRequest:
-    """Open a PR. If the call fails, an open PR that GitHub did create is returned."""
-    try:
-        data = gh_api(
-            f"repos/{slug}/pulls",
-            method="POST",
-            payload={"title": title, "head": head, "base": base, "body": body},
-        )
-    except GitHubError:
-        for pr in prs_for_branch(slug, head):
-            if pr.state == "open" and pr.base == base:
-                return pr
-        raise
-    return PullRequest.from_api(data)
+def create_pr(
+    slug: str, *, head: str, base: str, title: str, body: str,
+    on_failure: Callable[[int, int | str, str], None] | None = None,
+) -> PullRequest:
+    """Open a PR, recovering lost answers before one retry (version 2).
+
+    Report each failed POST before looking for a PR or waiting to retry.
+    A failed lookup propagates immediately rather than risk another POST.
+    """
+    errors = []
+    for attempt in (1, 2):
+        try:
+            data = gh_api(
+                f"repos/{slug}/pulls",
+                method="POST",
+                payload={"title": title, "head": head, "base": base, "body": body},
+                include=True,
+            )
+        except GitHubError as exc:
+            errors.append(str(exc))
+            if on_failure is not None:
+                on_failure(attempt, exc.status, str(exc))
+            for pr in prs_for_branch(slug, head):
+                if pr.state == "open" and pr.base == base:
+                    return pr
+            if attempt == 2:
+                raise GitHubError("; ".join(errors), status=exc.status) from exc
+            sleep(60)
+        else:
+            return PullRequest.from_api(data)
 
 
 def update_pr_body(slug: str, number: int, body: str) -> None:
