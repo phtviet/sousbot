@@ -520,11 +520,21 @@ class Engine:
         # must not rewrite a commit that may already be on the remote.
         first = not state.get("pushed_sha")
         may_be_published = bool(state.get("push_prepared_sha"))
-        if first and may_be_published and count > 1:
+        if first and may_be_published:
             remote = gitops.git(self.worktree, "ls-remote", "origin", f"refs/heads/{branch}").stdout.split()
             may_be_published = bool(remote and (
                 remote[0] != state.get("abandoned_remote_sha")
                 or remote[0] == state["push_prepared_sha"]))
+            prepared = state["push_prepared_sha"]
+            if remote and remote[0] == prepared and gitops.head_sha(self.worktree) != prepared:
+                prepared_count = int(gitops.git(
+                    self.worktree, "rev-list", "--count", f"{state['base_sha']}..{prepared}",
+                ).stdout.strip())
+                at = iso(now())
+                self.update(pushed_sha=prepared, pushed_at=at, codex_started_sha=None)
+                self.store.append_log({"type": "push", "task": self.task_id, "sha": prepared,
+                                       "commits_over_base": prepared_count, "first": True, "at": at})
+                first = False
         if first and not may_be_published and count > 1:
             rounds = ["builder"] + [f"fixer (fix round {i})" for i in range(1, int(state.get("fix_round", 0)) + 1)]
             gitops.squash_before_push(
