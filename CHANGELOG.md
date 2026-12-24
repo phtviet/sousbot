@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.38 - 2026-12-25
+
+- Close out brief 0012, runner upkeep (#215, #216, #219, #220, #222 and #224,
+  delivered in 0.1.37): the brief report `docs/reports/0012.md`, the brief's Done
+  status, the advisor's continuity notes, and checkpoint review item 15: after a fix,
+  every place that states the same rule must agree. Decision record 0097 now says
+  when it takes effect. One test no longer requires a sentence that the advisor cut
+  from its notes (the owner's one-time exception; #201).
+
 ## 0.1.37 - 2026-12-24
 
 - Recover a first push whose answer was lost before pushing a newer task commit.

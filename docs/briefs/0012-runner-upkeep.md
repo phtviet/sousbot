@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.1.37
+Status: Done | Version: 0.1.37 | Task PRs: #215, #216, #219, #220, #222, #224 | Real use: pending owner confirmation
 
 # Brief 0012: Runner upkeep
 

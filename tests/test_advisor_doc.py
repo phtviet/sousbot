@@ -194,9 +194,6 @@ def test_new_review_modes_and_model_switch_routes():
     for phrase in ["one recommendation", "runner allows", "owner decides",
                    "decides nothing", "`secret`", "Refuse"]:
         assert phrase in brakes, phrase
-    notes = collapse(read("docs/advisor-notes.md"))
-    assert "`/config`" in notes and '"Ask each time"' in notes
-    assert "desktop app's toggle set to off" in notes
 
 
 @pytest.mark.parametrize("relative", ["docs/advisor.md", "docs/advisor-notes.md"])
