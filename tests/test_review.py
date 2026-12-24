@@ -304,3 +304,114 @@ def test_brief_mentioned_only_in_prose_is_not_copied(checkpoint, review_gh, fake
     )
     assert invoke(checkpoint, "--prepare-only") == 0
     assert not checkpoint.with_name("example.md").exists()
+
+
+@pytest.mark.parametrize("prepare_only", [False, True])
+@pytest.mark.parametrize("label,filename", [
+    ("Brief", "checkpoint.md"), ("Brief", "Checkpoint.md"),
+    ("Brief", "review-codex.md"), ("Brief", "REVIEW-other.log"),
+    ("Brief", "issue-12.md"), ("Brief", "ISSUE-007.MD"),
+    ("Brief", "triage"), ("Tasks", "Triage-notes.json"),
+    ("Tasks", "run-log.jsonl"), ("Brief", "RUN-LOG.JSONL"),
+    ("Tasks", "STATE-EXCERPT.MD"), ("Brief", ".REVIEW-CODEX.LOCK"),
+])
+def test_reserved_copy_names_refused_without_writes(
+    checkpoint, review_gh, fake_codex, capsys, label, filename, prepare_only,
+):
+    root = checkpoint.parents[4]
+    briefs = root / "docs/briefs"
+    briefs.mkdir(parents=True)
+    (briefs / "0012-safe.md").write_text("Safe evidence\n", encoding="utf-8")
+    (briefs / filename).write_text("Reserved evidence\n", encoding="utf-8")
+    named = f"docs/briefs/{filename}"
+    checkpoint.write_text(
+        f"Brief: docs/briefs/0012-safe.md\n{label}: {named}\n"
+        "## Planner verdict\nProceed.\n", encoding="utf-8",
+    )
+    before = {p.name: p.read_bytes() for p in checkpoint.parent.iterdir()}
+    assert invoke(checkpoint, *(["--prepare-only"] if prepare_only else [])) == 1
+    assert capsys.readouterr().out == (
+        f"review failed: refused checkpoint path: {named} (reserved name)\n"
+    )
+    assert {p.name: p.read_bytes() for p in checkpoint.parent.iterdir()} == before
+    assert not review_gh.exists() and fake_codex.calls() == []
+
+
+@pytest.mark.parametrize("filename", ["approval.md", "APPROVAL.MD"])
+def test_checkpoint_own_name_reserved(checkpoint, review_gh, fake_codex, capsys, filename):
+    checkpoint = checkpoint.rename(checkpoint.with_name("approval.md"))
+    brief = checkpoint.parents[4] / "docs/briefs" / filename
+    brief.parent.mkdir(parents=True)
+    brief.write_text("Other content\n", encoding="utf-8")
+    named = f"docs/briefs/{filename}"
+    checkpoint.write_text(
+        f"Brief: {named}\n## Planner verdict\nProceed.\n", encoding="utf-8",
+    )
+    before = checkpoint.read_bytes()
+    assert invoke(checkpoint, "--prepare-only") == 1
+    assert capsys.readouterr().out == (
+        f"review failed: refused checkpoint path: {named} (reserved name)\n"
+    )
+    assert list(checkpoint.parent.iterdir()) == [checkpoint]
+    assert checkpoint.read_bytes() == before
+    assert not review_gh.exists() and fake_codex.calls() == []
+
+
+@pytest.mark.parametrize("prepare_only", [False, True])
+@pytest.mark.parametrize("kind,first,second", [
+    ("Brief", "docs/briefs/one/shared.md", "docs/briefs/two/shared.md"),
+    ("Tasks", "docs/briefs/one/shared.md", "docs/briefs/two/SHARED.MD"),
+    ("Brief", "docs/briefs/one/shared.md", "docs/briefs/one/shared.md"),
+    ("Run", ".sousbot/runs/one", ".sousbot/runs/two"),
+    ("Run", ".sousbot/runs/one", ".sousbot/runs/one"),
+])
+def test_duplicate_copy_names_refused_without_writes(
+    checkpoint, review_gh, fake_codex, capsys, kind, first, second, prepare_only,
+):
+    root = checkpoint.parents[4]
+    for named in (first, second):
+        source = root / named
+        if kind == "Run":
+            source.mkdir(parents=True, exist_ok=True)
+            (source / "run-log.jsonl").write_text("", encoding="utf-8")
+            (source / "state.json").write_text('{"tasks": {}}', encoding="utf-8")
+        else:
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("Evidence\n", encoding="utf-8")
+    first_kind = "Run" if kind == "Run" else "Brief"
+    checkpoint.write_text(
+        f"{first_kind}: {first}\n{kind}: {second}\n## Planner verdict\nProceed.\n",
+        encoding="utf-8",
+    )
+    before = checkpoint.read_bytes()
+    assert invoke(checkpoint, *(["--prepare-only"] if prepare_only else [])) == 1
+    assert capsys.readouterr().out == (
+        f"review failed: refused checkpoint path: {second} (same name as {first})\n"
+    )
+    assert list(checkpoint.parent.iterdir()) == [checkpoint]
+    assert checkpoint.read_bytes() == before
+    assert not review_gh.exists() and fake_codex.calls() == []
+
+
+@pytest.mark.parametrize("fetch_fails", [False, True])
+def test_conventional_copies_replaced_on_rerun(checkpoint, review_gh, monkeypatch, fetch_fails):
+    briefs = checkpoint.parents[4] / "docs/briefs"
+    briefs.mkdir(parents=True)
+    names = ("0012-runner-upkeep.md", "0012-tasks.json", "issue-not-number.md")
+    for name in names:
+        (briefs / name).write_text("First version\n", encoding="utf-8")
+    checkpoint.write_text(
+        f"Brief: docs/briefs/{names[0]}\nTasks: docs/briefs/{names[1]}\n"
+        f"Brief: docs/briefs/{names[2]}\n## Planner verdict\nProceed.\n",
+        encoding="utf-8",
+    )
+    if fetch_fails:
+        monkeypatch.setenv("REVIEW_GH_FAIL", "7")
+    assert invoke(checkpoint, "--prepare-only") == (1 if fetch_fails else 0)
+    for name in names:
+        assert checkpoint.with_name(name).read_text(encoding="utf-8") == "First version\n"
+        (briefs / name).write_text("Second version\n", encoding="utf-8")
+    monkeypatch.delenv("REVIEW_GH_FAIL", raising=False)
+    assert invoke(checkpoint, "--prepare-only") == 0
+    for name in names:
+        assert checkpoint.with_name(name).read_text(encoding="utf-8") == "Second version\n"
