@@ -7,7 +7,7 @@ plus the repo's own AGENTS.md, which Codex reads by itself.
 from __future__ import annotations
 
 import json
-import re
+import tomllib
 from pathlib import Path
 
 from sousbot.handoff import QUALITY_WORDS
@@ -35,13 +35,16 @@ def _task_block(task: Task, brief: str) -> str:
 {files}"""
 
 
-def _rules(role: str) -> str:
+def _rules(role: str, worktree: Path) -> str:
     words = ", ".join(f'"{w}"' for w in QUALITY_WORDS)
-    pyproject = Path("pyproject.toml")
+    pyproject = worktree / "pyproject.toml"
     ruff_rule = ""
-    if pyproject.is_file() and re.search(
-        r"^\s*\[tool\.ruff(?:\]|\.)", pyproject.read_text(encoding="utf-8"), re.MULTILINE
-    ):
+    try:
+        config = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        config = {}
+    tool = config.get("tool")
+    if isinstance(tool, dict) and "ruff" in tool:
         ruff_rule = "\n- Run `uv run ruff check` before handoff and report its result."
     return f"""\
 ## Rules
@@ -92,7 +95,7 @@ Reply with one JSON object matching the given schema, and nothing else:
 - `blast_radius`: one sentence on what the change can affect."""
 
 
-def builder_prompt(task: Task, brief: str) -> str:
+def builder_prompt(task: Task, brief: str, worktree: Path) -> str:
     return f"""\
 Role: builder
 
@@ -101,7 +104,7 @@ or extend tests that fail without the change, then make them pass.
 
 {_task_block(task, brief)}
 
-{_rules("builder")}
+{_rules("builder", worktree)}
 
 Before you finish, run the test command and keep the output for your claims.
 
@@ -109,7 +112,7 @@ Before you finish, run the test command and keep the output for your claims.
 """
 
 
-def reviewer_prompt(task: Task, brief: str, base_sha: str, recheck: str,
+def reviewer_prompt(task: Task, brief: str, base_sha: str, recheck: str, worktree: Path,
                     decisions: list[dict] | None = None) -> str:
     return f"""\
 Role: reviewer
@@ -148,13 +151,13 @@ Rank each finding:
 Report only real problems, with the file and line. If you find none, return an
 empty `findings` list.
 
-{_rules("reviewer")}
+{_rules("reviewer", worktree)}
 
 {_output_block("reviewer")}
 """
 
 
-def fixer_prompt(task: Task, brief: str, base_sha: str, findings: list[dict], ruling: str) -> str:
+def fixer_prompt(task: Task, brief: str, base_sha: str, findings: list[dict], ruling: str, worktree: Path) -> str:
     listed = json.dumps(findings, indent=2, ensure_ascii=False)
     return f"""\
 Role: fixer
@@ -173,7 +176,7 @@ where one can show the fix.
 
 {ruling or "(none)"}
 
-{_rules("fixer")}
+{_rules("fixer", worktree)}
 
 Before you finish, run the test command and keep the output for your claims.
 

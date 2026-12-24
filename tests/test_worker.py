@@ -19,9 +19,9 @@ def request(tmp_path: Path, role: str = "builder", **extra) -> WorkerRequest:
     workdir = tmp_path / "wt"
     workdir.mkdir(exist_ok=True)
     prompts = {
-        "builder": builder_prompt(TASK, "docs/briefs/0001-x.md"),
-        "reviewer": reviewer_prompt(TASK, "docs/briefs/0001-x.md", "abc123", "Tests: exit code 0."),
-        "fixer": fixer_prompt(TASK, "docs/briefs/0001-x.md", "abc123", [{"title": "x"}], "Fix it."),
+        "builder": builder_prompt(TASK, "docs/briefs/0001-x.md", workdir),
+        "reviewer": reviewer_prompt(TASK, "docs/briefs/0001-x.md", "abc123", "Tests: exit code 0.", workdir),
+        "fixer": fixer_prompt(TASK, "docs/briefs/0001-x.md", "abc123", [{"title": "x"}], "Fix it.", workdir),
     }
     return WorkerRequest(
         role=role, task_id="t1", prompt=prompts[role], workdir=workdir,
@@ -115,20 +115,20 @@ def test_unknown_role(tmp_path: Path, fake_codex) -> None:
         CodexWorker().run(req)
 
 
-def test_prompts_carry_the_rules() -> None:
+def test_prompts_carry_the_rules(tmp_path) -> None:
     for role, prompt in [
-        ("builder", builder_prompt(TASK, "brief.md")),
-        ("reviewer", reviewer_prompt(TASK, "brief.md", "abc", "Tests passed.")),
-        ("fixer", fixer_prompt(TASK, "brief.md", "abc", [{"title": "bug"}], "Fix only the bug.")),
+        ("builder", builder_prompt(TASK, "brief.md", tmp_path)),
+        ("reviewer", reviewer_prompt(TASK, "brief.md", "abc", "Tests passed.", tmp_path)),
+        ("fixer", fixer_prompt(TASK, "brief.md", "abc", [{"title": "bug"}], "Fix only the bug.", tmp_path)),
     ]:
         assert prompt.startswith(f"Role: {role}\n")
         assert "Add a parser." in prompt and "uv run pytest" in prompt
         assert all(f'"{w}"' in prompt for w in QUALITY_WORDS)
         assert "git push" in prompt
         assert "status` to\n  `blocked`" in prompt or "`blocked`" in prompt
-    reviewer = reviewer_prompt(TASK, "brief.md", "abc123", "Tests passed.")
+    reviewer = reviewer_prompt(TASK, "brief.md", "abc123", "Tests passed.", tmp_path)
     assert "git diff abc123 HEAD" in reviewer and "P0" in reviewer and "Do not edit" in reviewer
-    fixer = fixer_prompt(TASK, "brief.md", "abc", [{"title": "bug"}], "Fix only the bug.")
+    fixer = fixer_prompt(TASK, "brief.md", "abc", [{"title": "bug"}], "Fix only the bug.", tmp_path)
     assert '"title": "bug"' in fixer and "Fix only the bug." in fixer
 
 
@@ -154,14 +154,91 @@ def test_prompts_carry_worker_execution_and_follow_up_rules(tmp_path: Path, role
 
 
 @pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
-@pytest.mark.parametrize("config", [None, "[project]\nname = 'example'\n", "[tool.ruff]\n", "[tool.ruff.lint]\n"])
-def test_prompts_require_ruff_only_when_configured(tmp_path, monkeypatch, role, config) -> None:
+@pytest.mark.parametrize(("config", "expected"), [
+    (None, False),
+    ("[project]\nname = 'example'\n", False),
+    ("[tool.ruff]\n", True),
+    ("[tool.ruff ]\n", True),
+    ("[tool.ruff.lint]\n", True),
+    ("[tool]\nruff = {}\n", True),
+    ("[tool]\nruff = false\n", True),
+    ("[tool.other]\n", False),
+    (b"\xff", False),
+    ("[tool.ruff]\nbroken = [", False),
+    ("tool = 'ruff'\n", False),
+    ("tool = ['ruff']\n", False),
+])
+def test_prompts_require_ruff_only_when_configured(tmp_path, monkeypatch, role, config, expected) -> None:
     monkeypatch.chdir(tmp_path)
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
     if config is not None:
-        (tmp_path / "pyproject.toml").write_text(config, encoding="utf-8")
+        pyproject = worktree / "pyproject.toml"
+        if isinstance(config, bytes):
+            pyproject.write_bytes(config)
+        else:
+            pyproject.write_text(config, encoding="utf-8")
     prompt = request(tmp_path, role).prompt
     rule = "Run `uv run ruff check` before handoff and report its result."
-    assert (rule in prompt) == (config is not None and "[tool.ruff" in config)
+    assert (rule in prompt) == expected
+
+
+@pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
+def test_prompts_do_not_read_runner_pyproject(tmp_path, monkeypatch, role) -> None:
+    monkeypatch.chdir(tmp_path)
+    runner_config = tmp_path / "pyproject.toml"
+    runner_config.write_text("[tool.ruff]\n", encoding="utf-8")
+    read_text = Path.read_text
+
+    def read_worktree_only(path, *args, **kwargs):
+        assert path.resolve() != runner_config.resolve()
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_worktree_only)
+    assert "Run `uv run ruff check`" not in request(tmp_path, role).prompt
+
+
+@pytest.mark.parametrize("role", ["builder", "reviewer", "fixer"])
+def test_prompts_ignore_unreadable_pyproject(tmp_path, monkeypatch, capsys, role) -> None:
+    monkeypatch.chdir(tmp_path)
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    (worktree / "pyproject.toml").write_text("[tool.ruff]\n", encoding="utf-8")
+    read_text = Path.read_text
+    attempted = []
+
+    def unreadable(path, *args, **kwargs):
+        if path == worktree / "pyproject.toml":
+            attempted.append(path)
+            raise PermissionError("unreadable config")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", unreadable)
+    assert "Run `uv run ruff check`" not in request(tmp_path, role).prompt
+    assert attempted
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("decisions", [None, [], [{
+    "task": "t1", "decision": "retry", "ruling": "Use marker",
+    "advisor_reason": "Reason marker", "advisor_rejected": "Rejected marker",
+    "advisor_report": "advisor/t1-q1.md",
+}]])
+def test_reviewer_advisor_decision_text_is_unchanged(tmp_path, decisions) -> None:
+    prompt = reviewer_prompt(TASK, "brief.md", "base", "checked", tmp_path, decisions)
+    decision_text = (
+        "1. Task `t1`: retry\n\nruling: Use marker\n\nReason: Reason marker"
+        "\n\nRejected option: Rejected marker" if decisions else "None."
+    )
+    expected = (
+        "## Advisor decisions on this task\n\n" + decision_text
+        + "\n\nIf you disagree with decision N, report a finding with `advisor_decision` set to N\n"
+        "at any priority. Use 0 for a finding that does not disagree with an advisor decision.\n\n"
+    )
+    assert prompt.split("## Advisor decisions on this task")[1].split("## How to review")[0] == (
+        expected.removeprefix("## Advisor decisions on this task")
+    )
+    assert "  Each finding requires integer `advisor_decision`; use 0 when none applies.\n" in prompt
 
 
 def test_schema_file_is_valid_json() -> None:
@@ -226,7 +303,7 @@ def test_relative_paths_are_resolved(tmp_path: Path, fake_codex, monkeypatch) ->
     monkeypatch.chdir(tmp_path)
     (tmp_path / "wt").mkdir()
     req = WorkerRequest(
-        role="builder", task_id="t1", prompt=builder_prompt(TASK, "b.md"),
+        role="builder", task_id="t1", prompt=builder_prompt(TASK, "b.md", Path("wt")),
         workdir=Path("wt"), out_dir=Path("run"), name="t1-builder-1",
     )
     result = CodexWorker(poll_seconds=0.05).run(req)
@@ -235,10 +312,10 @@ def test_relative_paths_are_resolved(tmp_path: Path, fake_codex, monkeypatch) ->
     assert parse_worker_output(result.last_message)[1] == []
 
 
-def test_prompts_explain_advisor_decision_field():
-    for text in [builder_prompt(TASK, "brief.md"),
-                 fixer_prompt(TASK, "brief.md", "base", [], "")]:
+def test_prompts_explain_advisor_decision_field(tmp_path):
+    for text in [builder_prompt(TASK, "brief.md", tmp_path),
+                 fixer_prompt(TASK, "brief.md", "base", [], "", tmp_path)]:
         assert "advisor_decision" in text and "use 0" in text
-    text = reviewer_prompt(TASK, "brief.md", "base", "checked")
+    text = reviewer_prompt(TASK, "brief.md", "base", "checked", tmp_path)
     assert "Advisor decisions on this task" in text
     assert "advisor_decision" in text and "any priority" in text
