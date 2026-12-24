@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.36 - 2026-12-24
+
+- Read the task worktree's Ruff setting as TOML for builder, reviewer and fixer
+  prompts. Missing, unreadable or invalid configuration leaves out the Ruff rule
+  without blocking the worker (#151).
+
 ## 0.1.35 - 2026-12-24
 
 - Retry task PR creation once after 60 seconds, checking for an existing PR after

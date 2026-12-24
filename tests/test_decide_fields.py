@@ -105,12 +105,12 @@ def test_reason_refused_when_unused(setup_decision, kind, codex):
     assert snapshot(store) == before
 
 
-def context(state):
+def context(worktree):
     task = Task(id="a", goal="Goal", done_when="Done", files=[], depends_on=[],
                 level="go", test_command="check")
     tasks = TaskList(path=None, brief="contract.md", worker_run_budget=10, tasks=[task])
     prompts = []
-    engine = SimpleNamespace(task=task, tasks=tasks,
+    engine = SimpleNamespace(task=task, tasks=tasks, worktree=worktree,
                              _maker_step=lambda state, role, prompt: prompts.append(prompt))
     return task, tasks, engine, prompts
 
@@ -135,7 +135,7 @@ def test_allowed_fields_delivered(setup_decision, monkeypatch, kind):
         decision["changes"] = [dict(title="Owner marker", body="Owner detail",
                                     file="module.py", line=9)]
     state = apply_decision(store, "a", decision)
-    task, tasks, engine, prompts = context(state)
+    task, tasks, engine, prompts = context(store.repo_root)
     if kind != "owner_fix":
         assert "Later finding: Follow-up marker" in pr_body(task, tasks, [], state)
     if kind in ("fix", "owner_fix"):

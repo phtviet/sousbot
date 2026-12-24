@@ -776,8 +776,12 @@ def test_push_resume_preserves_only_published_history(project, fake_codex, monke
     assert git(engine.worktree, "rev-parse", "HEAD^{tree}") == tree
 
 
-def test_reviewer_prompt_saved_with_advisor_decisions(repo, fake_codex):
+@pytest.mark.parametrize("ruff", [False, True])
+def test_reviewer_prompt_saved_with_advisor_decisions(repo, fake_codex, monkeypatch, ruff):
     engine = make_engine(repo)
+    monkeypatch.chdir(repo)
+    (repo / "pyproject.toml").write_text("" if ruff else "[tool.ruff]\n", encoding="utf-8")
+    (engine.worktree / "pyproject.toml").write_text("[tool.ruff]\n" if ruff else "", encoding="utf-8")
     engine.store.append_log(dict(type="decision", task="t1", decision="retry",
                                  decided_by="advisor", ruling="Use marker",
                                  advisor_reason="Reason marker", advisor_rejected="Rejected marker",
@@ -792,6 +796,8 @@ def test_reviewer_prompt_saved_with_advisor_decisions(repo, fake_codex):
     assert "advisor/t1-q1.md" not in text
     apply_decision(engine.store, "t1", dict(decision="fix"))
     engine.run()
+    for role in ("builder", "reviewer", "fixer"):
+        assert ("Run `uv run ruff check`" in fake_codex.calls(role)[0]["prompt"]) == ruff
     assert (engine.store.workers_dir / "t1-reviewer-02.prompt.md").is_file()
     assert first.read_text(encoding="utf-8") == text
     assert state["needs"]["findings"][0]["advisor_decision"] == 0

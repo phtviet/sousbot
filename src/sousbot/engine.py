@@ -325,7 +325,7 @@ class Engine:
         merge._cleanup(self, slug, pr)
 
     def step_build(self, state: dict) -> None:
-        prompt = builder_prompt(self.task, self.tasks.brief)
+        prompt = builder_prompt(self.task, self.tasks.brief, self.worktree)
         ruling = state.get("ruling")
         if ruling:
             prompt += f"\n## The planner's ruling\n\n{ruling}\n"
@@ -341,6 +341,7 @@ class Engine:
             state["base_sha"],
             pending.get("findings", []),
             ruling,
+            self.worktree,
         )
         self._maker_step(state, "fixer", prompt)
 
@@ -434,7 +435,7 @@ class Engine:
 
     def step_review(self, state: dict) -> None:
         recheck_summary = (state.get("last_recheck") or {}).get("summary", "(no recheck yet)")
-        prompt = reviewer_prompt(self.task, self.tasks.brief, state["base_sha"], recheck_summary,
+        prompt = reviewer_prompt(self.task, self.tasks.brief, state["base_sha"], recheck_summary, self.worktree,
                                  advisor_decisions(self.store.read_log(), self.task_id))
         ruling = state.get("ruling")
         if ruling:
