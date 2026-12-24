@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.35 - 2026-12-24
+
+- Retry task PR creation once after 60 seconds, checking for an existing PR after
+  each failed POST. Record each failure with its HTTP status and error text,
+  including responses whose headers or JSON body cannot be parsed (#163).
+
 ## 0.1.34 - 2026-12-24
 
 - Replace freed process IDs in task start and wait tests with a simulated dead

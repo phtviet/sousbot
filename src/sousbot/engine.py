@@ -614,6 +614,10 @@ class Engine:
                 base="main",
                 title=pr_title(self.task),
                 body=pr_body(self.task, self.tasks, handoffs, state, decisions),
+                on_failure=lambda attempt, status, error: self.store.append_log({
+                    "type": "pr_create_failed", "task": self.task_id,
+                    "attempt": attempt, "status": status, "error": error, "at": iso(now()),
+                }),
             )
             pr = {"number": created.number, "url": created.url}
             self.update(pr=pr)

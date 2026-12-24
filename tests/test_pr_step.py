@@ -510,3 +510,71 @@ def test_advisor_comment_scrub_and_pr_body_rebuilt(project, fake_codex, fake_gh)
     assert "## Advisor decisions" in body
     assert "Reason marker" in body and "Rejected marker" in body
     assert "private/report.md" not in body
+
+
+# Brief 0012 PR failure log regression, version 1.
+@pytest.mark.parametrize("scenario,record_count,post_count", [
+    ("retry", 1, 2), ("lost", 1, 1), ("both", 2, 2), ("lookup", 1, 1),
+    ("headers", 1, 2), ("body", 1, 2),
+])
+def test_pr_creation_failure_log(project, fake_codex, fake_gh, monkeypatch,
+                                 scenario, record_count, post_count):
+    from sousbot import github
+    from sousbot.state import iso, now
+
+    fake_codex.set({"builder": [PASS], "reviewer": [{}]})
+    assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
+    data = fake_gh.state()
+    data["fail"] = [{"method": "POST", "path": "pulls", "times": 1,
+                     "message": "first failure", "stdout": "HTTP/2.0 502 Bad Gateway\n\n"}]
+    if scenario == "both":
+        data["fail"].append({"method": "POST", "path": "pulls", "times": 1,
+                             "message": "second failure"})
+    if scenario == "lookup":
+        data["fail"].append({"method": "GET", "path": "pulls", "times": 1,
+                             "message": "HTTP 403: lookup failed"})
+    if scenario == "lost":
+        data["fail"] = []
+        data["pr_answer_lost"] = True
+    if scenario in ("headers", "body"):
+        data["fail"][0].update(
+            exit_code=0,
+            stdout="HTTP/2.0 201 Created" + ("\n\n" if scenario == "body" else "\n") + "invalid",
+        )
+    fake_gh.set(data)
+    store = RunStore.for_brief(project, "0001")
+    pauses = []
+
+    def pause(seconds):
+        records = [r for r in store.read_log() if r.get("type") == "pr_create_failed"]
+        assert len(records) == 1  # Durable before the retry wait.
+        pauses.append(seconds)
+
+    monkeypatch.setattr(github, "sleep", pause)
+    before = iso(now())
+    run_task(project, project / TASKS, "a")
+    after = iso(now())
+    state = store.task_state("a")
+    records = [r for r in store.read_log() if r.get("type") == "pr_create_failed"]
+    assert len(records) == record_count
+    assert [r["attempt"] for r in records] == list(range(1, record_count + 1))
+    for record in records:
+        assert record["task"] == "a" and before <= record["at"] <= after
+        assert record["error"]
+    expected_status = "unknown" if scenario == "lost" else 201 if scenario in ("headers", "body") else 502
+    assert records[0]["status"] == expected_status
+    if scenario in ("headers", "body"):
+        assert ("JSON" if scenario == "body" else "headers") in records[0]["error"]
+    posts = [c for c in fake_gh.calls() if c["path"].endswith("/pulls") and c["method"] == "POST"]
+    assert len(posts) == post_count
+    if scenario in ("both", "lookup"):
+        assert state["status"] == "failed" and state["step"] == "pr"
+        assert fake_gh.state()["pulls"] == []
+        if scenario == "both":
+            assert records[1]["status"] == "unknown"
+            assert "first failure" in state["error"] and "second failure" in state["error"]
+        else:
+            assert "lookup failed" in state["error"]
+    else:
+        assert state["step"] == "pr_open" and len(fake_gh.state()["pulls"]) == 1
+    assert pauses == ([60] if scenario in ("retry", "both", "headers", "body") else [])

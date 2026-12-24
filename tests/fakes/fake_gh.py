@@ -44,6 +44,7 @@ def main() -> int:
     if args[:1] != ["api"]:
         return fail(f"fake gh supports only api, not {args}")
     method, path, fields, payload = "GET", None, {}, None
+    include = False  # Fake response format version 2.
     i = 1
     while i < len(args):
         arg = args[i]
@@ -57,18 +58,29 @@ def main() -> int:
         elif arg == "--input":
             payload = json.loads(Path(args[i + 1]).read_text(encoding="utf-8"))
             i += 2
+        elif arg == "--include":
+            include = True
+            i += 1
         elif path is None:
             path = arg
             i += 1
         else:
             return fail(f"unexpected argument {arg}")
-    log({"method": method, "path": path, "fields": fields, "payload": payload})
+    log({"method": method, "path": path, "fields": fields, "payload": payload,
+         "include": include})
 
     state = load()
     for rule in state.get("fail", []):
         if rule.get("times", 0) > 0 and rule.get("method", method) == method and rule.get("path", "") in path:
             rule["times"] -= 1
             save(state)
+            if "stdout" in rule:
+                sys.stdout.write(rule["stdout"])
+            if rule.get("exit_code") == 0:
+                return 0
+            if "stderr" in rule:
+                sys.stderr.write(rule["stderr"])
+                return 1
             return fail(rule.get("message", "HTTP 502: Bad Gateway"))
 
     if path == "graphql":
@@ -153,6 +165,10 @@ def main() -> int:
         }
         pulls.append(pr)
         save(state)
+        if state.get("pr_answer_lost"):
+            return fail("connection reset after creation")
+        if include:
+            print("HTTP/2.0 201 Created\nContent-Type: application/json\n")
         print(json.dumps(pr))
         return 0
     if len(rest) == 2 and rest[0] == "pulls" and method in ("GET", "PATCH"):
