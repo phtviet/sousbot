@@ -216,9 +216,13 @@ def update_pr_body(slug: str, number: int, body: str) -> None:
 
 
 def comment(slug: str, number: int, body: str, *, deadline: float | None = None) -> int:
-    data = gh_api(f"repos/{slug}/issues/{number}/comments", method="POST", payload={"body": body},
+    return int(post_comment(slug, number, body, deadline=deadline)["id"])
+
+
+def post_comment(slug: str, number: int, body: str, *, deadline: float | None = None) -> dict:
+    """Post once and return GitHub's comment, including its timestamp, version 1."""
+    return gh_api(f"repos/{slug}/issues/{number}/comments", method="POST", payload={"body": body},
                   deadline=deadline)
-    return int(data["id"])
 
 
 def comment_bodies(slug: str, number: int, *, deadline: float | None = None) -> list[str]:

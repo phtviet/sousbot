@@ -72,6 +72,7 @@ def test_end_states(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("merged_by", ["runner", "owner"])
 def test_wait_reports_final_step_after_merge(merge_engine, fake_gh, monkeypatch, merged_by):
+    # R4: previously relied on a go task merging with no review.
     from sousbot import merge
 
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: [])
@@ -79,6 +80,11 @@ def test_wait_reports_final_step_after_merge(merge_engine, fake_gh, monkeypatch,
         merge_engine.update(level="stop")
         data = fake_gh.state()
         data["pulls"][0].update(merged=True, state="closed")
+        fake_gh.set(data)
+    else:
+        from test_codex_review import marker
+        data = fake_gh.state()
+        data["comments"]["1"] = [marker()]
         fake_gh.set(data)
     merge_engine.run()
 

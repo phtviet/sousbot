@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.33 - 2026-12-24
+
+- Request a missing, failed or timed-out Codex review for every task once per head.
+  Recover requests from PR comments after interrupted writes or lost answers, and
+  record the comment id, source and GitHub creation time (#189, #190, #195).
+- Merge go tasks only after a clean Codex review. Missing or failed requested
+  reviews stop with the PR link and CI and Codex notes.
+
 ## 0.1.32 - 2026-12-24
 
 - Refuse reserved or duplicate checkpoint copy names without regard to case before

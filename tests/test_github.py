@@ -252,3 +252,14 @@ def test_delete_branch_raises_on_other_422(fake_gh):
     fake_gh.set(state)
     with pytest.raises(GitHubError, match="Validation Failed"):
         github.delete_branch("acme/app", "task/0001-a")
+
+
+# Brief 0012 comment metadata regression, version 1.
+def test_post_comment_returns_github_metadata(fake_gh):
+    data = fake_gh.state()
+    data.update(comment_created_at="2026-12-21T01:00:00Z", comment_author="runner")
+    fake_gh.set(data)
+    answer = github.post_comment("acme/app", 1, "@codex review")
+    assert answer == fake_gh.state()["comments"]["1"][0]
+    assert answer["created_at"] == "2026-12-21T01:00:00Z"
+    assert answer["user"]["login"] == "runner"

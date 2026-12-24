@@ -28,12 +28,15 @@ def origin(project: Path) -> Path:
 
 
 def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_gh) -> None:
+    # R4: previously relied on a go task getting no request.
     fake_codex.set({"builder": [PASS], "reviewer": [{}]})
     main_before = git(origin(project), "rev-parse", "main")
     state = run(project)
 
     assert state["status"] == "stopped" and state["step"] == "pr_open"
-    assert state["reason"] == "CI still pending 30 minutes after the latest push; ready for your review"
+    assert state["reason"] == (
+        "no Codex review after a request; ready for your review; "
+        f"{state['pr']['url']}; CI: pending; Codex: no Codex review after a request")
     assert state["pr"] == {"number": 1, "url": "https://github.com/acme/app/pull/1"}
 
     pushed = git(origin(project), "rev-parse", "task/0001-a")
@@ -58,6 +61,7 @@ def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_g
     assert [c["body"].splitlines()[0] for c in comments] == [
         "### Handoff: builder for a (fix round 0)",
         "### Handoff: reviewer for a (fix round 0)",
+        "@codex review",
     ]
     assert state["posted_handoffs"] == state["handoffs"]
 
@@ -123,6 +127,7 @@ def test_never_pushes_a_non_task_branch(project: Path, fake_codex, fake_gh) -> N
 
 
 def test_comment_failure_is_resumed_without_duplicates(project: Path, fake_codex, fake_gh) -> None:
+    # R4: previously relied on a go task getting no request.
     fake_codex.set({"builder": [PASS], "reviewer": [{}]})
     data = fake_gh.state()
     data["fail"] = [{"method": "POST", "path": "comments", "times": 1, "message": "HTTP 502"}]
@@ -136,7 +141,7 @@ def test_comment_failure_is_resumed_without_duplicates(project: Path, fake_codex
     state = store.task_state("a")
     assert state["step"] == "pr_open"
     assert len(fake_gh.state()["pulls"]) == 1
-    assert len(fake_gh.state()["comments"]["1"]) == 2
+    assert sum(c["body"] != "@codex review" for c in fake_gh.state()["comments"]["1"]) == 2
 
 
 def test_rerun_after_the_pr_is_open_is_refused(project: Path, fake_codex, fake_gh) -> None:
@@ -179,6 +184,7 @@ def run_with_lost_pr_answer(project: Path, fake_codex, fake_gh) -> dict:
 
 
 def test_pr_created_but_not_recorded_is_adopted(project: Path, fake_codex, fake_gh) -> None:
+    # R4: previously relied on a go task getting no request.
     state = run_with_lost_pr_answer(project, fake_codex, fake_gh)
     assert state["status"] == "failed" and state["step"] == "pr" and not state.get("pr")
     fake_gh.add_pr("task/0001-a", sha=state["pushed_sha"])  # what GitHub really did
@@ -189,7 +195,7 @@ def test_pr_created_but_not_recorded_is_adopted(project: Path, fake_codex, fake_
     final = RunStore.for_brief(project, "0001").task_state("a")
     assert final["step"] == "pr_open"
     assert len(fake_gh.state()["pulls"]) == 1
-    assert len(fake_gh.state()["comments"]["1"]) == 2
+    assert sum(c["body"] != "@codex review" for c in fake_gh.state()["comments"]["1"]) == 2
 
 
 def test_open_pr_with_another_head_is_still_refused(project: Path, fake_codex, fake_gh) -> None:
@@ -200,6 +206,7 @@ def test_open_pr_with_another_head_is_still_refused(project: Path, fake_codex, f
 
 
 def test_comment_posted_but_answer_lost_is_not_posted_again(project: Path, fake_codex, fake_gh) -> None:
+    # R4: previously relied on a go task getting no request.
     fake_codex.set({"builder": [PASS], "reviewer": [{}]})
     assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
     from sousbot import github
@@ -223,6 +230,8 @@ def test_comment_posted_but_answer_lost_is_not_posted_again(project: Path, fake_
     assert start_task(project, project / TASKS, "a", spawn=lambda ctx: 1).code == 0
     run_task(project, project / TASKS, "a")
     bodies = [c["body"] for c in fake_gh.state()["comments"]["1"]]
+    assert bodies.count("@codex review") == 1
+    bodies = [body for body in bodies if body != "@codex review"]
     assert len(bodies) == 2
     assert "<!-- sousbot-handoff:brief-0001/a-01-builder -->" in bodies[0]
     assert "<!-- sousbot-handoff:brief-0001/a-02-reviewer -->" in bodies[1]
@@ -271,6 +280,7 @@ def test_closed_pr_gets_no_more_handoffs(project: Path, fake_codex, fake_gh, mer
 
 @pytest.mark.parametrize("update_fails", [False, True])
 def test_owner_fix_refreshes_open_pr_description(project: Path, fake_codex, fake_gh, update_fails) -> None:
+    # R4: previously relied on a go task getting no request.
     fixer = dict(PASS, write={"result.txt": "pass\n", "fix.txt": "fixed\n"},
                  output={"summary": "Applied owner change.", "follow_ups": ["Add fix metrics."]})
     fake_codex.set({"builder": [PASS], "fixer": [fixer], "reviewer": [{}, {}]})
@@ -302,8 +312,9 @@ def test_owner_fix_refreshes_open_pr_description(project: Path, fake_codex, fake
     assert "Fix (fix round 1): Applied owner change." in pr["body"]
     assert "Fix rounds: 1" in pr["body"]
     assert "- Add logging." in pr["body"] and "- Add fix metrics." in pr["body"]
-    assert len(fake_gh.state()["comments"]["1"]) == 4
+    assert sum(c["body"] != "@codex review" for c in fake_gh.state()["comments"]["1"]) == 4
     writes = [c for c in fake_gh.calls() if c["method"] in ("POST", "PATCH")
+              and (c.get("payload") or {}).get("body") != "@codex review"
               and c["path"] in ("repos/acme/app/issues/1/comments", "repos/acme/app/pulls/1")]
     assert writes[-1]["method"] == "PATCH" and writes[-1]["payload"] == {"body": pr["body"]}
 

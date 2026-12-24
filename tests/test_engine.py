@@ -121,6 +121,7 @@ def stopped_owner_task(project, fake_gh, level="stop"):
 
 @pytest.mark.parametrize("level", ["stop", "go"])
 def test_owner_fix_runs_full_round(project, fake_gh, fake_codex, monkeypatch, level):
+    # R4: previously relied on a go task merging with no review.
     engine = stopped_owner_task(project, fake_gh, level)
     fake_codex.set({"fixer": [dict(PASS, write={"result.txt": "pass\n", "fixed.txt": "fixed\n"})],
                     "reviewer": [CLEAN]})
@@ -140,6 +141,9 @@ def test_owner_fix_runs_full_round(project, fake_gh, fake_codex, monkeypatch, le
         push(state)
         data = fake_gh.state()
         data["pulls"][0]["head"]["sha"] = engine.state()["pushed_sha"]
+        if level == "go":
+            from test_codex_review import marker
+            data["comments"].setdefault("1", []).append(marker(sha=engine.state()["pushed_sha"]))
         fake_gh.set(data)
 
     engine.handlers["push"] = pushed
