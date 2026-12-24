@@ -67,6 +67,12 @@ This is the checklist both reviewers apply to each checkpoint.
     is outside the reader's read limits. Fail when the location is unnamed, or
     inside a folder or file the reader is given. In brief 0011 the planner's view
     was first placed in the advisor's own folder and passed three reviewers (#180).
+15. **After a fix, does every place that states the same rule agree?** Pass when the
+    required behavior, its tests, the task's goal and "done when", the owner and
+    advisor decisions and the agent defaults all say the same thing, and the fix asks
+    nothing its named role cannot do. Fail when one of them still states the old rule.
+    In brief 0012's planning, one contradiction about which tests may change was found
+    three times, because each fix changed only the line a reviewer had named.
 
 The checklist grows from each close-out's retro, through the close-out PR.
 Propose additions for lessons from the run in that PR, which a person merges.
