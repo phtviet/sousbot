@@ -103,7 +103,10 @@ stop-files:
 - `src/sousbot/init.py`
 - `src/sousbot/hooks.py`
 - `src/sousbot/review.py`
+- `src/sousbot/startcheck.py`
+- `tests/test_start_gate.py`
 - `skills/planner/review.md`
 - `skills/planner/advisor.md`
+- `skills/home/**`
 
 stop-commands:

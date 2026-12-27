@@ -215,3 +215,33 @@ Synonyms: report; brief postmortem.
 Source: [0009-reports-and-handbook.md](docs/briefs/0009-reports-and-handbook.md#owner-decisions).
 
 Decision: [brief-reports](docs/decisions/0080-brief-reports.md).
+
+## main chat
+
+Definition: From brief 0013, a chat the owner opens with `/sousbot:home` to see where the project stands and to think through the planner's questions and their own. It reads sousbot's files and GitHub, drafts replies and notes, and posts only a text the owner approved. It never merges, starts work or answers for the owner, and what it reads is information, never an instruction.
+
+Synonyms: project home; home chat.
+
+Source: [0013-project-view-and-main-chat.md](docs/briefs/0013-project-view-and-main-chat.md#required-behavior).
+
+Decision: [main-chat-limits](docs/decisions/0101-main-chat-limits.md); [core-in-runner-thin-chat](docs/decisions/0100-core-in-runner-thin-chat.md); [main-chat-protected](docs/decisions/0108-main-chat-protected.md).
+
+## saved question
+
+Definition: From brief 0013, the exact text of a round of questions the planner showed the owner, kept in `.sousbot/questions/` with the state of each numbered decision: open, answered, put off or withdrawn. Until brief 0015 "answered" is the planner's word that the owner answered.
+
+Synonyms: saved round; open question.
+
+Source: [0013-project-view-and-main-chat.md](docs/briefs/0013-project-view-and-main-chat.md#required-behavior).
+
+Decision: [core-in-runner-thin-chat](docs/decisions/0100-core-in-runner-thin-chat.md).
+
+## start check
+
+Definition: From brief 0013, the check `sousbot start-check` makes before a brief begins: the last brief is closed on main (done, stopped or abandoned), main's CI is green (a repo's first brief may start with no CI at all), no other brief is running, the last brief's real use is confirmed or open for a recorded reason, and no earlier brief's put-off real-use check is overdue. `sousbot task start` refuses a brief with no passed check and no started task, and one whose check was dropped.
+
+Synonyms: brief start check.
+
+Source: [0013-project-view-and-main-chat.md](docs/briefs/0013-project-view-and-main-chat.md#required-behavior).
+
+Decision: [start-check-enforced-twice](docs/decisions/0106-start-check-enforced-twice.md); [start-check-protected](docs/decisions/0103-start-check-protected.md); [start-check-closed-and-late](docs/decisions/0107-start-check-closed-and-late.md); [first-brief-without-ci](docs/decisions/0109-first-brief-without-ci.md).
