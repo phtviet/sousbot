@@ -210,12 +210,63 @@ def cmd_review(args: argparse.Namespace) -> int:
     return review_checkpoint(args.checkpoint, prepare_only=args.prepare_only, timeout=args.timeout)
 
 
+def cmd_question(args: argparse.Namespace) -> int:
+    from sousbot.github import GitHubError
+    from sousbot.gitops import GitError
+    from sousbot.questions import QuestionError, QuestionStore
+
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("not in a repository", file=sys.stderr)
+        return 1
+    store = QuestionStore(root, lambda message: print(message, file=sys.stderr))
+    try:
+        if args.question_command in ("save", "show"):
+            reconfigure = getattr(sys.stdout, "reconfigure", None)
+            if reconfigure is not None:
+                reconfigure(newline="")
+        if args.question_command == "save":
+            round_id, text = store.save(Path(args.file))
+            sys.stdout.write(text)
+            print(round_id, file=sys.stderr)
+        elif args.question_command == "show":
+            sys.stdout.write(store.show(args.id))
+        elif args.question_command == "close":
+            store.close(args.reference, args.close_as, to=args.to, reason=args.reason,
+                        replaced_by=args.replaced_by, note=args.note)
+        else:
+            store.none(args.checkpoint, args.reason)
+    except (QuestionError, OSError, RuntimeError, TimeoutError, GitHubError, GitError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sousbot")
     parser.add_argument(
         "--version", action="version", version=f"sousbot {version('sousbot')}"
     )
     commands = parser.add_subparsers(dest="command")
+
+    question = commands.add_parser("question", help="save and read local owner questions")
+    question_commands = question.add_subparsers(dest="question_command", required=True)
+    save = question_commands.add_parser("save")
+    save.add_argument("file")
+    show = question_commands.add_parser("show")
+    show.add_argument("id")
+    close = question_commands.add_parser("close")
+    close.add_argument("reference")
+    close.add_argument("--as", dest="close_as", choices=["answered", "put-off", "withdrawn"], required=True)
+    close.add_argument("--to")
+    close.add_argument("--reason")
+    close.add_argument("--replaced-by")
+    close.add_argument("--note")
+    none = question_commands.add_parser("none")
+    none.add_argument("checkpoint")
+    none.add_argument("--reason", required=True)
+    for command in (save, show, close, none):
+        command.set_defaults(func=cmd_question)
 
     review = commands.add_parser("review", help="review a planner checkpoint (R4)")
     review.add_argument("checkpoint", type=Path)

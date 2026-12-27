@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.40 - 2026-12-28
+
+- Save owner question rounds locally with exact text, track each decision, and
+  record checkpoints with no question. Add question save, show, close and none.
+
 ## 0.1.39 - 2026-12-28
 
 - Plan brief 0013, project view and main chat (#179): the brief and its task list,
