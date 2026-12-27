@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.39 - 2026-12-28
+
+- Plan brief 0013, project view and main chat (#179): the brief and its task list,
+  decision records 0100 to 0109, and the glossary terms main chat, saved question and
+  start check. The start check's code, the test that proves its gate and the main chat's
+  text join the stop files before they are built. Brief 0012's status line now says that
+  its real-use check is brief 0013's run.
+
 ## 0.1.38 - 2026-12-25
 
 - Close out brief 0012, runner upkeep (#215, #216, #219, #220, #222 and #224,
