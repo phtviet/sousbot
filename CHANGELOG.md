@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.43 - 2026-12-29
+
+- Add a small task to brief 0013 (t07), before the planner's text. It reports a saved
+  questions folder that cannot be listed, so that `sousbot status` never says that no
+  question is open and `question save` does not skip its check for open ones; it keeps an
+  open or due put-off decision under "Waiting for you" after its task has merged; and it
+  shows the level a run raised. The versions of t04 to t06 move up by two.
+
 ## 0.1.42 - 2026-12-29
 
 - Add read-only terminal project status and JSON output, including saved decisions,
