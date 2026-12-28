@@ -8,6 +8,7 @@ writes, and callers may supply a warning callback for foreign or damaged files.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Callable
@@ -139,6 +140,15 @@ def _none(data: object) -> None:
         _checkpoint(item["checkpoint"])
 
 
+def _round_paths(folder: Path) -> list[Path]:
+    try:
+        with os.scandir(folder) as entries:
+            return sorted(Path(entry.path) for entry in entries
+                          if Path(entry.name).match("*.json"))
+    except FileNotFoundError:
+        return []
+
+
 def read_questions(root: Path, *, project: str | None = None,
                    warn: Callable[[str], None] | None = None
                    ) -> tuple[list[dict], int, list[str], list[tuple[Path, str]]]:
@@ -146,7 +156,15 @@ def read_questions(root: Path, *, project: str | None = None,
     project = project if project is not None else github.repo_slug(root)
     rounds, checkpoints, errors = [], [], []
     others = 0
-    for path in sorted((root / ".sousbot/questions").glob("*.json")):
+    folder = root / ".sousbot/questions"
+    try:
+        paths = _round_paths(folder)
+    except OSError as exc:
+        errors.append((folder, str(exc)))
+        if warn:
+            warn(f"{folder}: {exc}; ignored")
+        return rounds, others, checkpoints, errors
+    for path in paths:
         try:
             data = _json(path)
             if not isinstance(data, dict):
@@ -183,13 +201,23 @@ class QuestionStore:
         self.path.mkdir(parents=True, exist_ok=True)
         return state.RunStore(self.root, "questions")._lock(lock_path=self.path / "questions.lock")
 
-    def _read(self):
+    def _read(self, *, require_listing: bool = False):
         project = github.repo_slug(self.root)
-        return project, read_questions(self.root, project=project, warn=self.warn)[0]
+        rounds, _, _, errors = read_questions(self.root, project=project, warn=self.warn)
+        if require_listing:
+            for path, reason in errors:
+                if path == self.path:
+                    raise QuestionError(f"{path}: {reason}; cannot check earlier open decisions")
+        return project, rounds
 
     def save(self, path: Path) -> tuple[str, str]:
+        # Refuse before even creating a lock when listing is already denied.
+        try:
+            _round_paths(self.path)
+        except OSError as exc:
+            raise QuestionError(f"{self.path}: {exc}; cannot check earlier open decisions") from exc
         with self._lock():
-            project, rounds = self._read()
+            project, rounds = self._read(require_listing=True)
             data = _json(path)
             _input(data)
             try:

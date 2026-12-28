@@ -8,10 +8,80 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
 from sousbot import cli
+
+
+def deny_question_listing(monkeypatch, folder):
+    original = os.scandir
+
+    def scandir(path):
+        if Path(path) == folder:
+            raise PermissionError("questions listing denied")
+        return original(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+
+def test_reader_missing_folder_is_empty(workspace):
+    from sousbot.questions import read_questions
+
+    assert read_questions(workspace) == ([], 0, [], [])
+
+
+def test_reader_denied_question_listing(workspace, monkeypatch):
+    from sousbot.questions import read_questions
+
+    folder = workspace / ".sousbot/questions"
+    folder.mkdir(parents=True)
+    deny_question_listing(monkeypatch, folder)
+    warnings = []
+    assert read_questions(workspace, warn=warnings.append) == (
+        [], 0, [], [(folder, "questions listing denied")])
+    assert len(warnings) == 1
+    assert str(folder) in warnings[0] and "questions listing denied" in warnings[0]
+
+
+@pytest.mark.parametrize("earlier_open", [False, True])
+def test_save_denied_question_listing_writes_nothing(workspace, capsys, monkeypatch, earlier_open):
+    source(workspace)
+    folder = workspace / ".sousbot/questions"
+    folder.mkdir(parents=True)
+    if earlier_open:
+        assert invoke(capsys, "save", "round.json")[0] == 0
+        source(workspace, brief="0014")
+    (folder / "keep.txt").write_text("Keep this file", encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    with monkeypatch.context() as denial:
+        deny_question_listing(denial, folder)
+        code, out, err = invoke(capsys, "save", "round.json")
+        assert code == 1 and out == ""
+        assert str(folder) in err and "questions listing denied" in err
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+
+
+@pytest.mark.parametrize("args,expected", [
+    (("show", "0013-01"), 1),
+    (("close", "0013-01#1", "--as", "answered"), 1),
+    (("none", "02-review", "--reason", "No question"), 0),
+])
+def test_commands_name_denied_question_folder(workspace, capsys, monkeypatch, args, expected):
+    source(workspace)
+    assert invoke(capsys, "save", "round.json")[0] == 0
+    folder = workspace / ".sousbot/questions"
+    saved = (folder / "0013-01.json").read_bytes()
+    deny_question_listing(monkeypatch, folder)
+    code, out, err = invoke(capsys, *args)
+    assert code == expected and out == ""
+    assert str(folder) in err and "questions listing denied" in err
+    assert (folder / "0013-01.json").read_bytes() == saved
+    if args[0] == "none":
+        record = json.loads((folder / "no-question.json").read_text(encoding="utf-8"))
+        assert record["checkpoints"][0]["checkpoint"] == "02-review"
+        assert record["checkpoints"][0]["reason"] == "No question"
 
 
 @pytest.fixture

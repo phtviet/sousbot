@@ -521,7 +521,81 @@ def test_merged_task_owner_question_does_not_wait(env, capsys):
     task(root, "needs_planner", needs={"kind": "owner", "detail": "Old question"})
     pr(fake, merged=True)
     _, data = view(capsys)
-    assert not data["waiting"]
+    assert len(data["waiting"]) == 1
+    assert data["waiting"][0]["reference"] == "0013-01#1"
+    assert data["waiting"][0]["kind"] == "decision"
+    code, text = run(capsys)
+    assert code == 0
+    waiting = text.split("Waiting for you\n")[1].split("\nTasks")[0]
+    assert "Choose café storage" in waiting and "Old question" not in waiting
+
+
+@pytest.mark.parametrize("state,extra", [("open", {}), ("put_off", {"to": "0013"})])
+def test_saved_decision_of_merged_task_still_waits(env, capsys, state, extra):
+    root, fake = env
+    path = saved(root, state=state, **extra)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["task"] = "a"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    task(root, "needs_planner", needs={"kind": "owner", "detail": "Old question"})
+    pr(fake, merged=True)
+    code, text = run(capsys)
+    assert code == 0
+    waiting = text.split("Waiting for you\n")[1].split("\nTasks")[0]
+    for words in ("0013-01#1", "Choose café storage", "sousbot question show 0013-01"):
+        assert words in waiting
+    assert "Old question" not in waiting
+    if state == "open":
+        assert "No saved questions are open on this computer." not in text
+    code, data = view(capsys)
+    assert code == 0 and len(data["waiting"]) == 1
+    item = data["waiting"][0]
+    assert item["kind"] == "decision" and item["reference"] == "0013-01#1"
+    assert item["title"] == "Choose café storage"
+    assert item["show"] == "sousbot question show 0013-01"
+    if state == "put_off":
+        assert item["due"] == "put off to brief 0013, which has come"
+    else:
+        assert "No saved questions are open on this computer." not in data["notes"]
+
+
+@pytest.mark.parametrize("listed,local,expected", [
+    ("go", "stop", "stop"), ("stop", "go", "go"),
+    ("go", None, "go"), ("stop", None, "stop"), ("go", "unknown", "go"),
+])
+def test_task_level_uses_run_state(env, capsys, listed, local, expected):
+    root, fake = env
+    task(root, reason=READY, **({"level": local} if local is not None else {}))
+    write(root, "docs/briefs/0013-tasks.json", {"tasks": [
+        {"id": "a", "level": listed, "loosens_guard": False}]})
+    pr(fake)
+    code, text = run(capsys)
+    assert code == 0 and f"a [{expected}]: stopped" in text
+    code, data = view(capsys)
+    assert code == 0
+    assert data["tasks"][0]["level"] == data["waiting"][0]["level"] == expected
+    assert data["waiting"][0]["next_actor"] == (
+        "waits for the advisor's verdict or your merge" if listed == "stop"
+        else "waits for your merge")
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_denied_question_listing(env, capsys, monkeypatch, json_output):
+    root, _ = env
+    saved(root)
+    original = os.scandir
+
+    def scandir(path):
+        if Path(path) == root / ".sousbot/questions":
+            raise PermissionError("questions listing denied")
+        return original(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    code, text = run(capsys, *(["--json"] if json_output else []))
+    assert code == 1
+    assert "Some saved questions could not be read; an open one may be missing here." in text
+    assert "could not read .sousbot/questions: questions listing denied" in text
+    assert "No saved questions are open on this computer." not in text
 
 
 def test_owner_question_multiline_words(env, capsys):
