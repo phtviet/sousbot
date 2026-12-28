@@ -266,7 +266,9 @@ def collect(root: Path) -> dict:
         except (OSError, ValueError, TypeError) as exc:
             unread.append(f"could not read task {task_id} run activity: {exc}")
             result = dict(local)
-        entry = dict(result, kind="task", task=task_id, level=definition["level"])
+        level = local.get("level")
+        entry = dict(result, kind="task", task=task_id,
+                     level=level if level in ("go", "stop") else definition["level"])
         if local.get("needs"):
             entry["needs"] = local["needs"]
         if merged:
@@ -314,8 +316,6 @@ def collect(root: Path) -> dict:
                 if decision["state"] == "put_off":
                     item["due"] = f"put off to brief {decision['to']}, which has come"
                 task_id = round_.get("task")
-                if task_id and round_["brief"] == current and task_id in merged_ids:
-                    continue
                 joined = next((e for e in data["waiting"] if e.get("kind") == "task"
                                and e.get("task") == task_id and round_["brief"] == current), None)
                 if joined is not None:

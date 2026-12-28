@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.44 - 2026-12-29
+
+- Report a saved questions folder that cannot be listed and refuse to save a new
+  round when earlier open decisions cannot be checked. Keep open and due put-off
+  decisions waiting after their task has merged, and show each task's run level
+  when recorded.
+
 ## 0.1.43 - 2026-12-29
 
 - Add a small task to brief 0013 (t07), before the planner's text. It reports a saved
