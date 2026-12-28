@@ -469,3 +469,19 @@ def delete_branch(slug: str, branch: str) -> None:
         if "HTTP 404" in message or ("HTTP 422" in message and "reference does not exist" in message.lower()):
             return
         raise
+
+
+def open_main_prs(slug: str) -> list[dict]:
+    """Read every open PR into main, retaining head repository, version 1."""
+    result = []
+    page = 1
+    while True:
+        items = gh_api(f"repos/{slug}/pulls", fields={"state": "open", "base": "main",
+                       "per_page": "100", "page": str(page)})
+        if not isinstance(items, list) or any(not isinstance(p, dict) for p in items):
+            raise GitHubError("could not read open pull requests: expected a list")
+        result.extend(p for p in items if p.get("state") == "open"
+                      and p.get("base", {}).get("ref") == "main")
+        if len(items) < 100:
+            return result
+        page += 1

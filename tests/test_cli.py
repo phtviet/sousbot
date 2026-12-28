@@ -176,3 +176,13 @@ def test_version() -> None:
 
     assert result.stdout == f"sousbot {expected}\n"
     assert result.stderr == ""
+
+
+def test_status_parser_and_help(capsys):
+    """Status CLI wiring, version 1."""
+    args = cli.build_parser().parse_args(["status", "--json"])
+    assert args.json and args.func is cli.cmd_status
+    with pytest.raises(SystemExit) as result:
+        cli.main(["status", "--help"])
+    assert result.value.code == 0
+    assert "--json" in capsys.readouterr().out

@@ -23,6 +23,19 @@ def find_repo_root(start: Path) -> Path | None:
     return None
 
 
+def cmd_status(args: argparse.Namespace) -> int:
+    import json
+    from sousbot.status import collect, render
+
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("not a git repository")
+        return 1
+    data = collect(root)
+    print(json.dumps(data, ensure_ascii=False) if args.json else render(data))
+    return int(bool(data["unread"]))
+
+
 def cmd_tasks_check(args: argparse.Namespace) -> int:
     path: Path = args.file
     root = find_repo_root(path.parent if path.parent != Path("") else Path.cwd())
@@ -307,6 +320,10 @@ def build_parser() -> argparse.ArgumentParser:
     setup = commands.add_parser("setup", help="check local tools and GitHub protection (R2)")
     setup.add_argument("--plugin-root", type=Path, help="plugin folder for CLI install and version checks")
     setup.set_defaults(func=cmd_setup)
+
+    status = commands.add_parser("status", help="show the project from this computer")
+    status.add_argument("--json", action="store_true")
+    status.set_defaults(func=cmd_status)
 
     tasks = commands.add_parser("tasks", help="work with task lists")
     tasks_commands = tasks.add_subparsers(dest="tasks_command", required=True)
