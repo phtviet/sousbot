@@ -242,12 +242,31 @@ def cmd_question(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_start_check(args: argparse.Namespace) -> int:
+    from sousbot import startcheck
+
+    root = find_repo_root(Path.cwd())
+    if root is None:
+        print("refused: not a git repository", file=sys.stderr)
+        return 1
+    code, lines = startcheck.check(root, args.brief, anyway=args.anyway, drop=args.drop)
+    for line in lines:
+        print(line, file=sys.stderr if code else sys.stdout)
+    return code
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sousbot")
     parser.add_argument(
         "--version", action="version", version=f"sousbot {version('sousbot')}"
     )
     commands = parser.add_subparsers(dest="command")
+
+    start_check = commands.add_parser("start-check", help="check whether a brief may start")
+    start_check.add_argument("brief")
+    start_check.add_argument("--anyway")
+    start_check.add_argument("--drop")
+    start_check.set_defaults(func=cmd_start_check)
 
     question = commands.add_parser("question", help="save and read local owner questions")
     question_commands = question.add_subparsers(dest="question_command", required=True)

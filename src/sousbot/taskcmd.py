@@ -239,6 +239,12 @@ def _start_claimed(
             return Outcome(0, f"{task_id}: resuming merged PR cleanup (pid {pid})")
         return Outcome(0, f"{task_id}: already merged ({pr.url})")
 
+    from sousbot import startcheck
+
+    reason = startcheck.gate(repo_root, ctx.tasks.number)
+    if reason:
+        return Outcome(1, f"refused: {reason}")
+
     for dep in ctx.task.depends_on:
         dep_state, _ = github.task_pr_state(slug, ctx.tasks.branch(dep))
         if dep_state != "merged":

@@ -246,6 +246,12 @@ def project(tmp_path: Path, project_template: Path, fake_codex, fake_gh, monkeyp
     # Runners started as real processes cannot use a virtual clock: a task that
     # pauses must not keep them waiting for the planner in real time.
     monkeypatch.setenv("SOUSBOT_PLANNER_WAIT_S", "0")
+    from sousbot.state import atomic_write_json
+
+    atomic_write_json(repo / ".sousbot/start-checks/0001.json", {
+        "format": 1, "project": "acme/app", "brief": "0001",
+        "passed_at": "2026-12-01T00:00:00Z", "notes": [], "drops": [],
+    })
     return repo
 
 
