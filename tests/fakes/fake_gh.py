@@ -166,7 +166,7 @@ def main() -> int:
         wanted = fields.get("state", "open")
         found = [p for p in pulls if (not branch or p["head"]["ref"] == branch)
                  and (wanted == "all" or p["state"] == wanted)]
-        print(json.dumps(found))
+        print(json.dumps(page([p for p in found if not fields.get("base") or p.get("base", {}).get("ref") == fields["base"]])))
         return 0
     if rest == ["pulls"] and method == "POST":
         for p in pulls:

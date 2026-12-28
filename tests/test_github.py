@@ -392,3 +392,27 @@ def test_pr_lookup_failure_records_post_and_never_reposts(fake_gh, monkeypatch):
     assert len(failures) == 1 and "POST failed" in failures[0][2]
     assert [c["method"] for c in fake_gh.calls()] == ["POST", "GET"]
     assert pauses == []
+
+
+def test_open_main_prs_all_pages_and_head_repo(fake_gh):
+    """Open PR reader contract, version 1."""
+    pulls = [dict(number=n, state="open", head={"ref": "plan", "repo": {"full_name": "fork/app"}},
+                  base={"ref": "main"}) for n in range(1, 103)]
+    pulls.extend([dict(number=103, state="closed", head={"ref": "closed"}, base={"ref": "main"}),
+                  dict(number=104, state="open", head={"ref": "other"}, base={"ref": "develop"})])
+    fake_gh.set({"pulls": pulls})
+    before = fake_gh.state_path.read_bytes()
+    found = github.open_main_prs("acme/app")
+    assert len(found) == 102
+    assert found[-1]["head"]["repo"]["full_name"] == "fork/app"
+    assert fake_gh.state_path.read_bytes() == before
+    calls = fake_gh.calls()
+    assert all(c["method"] == "GET" for c in calls)
+    assert [c["fields"]["page"] for c in calls] == ["1", "2"]
+
+
+@pytest.mark.parametrize("payload", [None, {}, [None]])
+def test_open_main_prs_refuses_bad_response(monkeypatch, payload):
+    monkeypatch.setattr(github, "gh_api", lambda *a, **k: payload)
+    with pytest.raises(GitHubError, match="expected a list"):
+        github.open_main_prs("acme/app")

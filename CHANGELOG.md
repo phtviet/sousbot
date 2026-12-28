@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.42 - 2026-12-29
+
+- Add read-only terminal project status and JSON output, including saved decisions,
+  stopped tasks, open pull requests, real-use checks and the run's latest movement.
+  Name unreadable evidence and preserve local information when GitHub is unavailable.
+
 ## 0.1.41 - 2026-12-28
 
 - Check close-out, main CI, other briefs and real use before starting a brief.
