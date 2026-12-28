@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.1.45
+Status: Planned | Target version: 0.1.47
 
 # Brief 0013: Project view and main chat
 
@@ -205,7 +205,7 @@ each decision is written out here.
   may ignore the setting. That the setting works for a plugin's skill is not assumed; it is
   checked by hand (R18, Manual checks). Decision record 0108.
 - **The real-use check and the serious harms** as written above.
-- **Who merges.** The runner merges t01 and t03 after CI and a clean Codex review. The
+- **Who merges.** The runner merges t01, t03 and t07 after CI and a clean Codex review. The
   advisor may merge t02 on its recorded verdict. The owner merges t04, t05 and t06.
 - **Two points from #212 (easier reports to the owner)** are in this brief, in the
   planner's text and the main chat's: another agent's words stand in a quote block with
@@ -231,6 +231,18 @@ each decision is written out here.
 - **Running the planner on other AI tools (#231)** is a brief of its own, once the owner
   wants to move the main chat. One part comes sooner, in 0015: refuse to start, or warn
   clearly, when the hooks are not active.
+- **Added during the run (2026-12-29): a questions folder that cannot be listed (t07).** The
+  reader merged in t01 took such a folder for an empty one, so `status` would say that no
+  saved question is open (serious harm 1) and `save` would skip R2's check. The first review
+  of t02 found the same fault in the start check, where it was fixed. The planner then found
+  it here with a simulated denial, and the owner's outside chat reproduced it with a real one
+  on Python 3.12 and 3.13. It is fixed in this brief, in a small task between t03 and t04.
+  The same task fixes two faults in what `status` shows:
+  - An open or due put-off decision was left out, with no word about it, when its saved
+    round named a task that has merged (serious harm 1). Found by the owner's outside chat
+    after t03's merge. Such a decision waits until it is closed.
+  - A go task that the run raised to a stop task was still shown as `go`. Found by Codex on
+    t03's pull request.
 
 ### Advisor decisions
 Technical questions, decided by the advisor in its review of round 2 (checkpoint 50,
@@ -318,8 +330,10 @@ change any of them.
   brief for #231 then moves to 0019 at the earliest. The owner asked for this placement;
   the owner
   approved it on 2026-12-28 as a placeholder, to be decided at brief 0014's start.
-- **Worker-run budget 24:** 4 per task.
-- **Versions:** the planning PR is 0.1.39 and the tasks 0.1.40 to 0.1.45, in run order.
+- **Worker-run budget 24:** 4 per task for the first six. t07, added during the run, uses
+  the same 24. If they run out, the runner stops and the owner decides on more.
+- **Versions:** the planning PR is 0.1.39, t01 to t03 are 0.1.40 to 0.1.42, the change that
+  added t07 is 0.1.43, t07 is 0.1.44, and t04 to t06 are 0.1.45 to 0.1.47.
 
 ### Not in scope
 - Recording and proving the owner's answers, the confirmation window, passing answers to
@@ -368,7 +382,9 @@ For agents: build and review against this.
 - **R2. Earlier open decisions.** A decision reference is `<round id>#<number>`, for
   example `0014-01#3`. `save` is refused when any decision of this project, in any brief,
   is open and is not named in `still_open`; the message lists each by reference and
-  title. A reference in `still_open` that does not exist or is not open is refused.
+  title. A reference in `still_open` that does not exist or is not open is refused. When the
+  questions folder cannot be listed, `save` is refused and names the folder, since an open
+  decision may be in it (t07).
 - **R3. Close.** `sousbot question close <reference> --as answered|put-off|withdrawn`.
   `put-off` needs `--to <brief>` (four digits); `withdrawn` needs `--reason` and
   `--replaced-by <reference>|none`; `answered` takes neither. `--note` is optional on
@@ -387,7 +403,8 @@ For agents: build and review against this.
   itself is such a file.
 - **What `questions.py` offers to `status`:** one reader that returns this project's
   rounds, the number of rounds of other projects, the checkpoint names marked as holding no
-  question, and each file that could not be read, with the reason.
+  question, and each file that could not be read, with the reason. A questions folder that
+  cannot be listed is reported in the same way; only a missing folder counts as empty (t07).
 - **Where values are checked (t01 and t02).** The form of `<brief>`, `<reference>` and
   `<checkpoint>` is checked in the command's own code, with exit code 1, not by the
   argument parser: `tests/test_contracts.py` parses every command named in a skill file
@@ -507,6 +524,8 @@ For agents: build and review against this.
   everything below that applies to it:
   - Every open decision of this project, in any brief, with its reference, its title as
     saved, its age, where to answer, and the `sousbot question show` command for its round.
+    An open decision, or one put off to a brief that has come, waits until it is closed: when
+    its round names a task that has merged, it stands on its own (t07).
   - Every decision put off to the current brief or an earlier one, in the same way, as "put
     off to brief NNNN, which has come". Between briefs the last closed brief counts as the
     current one here.
@@ -562,11 +581,14 @@ For agents: build and review against this.
   on `main` (R5). When GitHub cannot be read, the first two still find it; `status` then
   says that it could not check whether that brief is closed, reads the task list from the
   file on this computer, and shows what local state says. With no task list it is "being
-  planned". Otherwise each task shows its id, its level and its state. GitHub decides
+  planned". Otherwise each task shows its id, its level and its state. The level is the one
+  the run recorded, which may have been raised from go to stop, and the task list's when
+  there is no such record (t07). GitHub decides
   whether a task is merged or has an open PR; local run state adds the step, a stop reason,
   an error or what the planner must decide. Only a pull request whose branch lives in this
   repository counts as a task's. A task merged on GitHub never shows as waiting, whatever
-  local state says; its owner question does not either. When all tasks are merged, it says
+  local state says; the owner question in that task's own state does not either, but a saved
+  decision whose round names the task still does (R10). When all tasks are merged, it says
   the close-out comes next.
 - **R12. Between briefs** (no current brief), it names the last closed brief and prints
   the text under `## What's next` in `docs/reports/<brief>.md` on `main`. When the report
@@ -808,6 +830,16 @@ no network. The stand-in learns the contents, commit and issue-comment reads it 
   second closing; closing leaves the text and the other decisions unchanged; `show` and
   `none`; a round of another project and a damaged file are named and not used; no `gh`
   call is made by any of them.
+- **R2, R4 and R9 with a questions folder that cannot be listed** (t07,
+  `tests/test_questions.py` and `tests/test_status.py`): the reader reports the folder; a
+  missing folder is still empty; `save` refuses and writes nothing; `none` names the folder
+  and goes on; `status` prints its
+  sentence for questions that could not be read, exits 1 and does not say that no saved
+  question is open.
+- **R10 and R11, two faults of t03** (t07, `tests/test_status.py`): an open decision and a
+  due put-off one, each in a round that names a merged task, are under `Waiting for you`, in
+  the plain output and in `--json`, while the owner question in the merged task's state is
+  not; a go task that the run raised to stop shows as stop.
 - **R5, R6** (`tests/test_startcheck.py`): one named test per refusal reason in serious
   harm 3, each alone and all together; each unreadable input is a refusal (a GitHub error
   on each read, no map issue, no Status line, a damaged record); a box ticked only on the
@@ -887,7 +919,7 @@ Planner's check on the plan branch before the planning PR opens: `uv run pytest`
 and `uv run sousbot tasks check docs/briefs/0013-tasks.json` exits 0.
 
 Manual checks (not tests):
-- **Who merges.** t01 and t03 go through the go path. t02 is eligible for the advisor's
+- **Who merges.** t01, t03 and t07 go through the go path. t02 is eligible for the advisor's
   verdict: before the first such merge the owner confirms that `/tasks` shows Fable 5.2
   for the advisor, or Opus 5.6 if the fallback had to run (decision 0098). The
   owner merges t04, t05 and t06, each after the advisor's owner review. On t04 and t06
@@ -973,5 +1005,6 @@ Manual checks (not tests):
 
 ### Tasks
 See [0013-tasks.json](0013-tasks.json). Order: t01 saved questions, t02 the start check,
-t03 `sousbot status`, t04 the planner's text, t05 the main chat, t06 the advisor-notes
-test.
+t03 `sousbot status`, t07 the questions folder that cannot be listed and two faults of
+`status` (added during the run), t04 the planner's text, t05 the main chat, t06 the
+advisor-notes test.
