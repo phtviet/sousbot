@@ -13,6 +13,7 @@ marks a thread resolved for the resolveReviewThread mutation. A reply posted to
 """
 
 import json
+import base64
 import os
 import subprocess
 import sys
@@ -95,6 +96,25 @@ def main() -> int:
     def page(items):
         start = (int(fields.get("page", "1")) - 1) * int(fields.get("per_page", "100"))
         return items[start:start + int(fields.get("per_page", "100"))]
+
+    # Contents/commit stand-in format version 1.
+    if rest == ["commits", "heads", "main"] and method == "GET":
+        print(json.dumps({"sha": state.get("main_sha", "main-head")}))
+        return 0
+    if rest[0] == "contents" and method == "GET":
+        name = "/".join(rest[1:])
+        contents = state.get("contents", {})
+        if name in contents and isinstance(contents[name], str):
+            print(json.dumps({"encoding": "base64", "content":
+                              base64.b64encode(contents[name].encode("utf-8")).decode("ascii")}))
+            return 0
+        entries = [{"name": k[len(name) + 1:], "path": k, "type": "file" if isinstance(v, str) else "dir"}
+                   for k, v in contents.items() if k.startswith(name + "/")
+                   and "/" not in k[len(name) + 1:]]
+        if entries:
+            print(json.dumps(entries))
+            return 0
+        return fail("Not Found (HTTP 404)")
 
     if len(rest) == 3 and rest[0] == "commits":
         if rest[2] == "status":

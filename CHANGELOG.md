@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.41 - 2026-12-28
+
+- Check close-out, main CI, other briefs and real use before starting a brief.
+  Save local passes, real-use exceptions and drop history; gate task starts on
+  a passed check or existing task progress. Share read-only project readers.
+
 ## 0.1.40 - 2026-12-28
 
 - Save owner question rounds locally with exact text, track each decision, and

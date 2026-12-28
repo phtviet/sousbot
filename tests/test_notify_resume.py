@@ -761,6 +761,12 @@ def test_task_commands_keep_delivery_within_their_time_limit(project, monkeypatc
 @pytest.mark.parametrize("brake", ["stop_file", "budget"])
 def test_refused_first_start_leaves_no_progress(project, fake_gh, monkeypatch, brake):
     _, posts = notifications(project, monkeypatch)
+    from sousbot.state import atomic_write_json
+
+    atomic_write_json(project / ".sousbot/start-checks/0001.json", {
+        "format": 1, "project": "owner/repo", "brief": "0001",
+        "passed_at": "2026-12-01T00:00:00Z", "notes": [], "drops": [],
+    })
     monkeypatch.setattr(github, "task_pr_state", lambda *args: ("none", None))
     path = project / "docs/briefs/0001-tasks.json"
     store = RunStore.for_brief(project, "0001")

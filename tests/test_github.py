@@ -9,6 +9,43 @@ from sousbot import github
 from sousbot.github import GitHubError
 
 
+def test_main_content_reads(fake_gh):
+    fake_gh.set({"contents": {"docs/briefs/0001-test.md": "Status: Done\nCaf\u00e9\n"},
+                 "main_sha": "current-head"})
+    assert github.main_file("acme/app", "docs/briefs/0001-test.md") == "Status: Done\nCaf\u00e9\n"
+    assert github.main_folder("acme/app", "docs/briefs") == [
+        {"name": "0001-test.md", "path": "docs/briefs/0001-test.md", "type": "file"}]
+    assert github.main_commit("acme/app") == "current-head"
+    assert all(c["method"] == "GET" for c in fake_gh.calls())
+    assert all(c["fields"] == {"ref": "main"} for c in fake_gh.calls()[:2])
+
+
+@pytest.mark.parametrize("helper", [github.main_file, github.main_folder])
+def test_main_content_only_404_is_absent(monkeypatch, helper):
+    def missing(*args, **kwargs):
+        raise GitHubError("HTTP 404")
+    monkeypatch.setattr(github, "gh_api", missing)
+    assert helper("acme/app", "missing") is None
+
+    def forbidden(*args, **kwargs):
+        raise GitHubError("HTTP 403")
+    monkeypatch.setattr(github, "gh_api", forbidden)
+    with pytest.raises(GitHubError, match="403"):
+        helper("acme/app", "missing")
+
+
+@pytest.mark.parametrize("helper,data", [(github.main_file, {}),
+    (github.main_file, None), (github.main_folder, None),
+    (github.main_file, {"encoding": "base64", "content": None}),
+    (github.main_file, {"encoding": "base64", "content": "%%%"}),
+    (github.main_file, {"encoding": "base64", "content": "/w=="}),
+    (github.main_folder, {}), (github.main_folder, [{}]), (github.main_commit, {})])
+def test_main_helpers_reject_unreadable_answers(monkeypatch, helper, data):
+    monkeypatch.setattr(github, "gh_api", lambda *args, **kwargs: data)
+    with pytest.raises(GitHubError):
+        helper("acme/app", "path") if helper != github.main_commit else helper("acme/app")
+
+
 @pytest.mark.parametrize("home", [r"C:\Users\worker.test", "/home/worker.test"])
 def test_gh_api_removes_home_from_json_payload(monkeypatch, home) -> None:
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path(home)))

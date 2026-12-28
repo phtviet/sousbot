@@ -11,6 +11,8 @@ failed PR creation is checked against GitHub instead.
 from __future__ import annotations
 
 import json
+import base64
+import binascii
 import os
 import re
 import shutil
@@ -27,6 +29,51 @@ from sousbot import gitops
 
 RETRIES = 3
 RETRY_SLEEP_S = 3.0
+
+
+def _main_contents(slug: str, path: str) -> object:
+    """Read contents on main, version 1. Only HTTP 404 means absent."""
+    try:
+        data = gh_api(f"repos/{slug}/contents/{quote(path, safe='/')}", fields={"ref": "main"})
+        if data is None:
+            raise GitHubError(f"could not read main contents {path}: empty answer")
+        return data
+    except GitHubError as exc:
+        if exc.status == 404 or re.search(r"\bHTTP 404\b", str(exc)):
+            return None
+        raise
+
+
+def main_file(slug: str, path: str) -> str | None:
+    """Return a UTF-8 file on main, or None for HTTP 404, version 1."""
+    data = _main_contents(slug, path)
+    if data is None:
+        return None
+    try:
+        if (not isinstance(data, dict) or data.get("encoding") != "base64"
+                or not isinstance(data.get("content"), str)):
+            raise ValueError("expected a Base64 file")
+        return base64.b64decode("".join(data["content"].split()), validate=True).decode("utf-8")
+    except (ValueError, KeyError, TypeError, binascii.Error) as exc:
+        raise GitHubError(f"could not read main file {path}: {exc}") from exc
+
+
+def main_folder(slug: str, path: str) -> list[dict] | None:
+    """Return folder entries on main, or None for HTTP 404, version 1."""
+    data = _main_contents(slug, path)
+    if data is not None and (not isinstance(data, list) or any(
+            not isinstance(e, dict) or not all(isinstance(e.get(k), str) for k in ("name", "path", "type"))
+            for e in data)):
+        raise GitHubError(f"could not read main folder {path}: expected entries")
+    return data
+
+
+def main_commit(slug: str) -> str:
+    """Return main's latest commit SHA, version 1."""
+    data = gh_api(f"repos/{slug}/commits/heads/main")
+    if not isinstance(data, dict) or not isinstance(data.get("sha"), str) or not data["sha"]:
+        raise GitHubError("could not read main's latest commit SHA")
+    return data["sha"]
 
 
 class GitHubError(Exception):
