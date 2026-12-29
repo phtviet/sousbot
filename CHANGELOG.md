@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.47 - 2026-12-29
+
+- Check advisor continuity notes for headings, non-empty sections and a version
+  marker instead of fixed sentences. Keep home-folder path checks on both advisor
+  documents and cover rewritten notes and missing structure (#201).
+
 ## 0.1.46 - 2026-12-29
 
 - Add the owner-started `/sousbot:home` main chat for project status, saved

@@ -1,4 +1,4 @@
-"""Advisor document contract, version 4: the notes header no longer pins the advisor chat."""
+"""Advisor document contract, version 5: continuity notes are checked for structure."""
 
 from pathlib import Path
 import re
@@ -89,16 +89,65 @@ def test_session_and_notes_continuity():
                 "owner to point the planner to", "owner points the planner to",
                 "report notes as a comment on the close-out PR"]:
         assert old not in handbook
-    notes = read("docs/advisor-notes.md")
+
+
+# Any file the advisor rewrites at each close-out is tested for structure only.
+def assert_notes_structure(notes):
+    assert re.search(r"<!--\s*Version:\s*\d+\b.*?-->", notes, flags=re.DOTALL)
     for heading in ["Current state", "Open items", "Things to watch for"]:
+        assert f"## {heading}" in notes.splitlines()
         assert section(notes, heading).strip()
-    for phrase in ["continuity notes", "read in full", "edited rather than appended",
-                   "working practice", "not rulings", "roles only"]:
-        assert phrase in notes
-    header = notes.split("## Current state", 1)[0]
-    for phrase in ["in-session advisor", "each close-out", "planner", "quoted data",
-                   "decision 0083"]:
-        assert phrase in collapse(header)
+
+
+REWRITTEN_NOTES = """# Fresh working notes
+
+<!-- Version: 42 -->
+
+A different introduction.
+
+## Current state
+
+A different account of progress.
+
+## Open items
+
+A different pending question.
+
+## Things to watch for
+
+A different caution for the next run.
+"""
+
+
+def test_current_notes_have_required_structure():
+    assert (ROOT / "docs/advisor-notes.md").is_file()
+    assert_notes_structure(read("docs/advisor-notes.md"))
+
+
+def test_notes_allow_every_sentence_to_be_replaced():
+    assert_notes_structure(REWRITTEN_NOTES)
+
+
+@pytest.mark.parametrize("heading", ["Current state", "Open items", "Things to watch for"])
+def test_notes_require_each_heading(heading):
+    notes = REWRITTEN_NOTES.replace(f"## {heading}\n", "")
+    with pytest.raises(AssertionError):
+        assert_notes_structure(notes)
+
+
+@pytest.mark.parametrize("heading", ["Current state", "Open items", "Things to watch for"])
+def test_notes_require_text_under_each_heading(heading):
+    body = section(REWRITTEN_NOTES, heading)
+    notes = REWRITTEN_NOTES.replace(body, "\n")
+    with pytest.raises(AssertionError):
+        assert_notes_structure(notes)
+
+
+def test_notes_require_a_version_marker():
+    notes = REWRITTEN_NOTES.replace("<!-- Version: 42 -->", "")
+    assert "Version:" not in notes
+    with pytest.raises(AssertionError):
+        assert_notes_structure(notes)
 
 
 def test_owner_decision_and_explanation_rules():
