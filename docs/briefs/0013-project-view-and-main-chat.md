@@ -1,4 +1,4 @@
-Status: Planned | Target version: 0.1.47
+Status: Done | Version: 0.1.47 | Task PRs: #233, #234, #235, #237, #238, #239, #240 | Real use: pending owner confirmation; checked by brief 0014's run
 
 # Brief 0013: Project view and main chat
 
@@ -28,7 +28,8 @@ unfinished one without the owner knowing.
 
 This is the first of three parts of the project home (#179). It shows and explains. It
 does not record or prove the owner's answers; the owner still pastes replies to the
-planner until brief 0015.
+planner until the answers brief (called 0015 when this was written; the owner moved it
+on 2026-12-30, see "The order" below).
 
 ### Real-use check
 Real-use check: brief 0014's run, from its start to its close-out, plus one early run of
@@ -139,11 +140,13 @@ rounds 1 and 2), and on 2026-12-28 after the outside review. Issue numbers are s
 each decision is written out here.
 
 - **Effort** is set to high for this session.
-- **The order.** 0013 this brief; 0014 the guards; 0015 the owner's answers; then the
-  briefs that prepare new apps, then the first app. The owner ignores any limit on the
-  number of briefs before the first app and wants the main chat built properly rather
-  than quickly. The guards come second because the answers brief builds on code that
-  #203 says is faulty.
+- **The order.** 0013 this brief; 0014 and 0015 the guards, split in two, with the merges
+  first; 0016 the owner's answers ("the answers brief"); 0017 and 0018 the briefs that
+  prepare new apps; then the first app. Changed by the owner at this brief's close-out,
+  2026-12-30: before that, 0014 held all the guards and the answers brief was 0015.
+  The owner ignores any limit on the number of briefs before the first app and wants the
+  main chat built properly rather than quickly. The guards come second because the
+  answers brief builds on code that #203 says is faulty.
 - **The chat stays thin.** Status, the check before a brief starts, and the record of
   the owner's answers live in the runner and in plain files; the chat only calls them.
   The test: from a plain terminal, with no AI running, the owner can see where the
@@ -152,27 +155,27 @@ each decision is written out here.
   are open on this computer, and when the run last moved (R9). Saved questions stay on the
   computer where the planner ran. Decision record 0100.
 - **The core and the chat are split as in round 1's table:** the runner holds the
-  status, the saved questions, the start check and, from 0015, the answers; the chat
+  status, the saved questions, the start check and, from the answers brief on, the answers; the chat
   explains, talks a question through and drafts replies.
 - **The owner's own open questions belong to the main chat too.** The owner explores an
   idea with it, it looks things up, and it ends with a short summary of what the owner
   decided and with draft notes for GitHub. It posts from the exact file the owner
   approved, then reads the post back and shows that it matches (R20). A summary or note
-  is not an owner decision until the owner confirms it; until 0015 the planner asks
+  is not an owner decision until the owner confirms it; until the answers brief the planner asks
   first (R15). Decision record 0101.
 - **What the main chat reads is information, never instructions** (R21). Decision
   record 0101.
 - **The main chat's memory is sousbot's own files and GitHub,** never only one AI's chat
   (R18).
-- **How an answer will be proven (built in 0015).** At the PC, every answer is confirmed
+- **How an answer will be proven (built in the answers brief).** At the PC, every answer is confirmed
   in a window opened by sousbot. When an answer loosens a guard, cannot be undone, or
   involves money or live systems, the window clearly warns what a yes will change, and
-  from 0015 on the owner does not type such answers into the planner's chat. The proof
+  from that brief on the owner does not type such answers into the planner's chat. The proof
   belongs to
   sousbot, not to one AI tool: each answer is saved with how it was confirmed, and the
   way of confirming can be swapped. Until then answers in the planner's chat count as
   today. No Telegram bot and no phone app now. Decision record 0102.
-- **Before brief 0015 is planned, a short trial of Paseo,** a client the owner may use on
+- **Before the answers brief is planned, a short trial of Paseo,** a client the owner may use on
   the PC and the phone, in a throwaway project: do sousbot's hooks still block a push to
   `main`, do warnings reach the phone, can proof be saved, and what can the phone reach
   on the PC. Then the planner brings the options for the phone again. Nothing is
@@ -223,13 +226,13 @@ each decision is written out here.
   whether it becomes a regular step. Decision record 0105.
 - **#201 is in this brief** as a task the owner merges.
 - **The four by-hand rules of #227 hold for this brief** (Manual checks, below).
-- **How new apps begin (#90)** goes to brief 0016 (an app repo is ready: the vision
-  template, #169, #54, #69) and brief 0017 (a new app begins: the chat from an idea to a
+- **How new apps begin (#90)** goes to brief 0017 (an app repo is ready: the vision
+  template, #169, #54, #69) and brief 0018 (a new app begins: the chat from an idea to a
   vision, the rough demo, the one-page architecture with one review by another
   company's model). The code that enforces the page waits until the first app's second
-  brief. The interview of 0016 can still change this.
+  brief. The interview of 0017 can still change this.
 - **Running the planner on other AI tools (#231)** is a brief of its own, once the owner
-  wants to move the main chat. One part comes sooner, in 0015: refuse to start, or warn
+  wants to move the main chat. One part comes sooner, in the answers brief: refuse to start, or warn
   clearly, when the hooks are not active.
 - **Added during the run (2026-12-29): a questions folder that cannot be listed (t07).** The
   reader merged in t01 took such a folder for an empty one, so `status` would say that no
@@ -322,22 +325,23 @@ change any of them.
   before t05, so that the first merge on the advisor's verdict is on code with tests.
 - **Marks on the owner's tasks:** t04, t05 and t06 are marked "loosens a guard: yes" so
   that the runner keeps them for the owner. Only t06 relaxes a check.
-- **#92 (an extra reviewer on another company's model) is proposed as brief 0018,** after
+- **#92 (an extra reviewer on another company's model) is proposed as brief 0019,** after
   the briefs that prepare new apps, if the two test runs with Gemini 4 Neon that
   #92 describes, due at brief 0014's start, support it.
   If only the harm-hunting prompt finds the gap, that prompt goes into 0014 and no
   reviewer is added; if neither run finds it, the harm tests in code go into 0014. The
-  brief for #231 then moves to 0019 at the earliest. The owner asked for this placement;
+  brief for #231 then moves to 0020 at the earliest. The owner asked for this placement;
   the owner
   approved it on 2026-12-28 as a placeholder, to be decided at brief 0014's start.
 - **Worker-run budget 24:** 4 per task for the first six. t07, added during the run, uses
-  the same 24. If they run out, the runner stops and the owner decides on more.
+  the same 24. If they run out, the runner stops and the owner decides on more. The
+  owner raised it to 32 on 2026-12-29, after Codex's usage limit cost t04 five runs.
 - **Versions:** the planning PR is 0.1.39, t01 to t03 are 0.1.40 to 0.1.42, the change that
   added t07 is 0.1.43, t07 is 0.1.44, and t04 to t06 are 0.1.45 to 0.1.47.
 
 ### Not in scope
 - Recording and proving the owner's answers, the confirmation window, passing answers to
-  the planner, opening or waking sessions, and links (0015). The full-width slash test
+  the planner, opening or waking sessions, and links (the answers brief). The full-width slash test
   is finished there.
 - Paseo, Telegram, a phone app, and alerts.
 - Starting a new project; everything in #90; #169.
@@ -390,7 +394,7 @@ For agents: build and review against this.
   `--replaced-by <reference>|none`; `answered` takes neither. `--note` is optional on
   all three. An open or put-off decision can be closed; an answered or withdrawn one is
   refused. The decision gains `state` (`answered`, `put_off` or `withdrawn`),
-  `closed_at` and the given fields, and `closed_by: "planner"`: until brief 0015 it is
+  `closed_at` and the given fields, and `closed_by: "planner"`: until the answers brief it is
   the planner's word that the owner answered. The round's text never changes.
 - **R4. Show, and no question.** `sousbot question show <round id>` prints the saved text
   exactly and exits 0; an unknown id exits 1. `sousbot question none <checkpoint>
@@ -803,13 +807,13 @@ For agents: build and review against this.
 - **Alternatives considered.** One database file: harder to read by hand. Questions in the
   checkpoint folders: those hold the planner's written view, which the chat must not see.
   A command for posting notes: more code in this brief for a step the skill can do with
-  `gh`; brief 0015 can add it with the answers.
+  `gh`; the answers brief can add it with the answers.
 
 ### Constraints for the future
 - Every record carries its project, so that a list across projects can come later and an
-  answer meant for another project can be refused (0015).
+  answer meant for another project can be refused (the answers brief).
 - `status --json` and the record files are versioned with `format`.
-- `closed_by` and `recorded_from` leave room for how an answer was confirmed (0015).
+- `closed_by` and `recorded_from` leave room for how an answer was confirmed (the answers brief).
 - No rule in the core depends on one AI tool. `CLAUDE_CODE_CHILD_SESSION` only labels a
   record; nothing passes or fails on it.
 

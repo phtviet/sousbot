@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.48 - 2026-12-30
+
+- Close out brief 0013, project view and main chat, delivered in 0.1.47: the brief report,
+  the advisor's updated continuity notes and checklist item 16, which asks for a test of
+  the refused case wherever code reads a folder, a file or GitHub. The brief's worker-run
+  budget is 32, as the owner decided during the run.
+- Correct the numbers of the later briefs in brief 0013, CONTEXT.md, decision records
+  0101 and 0102 and the advisor's notes. The owner split the guards into briefs 0014 and
+  0015, so the brief that records and proves the owner's answers is now 0016.
+
 ## 0.1.47 - 2026-12-29
 
 - Check advisor continuity notes for headings, non-empty sections and a version

@@ -73,6 +73,12 @@ This is the checklist both reviewers apply to each checkpoint.
     nothing its named role cannot do. Fail when one of them still states the old rule.
     In brief 0012's planning, one contradiction about which tests may change was found
     three times, because each fix changed only the line a reviewer had named.
+16. **Does every step that reads something say what happens when the read is refused?**
+    Pass when each requirement that reads a folder, a file or GitHub says that a refused
+    or failed read is reported and never taken for "nothing there", and its task has a
+    test that refuses the read, a folder listing included. Fail when the brief or a test
+    covers only a missing or a damaged file. In brief 0013 a folder that could not be
+    listed was read as empty in three tasks (#233, #234, #235).
 
 The checklist grows from each close-out's retro, through the close-out PR.
 Propose additions for lessons from the run in that PR, which a person merges.
