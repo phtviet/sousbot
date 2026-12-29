@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.46 - 2026-12-29
+
+- Add the owner-started `/sousbot:home` main chat for project status, saved
+  questions and exploring ideas. Keep its files local, require approval of each
+  GitHub note's text, title, place and label, and compare posts with their drafts.
+
 ## 0.1.45 - 2026-12-29
 
 - Use the start check before planning a new brief and save the exact questions
