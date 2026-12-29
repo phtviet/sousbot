@@ -73,6 +73,9 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
     real_use = " ".join(_section(brief, "Real-use check").split())
     if not real_use:
         raise CloseoutError("brief needs a Real-use check")
+    heading = re.search(r"(?m)^# Brief(?: ([0-9]{4}))?: ([^\r\n]+)", brief)
+    brief_number = heading[1] if heading and heading[1] else tasks.number
+    name = heading[2].strip() if heading else "[planner: Brief name missing]"
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][\w.-]+)?", version):
         raise CloseoutError("version must be X.Y.Z, optionally with a suffix")
     store = RunStore.for_brief(root, tasks.number)
@@ -121,7 +124,7 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
     lines = [f"# Close-out proposal: {tasks.brief}", "",
              "Draft only. Reconcile the evidence below before opening the close-out PR.", "",
              "## Brief status proposal", "",
-             f"Status: Done | Version: {version} | PRs: {numbers}", "",
+             f"Status: Done | Version: {version} | PRs: {numbers} | Real use: pending owner confirmation", "",
              "Status Done records delivery; the real-use gate stays open until the owner confirms it.",
              "", "## CHANGELOG proposal", "",
              f"- {version}: delivered `{tasks.brief}` ({numbers}). Replace with the concrete outcome.",
@@ -170,7 +173,9 @@ def draft_closeout(root: Path, tasks_file: Path, version: str) -> str:
             advisor_lines.append(f"- #{number}: charter comment without a runner merge record: counted as the owner's")
     lines += advisor_lines or ["No advisor merges."]
     lines += ["", "## Owner questions", "", "What is your estimate of hands-on minutes?",
-              "", "## Map issue proposal", "", f"- [ ] in real use? {real_use}", "",
+              "", "## Map issue proposal", "",
+              f"Brief {brief_number} ({name}) is delivered", "",
+              f"- [ ] in real use? {real_use}", "",
               "Ask the owner to tick any earlier brief's box whose real-use check "
               "is this brief's run.",
               "", "## Map issue edits", "",

@@ -9,6 +9,9 @@ and the code needed to understand current behavior. Say when a source is
 unavailable. Reuse settled decisions; ask only about what is new or changed.
 When an owner's term is ambiguous or missing from CONTEXT.md, ask for a definition.
 
+Read `../planner/start.md` relative to this skill's base directory for the start check
+before the first checkpoint of every new brief, including suggestion mode.
+
 ## Suggestion mode
 
 With no request, enter suggestion mode. Read open issues, the map issue's follow-ups

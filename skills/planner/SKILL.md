@@ -73,7 +73,8 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   what the check must defend against. In t13 command parsing took four rounds.
   First route build questions through `build-questions.md`.
   If only the owner can decide, prepare and review an owner decision with question
-  and at least two options. Recommend for TECHNICAL questions.
+  and at least two options. The question is saved as `review.md` describes.
+  Recommend for TECHNICAL questions.
   Apply decision 0082 to BUSINESS questions, following review.md.
   The runner posts it on the map issue; show it
   in the session and pause until answered. Submit the answer as a ruling to resume.

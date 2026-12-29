@@ -84,7 +84,36 @@ Build questions go to the advisor under `advisor.md`; follow `build-questions.md
 for the separate folder, prior planner view and brake flow.
 Follow advisor.md's model-warning and owner-wait rules.
 
+## Save the final question
+
+For every checkpoint that waits for the owner's reply (brief start, interview rounds,
+approval, change of course, build questions and close-out), after the last fix to the
+text, run `sousbot question save <round.json>` and show exactly what the command prints.
+If saving fails, resolve it before showing the question. Write both the JSON input and
+the text file inside the checkpoint folder under `.sousbot/planner/checkpoints/`.
+The text file holds everything the owner is shown in that message, the advisor's quoted
+summary included, and leaves out only the `## Planner verdict` section. Include the
+Review line and fixes too. Set `text_file` to that file's path and put the folder's name,
+without a path, in `checkpoint`. Give the task's id in `task` when the question also
+goes to `sousbot task decide <id> <decision-file>`, so status shows it once.
+The input also gives `brief` (four digits), `title`, `answer_in`, `decisions` (each
+with `number`, `title`, `options_first`) and `still_open` (every earlier open decision's
+`<round>#<number>` reference). Keep these titles in the text; use an empty list if none remain.
+For an options-first decision, set `options_first` to true and give no recommendation
+in the saved text. When the owner answers, close each decision the reply settles, and
+only those: `sousbot question close <round>#<decision> --as answered --note <text>`.
+For a put-off decision use `sousbot question close <round>#<decision> --as put-off --to <brief>`;
+for a withdrawn one use `sousbot question close <round>#<decision> --as withdrawn --reason <text> --replaced-by <reference-or-none>`.
+Mark a checkpoint with no question with `sousbot question none <checkpoint> --reason <text>`.
+A summary or note from the main chat is not an owner decision. Ask the owner before
+building on it; both planning routes read this file at every checkpoint.
+
 ## What the owner sees
+
+Show another agent's words unchanged in a quote block, with a line before it saying
+whose they are and that they are unchanged, and a line after it saying that the
+planner's words start again. Each decision starts with one plain sentence on what it is about,
+names a thing before using its label, and links each issue and pull request it mentions.
 
 Show the checkpoint plus one Review line, for example:
 `Review: 4 findings: fixed 3 (list); 1 disputed (both views and options)`.
