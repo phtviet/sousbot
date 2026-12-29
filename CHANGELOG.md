@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.45 - 2026-12-29
+
+- Use the start check before planning a new brief and save the exact questions
+  shown to the owner at each waiting checkpoint. Keep main-chat notes separate
+  from owner decisions, name real-use boxes in close-out drafts, and drop a
+  stopped or abandoned brief's pass along with its documented status change.
+
 ## 0.1.44 - 2026-12-29
 
 - Report a saved questions folder that cannot be listed and refuse to save a new

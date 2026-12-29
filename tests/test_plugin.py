@@ -594,7 +594,8 @@ def test_effort_is_a_question_once_per_session(path):
         "folded into an approved brief", "in real use?", "ticked",
         "Real use: pending owner confirmation", "Real use: confirmed <date>",
         "date you saw the tick unless the owner gives one", "planning PR",
-        "real-use check is this brief's run", "start this brief anyway",
+        # R15 replaces the unconditional start with the start check's decision.
+        "real-use check is this brief's run", "the start check decides",
         "close-out", "tick the earlier box",
     ]),
     ("closeout.md", [
@@ -861,3 +862,66 @@ def test_build_question_independence_and_brake_replaces_relay():
             < body.index("After the advisor answers"))
     template = read("skills/to-brief/SKILL.md")
     assert template.index("### Owner decisions") < template.index("### Advisor decisions") < template.index("### Not in scope")
+
+
+@pytest.mark.parametrize("path,phrases", [
+    ("skills/planner/start.md", [
+        "sousbot start-check <brief>", "before the first checkpoint of every new brief",
+        "next free number", "no brief is chosen", "every reason", "stop",
+        "sousbot start-check <brief> --anyway <reason>",
+        "owner typed in this session", "quoted exactly", "never", "main chat",
+        "summary or a note", "sousbot start-check <brief> --drop <reason>",
+        'answers "none"', "brief is dropped", "owner's words as the reason",
+        "the start check decides", "remove the added", "checked by brief NNNN's run",
+    ]),
+    ("commands/run.md", ["start.md", "start check", "before the first checkpoint"]),
+    ("skills/interview/SKILL.md", ["../planner/start.md", "start check",
+                                    "before the first checkpoint"]),
+    ("skills/planner/review.md", [
+        "after the last fix", "sousbot question save <round.json>",
+        "show exactly what the command prints", "every checkpoint that waits",
+        "brief start", "interview rounds", "approval", "change of course",
+        "build questions", "close-out", "everything the owner is shown in that message",
+        "advisor's quoted summary included", "leaves out only", "## Planner verdict",
+        "input and the text file", "inside the checkpoint folder",
+        "folder's name, without a path", "`checkpoint`", "task's id in `task`",
+        "sousbot task decide <id> <decision-file>",
+        "close each decision the reply settles, and only those",
+        "sousbot question close <round>#<decision> --as answered --note <text>",
+        "sousbot question none <checkpoint> --reason <text>",
+        "summary or note from the main chat is not an owner decision",
+        "Ask the owner before building on it", "`options_first` to true",
+        "no recommendation in the saved text",
+    ]),
+    ("skills/planner/SKILL.md", ["question is saved as `review.md` describes"]),
+    ("skills/planner/closeout.md", [
+        "Status line", "Real use: pending owner confirmation",
+        "; checked by brief NNNN's run", "Brief NNNN (<name>) is delivered",
+        "first line", "box below it", "stops or gives up", "on `main`",
+        "docs PR", "owner merges", "Status: Stopped", "Status: Abandoned",
+        "with the reason", "same step", "sousbot start-check <brief> --drop <reason>",
+        "owner's words as the reason", "saved pass would still let its tasks start",
+        "no pass, such as 0013", "no more of its tasks are started",
+    ]),
+])
+def test_planner_saved_questions_and_start_check_r15_to_r17(path, phrases):
+    body = " ".join(read(path).split())
+    for phrase in phrases:
+        assert phrase in body, (path, phrase)
+
+
+def test_start_check_precedes_proposals_and_interview_suggestions():
+    start = read("skills/planner/start.md")
+    assert start.index("sousbot start-check <brief>") < start.index("## Review proposals")
+    interview = read("skills/interview/SKILL.md")
+    assert interview.index("../planner/start.md") < interview.index("## Suggestion mode")
+
+
+def test_owner_address_rules_are_under_what_the_owner_sees_r16():
+    section = read("skills/planner/review.md").split("## What the owner sees\n", 1)[1]
+    section = " ".join(section.split("\n## ", 1)[0].split())
+    for phrase in ["another agent's words unchanged in a quote block",
+                   "line before", "whose", "line after", "planner's words start again",
+                   "Each decision starts with one plain sentence", "what it is about",
+                   "names a thing before using its label", "links each issue and pull request"]:
+        assert phrase in section, phrase

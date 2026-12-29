@@ -129,7 +129,8 @@ def evidence(tmp_path, monkeypatch):
                    "test_command": "pytest"} for name in ["a", "b"]],
     }), encoding="utf-8")
     (tmp_path / "brief.md").write_text(
-        "Status: Planned | Target version: 1.0.0\n\n### Real-use check\n"
+        "Status: Planned | Target version: 1.0.0\n\n# Brief 0002: Weekly report\n\n"
+        "### Real-use check\n"
         "The owner uses the report each week.\n\n### Serious harm\nLost data.\n",
         encoding="utf-8",
     )
@@ -209,6 +210,51 @@ def test_draft_proposes_each_finding_and_map_edits(evidence):
         "Ask the owner to tick any earlier brief's box whose real-use check "
         "is this brief's run."
     ) in draft
+
+
+@pytest.mark.parametrize("heading,number,name", [
+    ("# Brief 0002: Weekly report", "0002", "Weekly report"),
+    ("# Brief 0042: A later brief's report", "0042", "A later brief's report"),
+    ("# Brief: Weekly report", "0002", "Weekly report"),
+])
+def test_draft_real_use_status_and_map_box_belong_to_brief_r17(evidence, monkeypatch,
+                                                            heading, number, name):
+    from sousbot.closeout import draft_closeout
+    from sousbot.startcheck import read_real_use_boxes
+
+    root, path, _ = evidence
+    brief = root / "brief.md"
+    brief.write_text(brief.read_text(encoding="utf-8").replace(
+        "# Brief 0002: Weekly report", heading), encoding="utf-8")
+    draft = draft_closeout(root, path, "1.0.0")
+    status = draft.split("## Brief status proposal\n\n", 1)[1].splitlines()[0]
+    assert status == (
+        "Status: Done | Version: 1.0.0 | PRs: #1, #2, #9 | "
+        "Real use: pending owner confirmation"
+    )
+    comment = draft.split("## Map issue proposal\n\n", 1)[1].split("\n## ", 1)[0]
+    assert comment.startswith(
+        f"Brief {number} ({name}) is delivered\n\n"
+        "- [ ] in real use? The owner uses the report each week.\n"
+    )
+    (root / "AGENTS.md").write_text("map-issue: 1\n", encoding="utf-8")
+    monkeypatch.setattr(github, "api_list", lambda *args, **kwargs: [{
+        "id": 7, "author_association": "OWNER", "body": comment,
+    }])
+    boxes = read_real_use_boxes(root)
+    assert boxes.errors == [] and boxes.stray == []
+    assert [(box["brief"], box["ticked"]) for box in boxes.boxes] == [(number, False)]
+
+
+def test_draft_marks_missing_brief_name_for_planner(evidence):
+    from sousbot.closeout import draft_closeout
+
+    root, path, _ = evidence
+    brief = root / "brief.md"
+    brief.write_text(brief.read_text(encoding="utf-8").replace(
+        "# Brief 0002: Weekly report", "# Weekly report"), encoding="utf-8")
+    draft = draft_closeout(root, path, "1.0.0")
+    assert "Brief 0002 ([planner: Brief name missing]) is delivered" in draft
 
 
 def test_closeout_refuses_until_every_task_merged(evidence, monkeypatch):

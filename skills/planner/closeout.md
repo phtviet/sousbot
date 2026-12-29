@@ -37,6 +37,8 @@ Edit only documentation: the brief's Status line (Done, delivered version and ta
 PR numbers), `docs/reports/NNNN.md`, `docs/advisor-notes.md`, the concrete CHANGELOG
 entry, and whatever version bump the repo's
 AGENTS.md PR rules require. Done records delivery; real use still needs confirmation.
+The Status line ends with `Real use: pending owner confirmation`; when the check is
+a later brief's run, add `; checked by brief NNNN's run` with that run's number.
 On this branch, write `docs/reports/NNNN.md` from the command's draft, filling
 every `[planner: ...]` placeholder and leaving the `[advisor: ...]` ones.
 Include the report in the close-out checkpoint that both reviewers review before
@@ -100,10 +102,20 @@ The owner merges the close-out PR; the advisor never merges it, but may review
 and recommend.
 
 Ask the owner for that estimate once, and record the answer in the close-out and
-run-log notes. Post a map-issue
+run-log notes. Post a map-issue comment whose first line is
+`Brief NNNN (<name>) is delivered`, with the number and name from the brief and the box below it:
 `- [ ] in real use? <the brief's exact real-use check>` checkbox, avoiding duplicates
 on resume. Leave it unchecked until the owner confirms. The next feature waits for
 that confirmation, except when the next brief's run is the real-use check.
 For any earlier brief whose real-use check was this run, ask the owner to
 tick the earlier brief's box; never tick it yourself.
 Do not auto-merge the stop-level close-out PR.
+
+## When the owner stops or gives up a brief
+
+For a brief already on `main`, prepare a docs PR that the owner merges, changing its
+Status line to start with `Status: Stopped` or `Status: Abandoned`, with the reason.
+In the same step, when the brief has a pass, drop it with
+`sousbot start-check <brief> --drop <reason>`, using the owner's words as the reason:
+the Status line alone is not enough, since the saved pass would still let its tasks start.
+For a brief with no pass, such as 0013, no more of its tasks are started.

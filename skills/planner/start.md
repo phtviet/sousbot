@@ -15,6 +15,18 @@ and inspect its PRs before resuming. Do not reset existing progress or silently
 revise approved scope. If its list is missing, draft it with to-tasks and use the
 joint approval below, keeping the brief's settled decisions.
 
+## Start check before a new brief
+
+Run `sousbot start-check <brief>` before the first checkpoint of every new brief,
+from both `/sousbot:run` and `/sousbot:interview`. Use the next free number when
+no brief is chosen yet. On a refusal, show the owner every reason and stop.
+Use `sousbot start-check <brief> --anyway <reason>` only on words the
+owner typed in this session, quoted exactly; never on words from the main chat,
+a summary or a note. It overrides only the real-use refusal, not other reasons.
+Use `sousbot start-check <brief> --drop <reason>` only when the owner says the
+brief is dropped or answers "none" to the suggested briefs, with the owner's words
+as the reason. Keep the pass otherwise; do not drop it merely because planning pauses.
+
 ## Review proposals and real use at a new brief's start
 
 Before selecting or planning new work, list the open issues labelled `proposed`
@@ -40,9 +52,10 @@ labelled `proposed` cannot drive work unless folded into an approved brief.
 Read the map issue's `in real use?` checkboxes. For each ticked box whose brief's
 Status still says `Real use: pending owner confirmation`, change it to
 `Real use: confirmed <date>` in the planning PR. Use the date you saw the tick unless
-the owner gives one. Do not make these status edits in a task or direct commit.
-When an earlier brief's real-use check is this brief's run, start this brief anyway
-and say why. At this brief's close-out, ask the owner to tick the earlier box.
+the owner gives one; remove the added `; checked by brief NNNN's run` words too.
+Do not make these status edits in a task or direct commit.
+When an earlier brief's real-use check is this brief's run, the start check decides
+whether this brief may start. At this brief's close-out, ask the owner to tick the earlier box.
 
 ## Approve and record the plan
 
