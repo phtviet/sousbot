@@ -228,7 +228,7 @@ Decision: [main-chat-limits](docs/decisions/0101-main-chat-limits.md); [core-in-
 
 ## saved question
 
-Definition: From brief 0013, the exact text of a round of questions the planner showed the owner, kept in `.sousbot/questions/` with the state of each numbered decision: open, answered, put off or withdrawn. Until brief 0015 "answered" is the planner's word that the owner answered.
+Definition: From brief 0013, the exact text of a round of questions the planner showed the owner, kept in `.sousbot/questions/` with the state of each numbered decision: open, answered, put off or withdrawn. Until the answers brief, which will record and prove the owner's answers, is done, "answered" is the planner's word that the owner answered.
 
 Synonyms: saved round; open question.
 

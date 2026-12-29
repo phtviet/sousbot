@@ -1,6 +1,6 @@
 {
   "brief": "docs/briefs/0013-project-view-and-main-chat.md",
-  "worker_run_budget": 24,
+  "worker_run_budget": 32,
   "tasks": [
     {
       "id": "t01-saved-questions",
