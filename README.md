@@ -88,6 +88,9 @@ git config core.hooksPath .githooks
 
 ## Checkpoint reviews
 
+Start `/sousbot:home` in a fresh chat to see project status and talk through questions.
+From a plain terminal, use `sousbot status` to see where the project stands.
+
 Write the checkpoint text and a non-empty `## Planner verdict` section before
 requesting a review. From the repository, run:
 
