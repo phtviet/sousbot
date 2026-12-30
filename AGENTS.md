@@ -104,6 +104,7 @@ stop-files:
 - `src/sousbot/hooks.py`
 - `src/sousbot/review.py`
 - `src/sousbot/startcheck.py`
+- `src/sousbot/worker.py`
 - `tests/test_start_gate.py`
 - `skills/planner/review.md`
 - `skills/planner/advisor.md`

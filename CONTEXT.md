@@ -98,13 +98,13 @@ Decision: [handoff-schema](docs/decisions/0011-handoff-schema.md).
 
 ## brake
 
-Definition: A runner-enforced boundary that halts work: the fix-round limit, worker-run budget or a root STOP file; the reason is posted to the map issue.
+Definition: A runner-enforced boundary that halts work: the fix-round limit, worker-run budget, a root STOP file or, from brief 0014, a worker tool's usage limit that the runner may not wait out; the reason is posted to the map issue.
 
 Synonyms: run limit; stop condition.
 
 Source: [0001-core-loop.md](docs/briefs/0001-core-loop.md#required-behavior).
 
-Decision: [worker-budget](docs/decisions/0004-worker-budget.md).
+Decision: [worker-budget](docs/decisions/0004-worker-budget.md); [usage-limit-wait](docs/decisions/0110-usage-limit-wait.md).
 
 ## map issue
 

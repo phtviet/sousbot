@@ -1,0 +1,7 @@
+# an outside model reads each brief before approval
+
+Decision: From brief 0014 on, the owner has an outside model read each brief and task list before approving them, by hand (#210). The planner says when the drafts are ready and gives a prompt to paste. For briefs 0014, 0015 and 0016 the close-out report lists, for every reader of the drafts (plan reviewer, Codex, advisor, outside model), the findings that only that reader made (P0 and P1 in one column, P2 in another, by the planner's rating after triage), and the cost of the outside step: allowance, waiting time, the owner's minutes. In 0014 the outside model reads last, and the advisor then reads again what changed, unless nothing changed; the report says what that read found and how long it took. In 0015 and 0016 the outside model reads the same first draft as the plan reviewer and Codex, and the advisor reads after all three. After 0016 the owner decides which reader the outside model replaces, or drops the step, and decides on the advisor's second read. If the numbers are unclear by then, the fixed step stops.
+Reason: It found faults in briefs 0012 and 0013 that the plan reviewer, Codex and the advisor had passed. The aim is to swap a reader, not to keep adding readers, and readers can be compared only on the same draft. An outside model for a single risky brief stays possible. Follows 0089 and 0105, which each covered one brief.
+Date: 2026-12-31
+Decided by: owner
+Source: [0014-guards-merges-first.md: Owner decisions](../briefs/0014-guards-merges-first.md#owner-decisions)

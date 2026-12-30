@@ -1,0 +1,159 @@
+{
+  "brief": "docs/briefs/0014-guards-merges-first.md",
+  "worker_run_budget": 24,
+  "tasks": [
+    {
+      "id": "t01-status-repairs",
+      "goal": "Make `sousbot status` tell the truth, exactly as the brief's R1 to R7 say, in src/sousbot/status.py only. R1: `collect` reads each task's pull request history already; keep the merged pull request from it, so a merged task's entry has its number, title and link, and drop step, local status, brake, reason, error, needs and next actor from a merged entry, in the text and in `--json`. R2: use the working copy's task list only when `main` could not be read; when `main` was read and has none, the brief is being planned and only tasks with a local record are listed; when the draft is used, say that the tasks come from a draft on this computer. R3: the owner's sentence under an empty `Waiting for you`, word for word, with its second sentence when an open real-use box is listed. R4: list under `Waiting for you` a stopped, failed or needs_planner task of another brief that is not closed, with the brief's number, unless its pull request is listed there already or was merged; read that task's pull request history in the same way as for the current brief, and say what the brief says when the history or the briefs on `main` cannot be read. R5: say on the version line when the running program lies in the project's own folder. R6: with equal times the event that comes last in the saved order wins. R7: two missing tests for reads that fail alone. The sentence that no saved question is open stays as it is, and `status` never says in any other form that nothing waits. Many tests in tests/test_status.py stand for a brief that is being built but put its task list only in the working copy, with `main` readable; by R2 that list no longer counts, so those fixtures must put it on the stand-in's `main`, or make `main` unreadable where the test is about the local file. Say in the report which fixtures changed and why, and weaken no check. R4 goes by the status that `status` works out, so a task whose runner died counts as failed. It stays read-only: no write, no `git fetch`, only GET calls. Do not change src/sousbot/startcheck.py, src/sousbot/questions.py or any stop file. Bump the version to 0.1.50 with a CHANGELOG entry.",
+      "done_when": "tests/test_status.py shows, through `collect` and `render`: a merged stop task whose local record still has a step, a brake and the reason \"ready for your review\" prints only its id, level, \"merged\" and the pull request's number, title and link, and `--json` has none of the dropped keys; with a draft in the working copy, `main` read and no list there, the brief is being planned and no draft task is listed; the same draft with `main` unreadable is listed with the line that names it a draft, and the failed read is named with exit code 1; the empty heading prints the exact sentence, with the second one only when a box is open, and neither when something waits; a stopped task with no pull request in an older unfinished brief is listed with that brief's number, and one in a closed brief or with a merged pull request is not; with that history unreadable the task is listed with the brief's words, and with the briefs on `main` unreadable none is listed and the line names those briefs, each with exit code 1; the version line in both cases; of several decisions closed in one second the last is named; only the open pull request list failing, and only one task's history failing, are each named with exit code 1. Each of these tests fails on the code before the change, except the two of R7. The full suite passes.",
+      "files": [
+        "src/sousbot/status.py",
+        "tests/test_status.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [],
+      "level": "go",
+      "test_command": "uv run pytest"
+    },
+    {
+      "id": "t02-worker-switches",
+      "goal": "Take from workers every tool that reaches past their limits, and keep the owner's user name out of posts, exactly as the brief's R8 to R11 say. R8: `CodexWorker.command` in src/sousbot/worker.py passes the six switches the brief lists for every role and for `sousbot review`, beside today's sandbox and network settings. R10: worker.py holds the workers' model and the Windows sandbox kind as two constants beside REASONING_EFFORT, each named once in the whole of src/; CodexWorker passes both, and `sandbox_prefix` in src/sousbot/recheck.py passes the same kind to `codex sandbox`, with the exact arguments that R10 gives, so the runner's own test run and the clean-up in src/sousbot/worktree.py use it too without a change there. Without a kind, Codex on Windows turns workspace-write into read-only, and since the settings file is ignored nothing else names it. R11: `gh_api` in src/sousbot/github.py also replaces the user name by USER where it is joined to other text, on top of `_without_home`, which stays as it is because src/sousbot/review.py uses it for the copies the advisor reads, by the rule, with the fields that are left out and with every unchanged case that the brief gives. Take the names from the home folder's last part and the system's user name; no name is written in the code or in a test, tests use made-up ones. Set one made-up user name for the whole test suite in tests/conftest.py, since the account on GitHub's test machines is `runner`, a word that many texts here hold. Say in README.md, where it describes how Codex runs, that workers ignore the owner's Codex settings and allow rules and have no account, web, plugin or image tools. You cannot start Codex yourself: test the command line with the stand-in. Bump the version to 0.1.51 with a CHANGELOG entry.",
+      "done_when": "tests/test_worker.py shows one test per switch that fails when that switch is removed, for builder, fixer and reviewer, and for the read-only run of `sousbot review`; the model and the sandbox kind are passed as R10 writes them, and a test finds each value in exactly one place under src/. tests/test_recheck.py shows that `codex sandbox` gets the same kind, in the probe and in the test run. tests/test_github.py shows, through `gh_api`: the user name is replaced in a path, with doubled backslashes, in a temp folder's name, between hyphens, before and after a tilde, directly after a drive (`C:\\name`) and at the start of a path (`/name/`), and in another case; it is unchanged as a word of its own, at the end of a sentence, inside a longer word, in a github.com link, in the repo's own slug, in a commit id, in a hidden sousbot marker and in the payload fields `head`, `base`, `sha`, `query` and `variables`; a branch name in a comment's text follows the rule; tests/test_review.py shows that the copies `sousbot review` makes are as before and keep a user name that is not part of the home folder; the home folder still becomes `~`. The full suite passes, also when the account that runs it is called `runner`.",
+      "files": [
+        "src/sousbot/worker.py",
+        "src/sousbot/recheck.py",
+        "src/sousbot/github.py",
+        "README.md",
+        "tests/conftest.py",
+        "tests/test_worker.py",
+        "tests/test_recheck.py",
+        "tests/test_github.py",
+        "tests/test_review.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t01-status-repairs"
+      ],
+      "level": "stop",
+      "loosens_guard": false,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task: `src/sousbot/worker.py` is a stop file. Loosens a guard: no: it takes tools away from workers. The owner merges. It changes how sousbot starts Codex's plan review, which the advisor reads, so the advisor gives findings and what to read, with no merge recommendation and no recorded verdict (decision 0094). During that review the owner looks in /tasks at the advisor's model. After the merge the planner makes the brief's manual check of a worker's tools and of the sandbox; if it fails, no further task starts and it goes to the owner."
+    },
+    {
+      "id": "t03-final-commit-review",
+      "goal": "Count a Codex review only when Codex finished on exactly the final commit, as the brief's R12 to R16 say. In `review_state` (src/sousbot/codex_review.py): only a status comment for exactly this commit with the status completed can give clean; remove the two ways in which an inline comment or a thumbs-up gives it (lines 143 to 148 at 21f5487), and the comparison of a reaction's time with `pushed_at`. R14: the check that findings have arrived reads `original_commit_id`. R15: after a request on this commit, a status comment that reports open findings is never clean: open P0 or P1 give findings, otherwise waiting and then a timeout with the brief's reason. A serious finding still blocks when GitHub lists it on the final commit (`commit_id`) and its thread is open. The eyes reaction only chooses between the 10 and the 30 minute wait. In src/sousbot/merge.py the note about settled findings reads `original_commit_id`. The search for a request moves into `codex_evidence`, over the comments it reads anyway, so a merge on the advisor's verdict sees a request written by hand after the runner stopped; which comment counts as a request is T-o, and of several the latest counts (T-p), also when the runner has recorded an earlier one. `step_merge` records a found request as today; on the advisor's route nothing is written. When the runner posts its own request stays as it is: at most one for a commit, and none when it finds one. src/sousbot/advise.py uses the same function and does not change. R16: write tests/test_review_orders.py, which generates every order of the brief's events up to a fixed length and checks the rule after every step, with its own record of what Codex really did, with exactly the model of a Codex review that R16 gives and with both its limits written in the test file; plain pytest and itertools, no random choice, no new dependency; it calls `codex_evidence` with GitHub's answers held in memory and also proves that a finished clean review is clean. It runs as separate cases, one for each of the three ways and one with all events, so one failure does not hide another. First run it on the unchanged code and copy into your report the order each of the three cases prints; choose the length so that all three are found; the three are required and about 20 seconds is a target, so say in the report if it takes longer. The case for one way may use only the events that way needs. Repair the four weak tests the brief names. `test_stale_marker_does_not_disable_current_emoji_fallback` states the old rule and must change on purpose, with a comment that says so, and so do three cases of `test_request_discovery_uses_latest_handoff_and_earliest_request` in tests/test_merge.py: `other_account`, `not_exact_body` and `two_requests`; any other existing test that changes gets a one-line reason. Bump the version to 0.1.52 with a CHANGELOG entry.",
+      "done_when": "tests/test_review_orders.py passes, prints the order when it fails, gives the same result on every run, and the report shows its three failing orders on the code before the change: a thumbs-up for an older commit, a moved inline comment, and an earlier comment on the same commit before a second review's finding is visible. It also fails when any one of the new rules is taken out again. tests/test_codex_review.py and tests/test_merge.py show each of the three ways for a go task, tests/test_advisor_merge.py for a merge on the advisor's verdict: nothing merges. tests/test_advisor_merge.py also shows a request written by hand after the runner stopped, once with nothing after it and once with a completed status comment that reports open findings: nothing merges; and a completed one without open findings merges. tests/test_merge.py shows that the later of two requests on one commit counts, that a request counts with words after it, from another account, in another case and after leading blank space, and that a comment of Codex's own, one that only quotes the words, and one whose second word merely starts like the request's (\"reviewer\") do not. A status comment created before the request and edited after it counts. A clock ten minutes fast and ten minutes slow changes no result but the waiting time. A completed review without open findings merges a go task; one with only settled or P2 findings merges when no request was made, and stops for the owner with the brief's reason after a request. An open P0 or P1 that GitHub lists on the final commit blocks. The runner still posts one request per commit at most. Each of the four weak tests fails when the thing it guards is broken: `absent` allowed at the merge step, a slow machine, the eyes memory ignored, the test clock moved. The full suite passes.",
+      "files": [
+        "src/sousbot/codex_review.py",
+        "src/sousbot/merge.py",
+        "tests/test_review_orders.py",
+        "tests/test_codex_review.py",
+        "tests/test_merge.py",
+        "tests/test_advisor_merge.py",
+        "tests/test_pr_step.py",
+        "tests/conftest.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t02-worker-switches"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task. It changes a merge rule that the advisor acts under, so it is marked \"loosens a guard: yes\" to keep it for the owner; the change itself only tightens. Before the owner merges, the planner runs tests/test_review_orders.py against the old src/sousbot/codex_review.py and src/sousbot/merge.py and posts the three failing orders here; if one is missing, this is not ready to merge. The advisor's owner review gives findings and what to read, with no merge recommendation."
+    },
+    {
+      "id": "t04-usage-limit",
+      "goal": "Wait out a Codex usage limit and go on by itself, exactly within the owner's conditions in the brief's R17 to R23. Three parts. (1) src/sousbot/codex_limit.py, a small reader: from a finished run's top-level `turn.failed` messages, the moment the run ended and a function that turns a local time into a moment, and with exactly the message endings and time forms of R18, it says whether a limit was hit and when it resets, or that no time is known. src/sousbot/events.py keeps the `turn.failed` messages apart from `error` ones. CodexWorker in src/sousbot/worker.py puts the reader's answer in one optional field of WorkerResult, only for a run that did not succeed. Month names come from a fixed English list. A local time that is doubled or skipped counts as no time: for both kinds the two values of `fold` give two different moments, compared in UTC (two times with the same time zone object compare as equal). Test the real conversion too, with a small time zone class of the test's own. (2) The rules in src/sousbot/brakes.py: 6 hours, two retries, one minute, the brake `usage_limit` in RESUMABLE_BRAKES. (3) The wait in src/sousbot/engine.py: a saved moment that the run loop looks at, with a STOP file looked for at least every 5 seconds; engine.py and brakes.py name no worker tool. A limited run is logged and counted as one run, its uncommitted changes are dropped, commits stay, and the count of tries for a bad report is as before the run. `resume_after_brake` sets the retries back only for this brake. src/sousbot/taskcmd.py (`task wait`) and src/sousbot/status.py show the wait as R19 says, in text and `--json`; `status` keeps a waiting task out of `Waiting for you` also when its pull request is open, but only while its runner is alive. tests/fakes/fake_codex.py gets a way to send `turn.failed` and `error` events; what it does today stays. `sousbot review` only names the limit in its message, through the same field. Every other failed run behaves as today. Nothing here may sleep in a test: the test moves the clock. Bump the version to 0.1.53 with a CHANGELOG entry.",
+      "done_when": "tests/test_codex_limit.py shows: each of the four openings, the form that names a model, both apostrophes; each of the four message endings; `4:15 AM`, `12:05 PM`, the date form with st, nd, rd and th, all twelve months, and no time; a time one minute before the run ended is read and one five minutes before it is not; a limit before midnight that resets after it; a local day ahead of and behind UTC, with fixed zones; a doubled and a skipped local time give no time; an `error` event alone, a worker's message, a command's output and a run that succeeded never count. tests/test_usage_limit.py shows, through the engine with the stand-in for Codex: a limit on the first and on the second try, for builder, fixer and reviewer; the retry one minute after the reset, and one minute from now when it has passed; a third limit, more than 6 hours, and no time each stop with `usage_limit`, the commits kept and the reason holding the message; `task start` then goes on from the same step with the same commits and two new retries, while continuing after a budget or STOP-file stop does not set them back; a budget used up stops at once and names both; a STOP file ends the wait within 5 seconds of the test's clock; a runner that died during the wait, and one stopped by a STOP file during it, goes on waiting for the same moment when it is started again; each limited run is one run in the count; a different failure stops as an invalid handoff after two tries, as today; `task wait` and `sousbot status` show the wait and its time, and `status` does not list it under `Waiting for you`, also in a fix round with an open pull request, while a task whose runner died during the wait is listed there. The full suite passes.",
+      "files": [
+        "src/sousbot/codex_limit.py",
+        "src/sousbot/events.py",
+        "src/sousbot/worker.py",
+        "src/sousbot/brakes.py",
+        "src/sousbot/engine.py",
+        "src/sousbot/taskcmd.py",
+        "src/sousbot/status.py",
+        "src/sousbot/review.py",
+        "tests/test_codex_limit.py",
+        "tests/test_usage_limit.py",
+        "tests/fakes/fake_codex.py",
+        "tests/test_brakes.py",
+        "tests/test_review.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t03-final-commit-review"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "wide_reason": "One behavior from the worker's event to what `status` shows; a part merged alone would wait without showing it, or stop without a way on.",
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task. Loosens a guard: yes: the runner may go on by itself after a usage limit, within the owner's conditions (#241). The owner merges. After the merge the owner updates the user-wide sousbot command, so that a plain `sousbot status` shows a wait."
+    },
+    {
+      "id": "t05-small-gaps",
+      "goal": "Close the small gaps of the brief's R24, R26 and R27; R25 and R28 have moved to brief 0015. R24: `sousbot task start` with a damaged `state.json` ends with exit code 1 and one line that names the file and the reason, and changes nothing. Damaged is also JSON that is no object, whose `tasks` is no object, or with a task that is no object: today `read_state` takes such a file for an empty one, and a second runner could start. Check it in src/sousbot/taskcmd.py before anything is created, posted or claimed, so that no second line about local main follows; `read_state` stays as it is. R26: replace the uses of `glob` at lines 277 and 445 (at 21f5487) of src/sousbot/engine.py and the one in src/sousbot/init.py by listings that raise when a folder may not be listed, where only a missing folder counts as empty; keep names, order and counting as they are; add a test that reads the source under src/sousbot/ and fails on a new `glob`, `rglob`, `iglob`, `os.walk` or `Path.walk` that is not on its list with a reason; the use at line 699, in `apply_decision`, stays and is on that list, with the reason that brief 0015 replaces it. R27, in src/sousbot/startcheck.py: a brief is a repo's first only when `main` holds no other brief document; when `main` holds any brief with a higher number the start is refused, with the next free number, one above the highest; a map-issue comment with no text is skipped and the other boxes are read. In engine.py change nothing in `apply_decision`, in `_check_decision_fields`, in `_decision_changes` or in the text of a decision, and leave `sousbot task decide` and src/sousbot/closeout.py as they are. Bump the version to 0.1.54 with a CHANGELOG entry.",
+      "done_when": "tests/test_start_gate.py shows: a damaged `state.json`, an empty one, `[]`, one whose `tasks` or one task is a list, and one that may not be opened (PermissionError) each end `task start` with exit code 1, the file's name and the reason, no error trace, no runner started and no changed file; tests/test_startcheck.py shows: a first brief in an empty repo passes; a brief numbered below every brief on `main`, and one that falls between two of them, are refused with the next free number, also when CI has reported nothing; a comment with a missing and one with an empty text are skipped and a box in another comment is read. tests/test_listings.py shows that each of the three listings raises when the folder is denied, that a missing hooks folder counts as empty, and that the source test fails on an added `glob`. The full suite passes.",
+      "files": [
+        "src/sousbot/taskcmd.py",
+        "src/sousbot/engine.py",
+        "src/sousbot/init.py",
+        "src/sousbot/startcheck.py",
+        "tests/test_start_gate.py",
+        "tests/test_startcheck.py",
+        "tests/test_listings.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t04-usage-limit"
+      ],
+      "level": "stop",
+      "loosens_guard": false,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task: `src/sousbot/startcheck.py` and `src/sousbot/init.py` are stop files. Loosens a guard: no: every change refuses more, or reads more. It may be merged on the advisor's verdict. The owner's look at the advisor's model, made during the review of t02, stands in a comment on this pull request before the verdict; if the session or the model has changed since, the owner looks again first; without that comment the verdict is hold (#204)."
+    },
+    {
+      "id": "t06-wording",
+      "goal": "Correct the planner's and the main chat's text and add the missing tests, as the brief's R29 to R31 say. Text and tests only; no file under src/. R29: skills/planner/start.md, review.md, SKILL.md and closeout.md, and commands/run.md. CONTEXT.md does not change here: memory files change only in planning pull requests. The three stops that `task start` continues are the ones in RESUMABLE_BRAKES in src/sousbot/brakes.py after t04. R30: skills/home/SKILL.md, which stays under 150 lines, and README.md. R31: the test on a brief's name that mentions another brief's number, and a stricter test of the start-check and saved-question rules. In every file a `sousbot` command in backticks is written in full with its `<...>` parts, because tests/test_contracts.py parses each one and may not change. Change no rule: where a sentence would say something new about who decides or who merges, stop and ask. Bump the version to 0.1.55 with a CHANGELOG entry.",
+      "done_when": "Each point of R29 and R30 is in the text, with one test in tests/test_plugin.py that fails when it is removed. The test of the start-check and saved-question rules fails when any one of those rules is taken out, and names each of the six checkpoint kinds (brief start, interview rounds, approval, change of course, build questions, close-out). tests/test_startcheck.py shows that a brief whose name mentions another brief's number is read as itself. The skill for the main chat has under 150 lines and every rule its tests ask for today. The full suite passes.",
+      "files": [
+        "skills/planner/start.md",
+        "skills/planner/review.md",
+        "skills/planner/SKILL.md",
+        "skills/planner/closeout.md",
+        "commands/run.md",
+        "skills/home/SKILL.md",
+        "README.md",
+        "tests/test_plugin.py",
+        "tests/test_startcheck.py",
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        ".claude-plugin/plugin.json"
+      ],
+      "depends_on": [
+        "t05-small-gaps"
+      ],
+      "level": "stop",
+      "loosens_guard": true,
+      "test_command": "uv run pytest",
+      "pr_note": "Stop task. It changes the steps that prepare what the advisor reads, so it is marked \"loosens a guard: yes\" to keep it for the owner; no rule is loosened. The owner merges. The advisor's owner review gives findings and what to read, with no merge recommendation."
+    }
+  ]
+}
