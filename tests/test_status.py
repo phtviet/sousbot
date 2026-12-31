@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from sousbot import cli, github
+from sousbot import cli, github, status
 
 
 @pytest.fixture
@@ -46,8 +46,16 @@ def saved(root, brief="0013", state="open", **extra):
         still_open=[], saved_at="2026-12-01T00:00:00Z", decisions=[decision]))
 
 
-def task(root, status="stopped", **fields):
-    write(root, "docs/briefs/0013-tasks.json", {"tasks": [
+def task_list(root, fake, data):
+    path = "docs/briefs/0013-tasks.json"
+    state = fake.state()
+    state["contents"][path] = json.dumps(data)
+    fake.set(state)
+    return write(root, path, data)
+
+
+def task(root, fake, status="stopped", **fields):
+    task_list(root, fake, {"tasks": [
         {"id": "a", "level": "stop", "loosens_guard": False}]})
     return write(root, ".sousbot/runs/brief-0013/state.json", {"tasks": {
         "a": dict(status=status, updated_at="2026-12-03T00:00:00Z", **fields)}})
@@ -78,7 +86,7 @@ def test_open_decision_and_json(env, capsys):
         assert word in text
     code, data = view(capsys)
     assert code == 0
-    assert set(data) == set("format project version brief last_moved waiting put_off withdrawn tasks real_use start_checks next notes unread".split())
+    assert set(data) == set("format project version project_copy brief last_moved waiting put_off withdrawn tasks real_use start_checks next notes unread".split())
     assert data["waiting"][0]["text"] == "Full round: Choose café storage\nOptions: a or b"
     assert data["waiting"][0]["options_first"] is True
 
@@ -114,8 +122,8 @@ def test_closed_and_deferred(env, capsys, state, extra, section):
 @pytest.mark.parametrize("failure", [False, True])
 @pytest.mark.parametrize("brake", ["secret", "budget", "stop_file", "fix_rounds", "invalid_handoff", "planner"])
 def test_stops_without_pr(env, capsys, monkeypatch, failure, brake):
-    root, _ = env
-    task(root, reason="stopped for checking", brake=brake)
+    root, fake = env
+    task(root, fake, reason="stopped for checking", brake=brake)
     if failure:
         offline(monkeypatch)
     code, text = run(capsys)
@@ -128,7 +136,7 @@ def test_stops_without_pr(env, capsys, monkeypatch, failure, brake):
 @pytest.mark.parametrize("has_pr", [False, True])
 def test_dead_runner(env, capsys, has_pr, monkeypatch):
     root, fake = env
-    task(root, "running", pid=999999, step="build")
+    task(root, fake, "running", pid=999999, step="build")
     monkeypatch.setattr("sousbot.taskcmd.pid_alive", lambda pid: False)
     if has_pr:
         pr(fake)
@@ -146,7 +154,7 @@ READY = "ready for your review; CI: passed; Codex: reviewed the latest commit"
     ("stopped by the planner", None)])
 def test_pr_actor(env, capsys, reason, actor):
     root, fake = env
-    task(root, reason=reason)
+    task(root, fake, reason=reason)
     pr(fake)
     _, data = view(capsys)
     entry = data["waiting"][0]
@@ -170,7 +178,7 @@ def test_advisor_excluded(env, capsys, guard):
         fields["handoffs"] = ["a-build"]
         if guard == "one-way":
             write(root, ".sousbot/runs/brief-0013/handoffs/a-build.json", {"door": "one-way"})
-    task(root, reason=READY, **fields)
+    task(root, fake, reason=READY, **fields)
     pr(fake)
     _, data = view(capsys)
     assert data["waiting"][0]["next_actor"] == "waits for your merge"
@@ -182,7 +190,7 @@ def test_owner_question_join(env, capsys):
     data = json.loads(p.read_text(encoding="utf-8"))
     data["task"] = "a"
     p.write_text(json.dumps(data), encoding="utf-8")
-    task(root, "needs_planner", needs={"kind": "owner", "detail": "Which format?", "options": ["a", "b"]})
+    task(root, fake, "needs_planner", needs={"kind": "owner", "detail": "Which format?", "options": ["a", "b"]})
     pr(fake)
     _, data = view(capsys)
     assert len(data["waiting"]) == 1
@@ -194,7 +202,7 @@ def test_owner_question_join(env, capsys):
 
 def test_merged_beats_local_and_fork_is_separate(env, capsys):
     root, fake = env
-    task(root, reason="local stop")
+    task(root, fake, reason="local stop")
     pr(fake, merged=True)
     pr(fake, fork=True, number=2)
     _, data = view(capsys)
@@ -214,8 +222,8 @@ def test_all_pages(env, capsys):
 
 @pytest.mark.parametrize("damage", ["{", "[]", '{"tasks": []}'])
 def test_damaged_run_state(env, capsys, damage):
-    root, _ = env
-    p = task(root, reason="stop")
+    root, fake = env
+    p = task(root, fake, reason="stop")
     p.write_text(damage, encoding="utf-8")
     code, text = run(capsys)
     assert code == 1
@@ -244,7 +252,7 @@ def test_read_only_and_vocabulary(env, capsys, monkeypatch):
 
 def test_alive_runner(env, capsys):
     root, fake = env
-    task(root, "running", pid=os.getpid(), step="build")
+    task(root, fake, "running", pid=os.getpid(), step="build")
     pr(fake)
     _, text = run(capsys)
     assert "the runner is still working on it" in text
@@ -281,7 +289,7 @@ def test_between_briefs_and_reports(env, capsys, report, expected):
 @pytest.mark.parametrize("status", ["Stopped", "Abandoned"])
 def test_closed_brief_is_not_current(env, capsys, status):
     root, fake = env
-    task(root, reason="old task")
+    task(root, fake, reason="old task")
     passed(root)
     closed(fake, status=status)
     code, data = view(capsys)
@@ -317,7 +325,7 @@ def test_withdrawn_older_counted_current_shown(env, capsys):
 @pytest.mark.parametrize("failure", [False, True])
 def test_failed_task(env, capsys, monkeypatch, has_pr, failure):
     root, fake = env
-    task(root, "failed", error="worker exited with an error")
+    task(root, fake, "failed", error="worker exited with an error")
     if has_pr:
         pr(fake)
     if failure:
@@ -328,8 +336,8 @@ def test_failed_task(env, capsys, monkeypatch, has_pr, failure):
 
 
 def test_stop_file(env, capsys):
-    root, _ = env
-    task(root, reason="paused")
+    root, fake = env
+    task(root, fake, reason="paused")
     (root / "STOP").write_text("Pause for owner checks.", encoding="utf-8")
     _, data = view(capsys)
     assert any(e["kind"] == "stop_file" and e["text"] == "Pause for owner checks." for e in data["waiting"])
@@ -338,7 +346,7 @@ def test_stop_file(env, capsys):
 @pytest.mark.parametrize("level", ["go", "stop"])
 def test_open_pr_no_local_record(env, capsys, level):
     root, fake = env
-    write(root, "docs/briefs/0013-tasks.json", {"tasks": [{"id": "a", "level": level}]})
+    task_list(root, fake, {"tasks": [{"id": "a", "level": level}]})
     pr(fake)
     code, data = view(capsys)
     assert code == 0
@@ -352,8 +360,8 @@ def test_open_pr_no_local_record(env, capsys, level):
 @pytest.mark.parametrize("codex", ["re-check was not verified", "no review", "findings settled"])
 def test_review_readiness_on_both_levels(env, capsys, level, codex):
     root, fake = env
-    task(root, reason=f"ready for your review; CI: passed; Codex: {codex}")
-    write(root, "docs/briefs/0013-tasks.json", {"tasks": [{"id": "a", "level": level}]})
+    task(root, fake, reason=f"ready for your review; CI: passed; Codex: {codex}")
+    task_list(root, fake, {"tasks": [{"id": "a", "level": level}]})
     pr(fake)
     _, data = view(capsys)
     assert data["waiting"][0]["next_actor"] == (
@@ -362,11 +370,11 @@ def test_review_readiness_on_both_levels(env, capsys, level, codex):
 
 def test_planner_needs_and_owner_question_precedence(env, capsys):
     root, fake = env
-    task(root, "needs_planner", needs={"kind": "review", "detail": "Settle open findings"})
+    task(root, fake, "needs_planner", needs={"kind": "review", "detail": "Settle open findings"})
     pr(fake)
     _, text = run(capsys)
     assert "the planner must settle this first" in text and "Settle open findings" in text
-    task(root, "needs_planner", needs={"kind": "owner", "detail": "Choose a format", "options": ["text", "table"]})
+    task(root, fake, "needs_planner", needs={"kind": "owner", "detail": "Choose a format", "options": ["text", "table"]})
     _, text = run(capsys)
     assert "owner's answer" in text and "Choose a format" in text
     assert "text" in text and "table" in text
@@ -375,8 +383,8 @@ def test_planner_needs_and_owner_question_precedence(env, capsys):
 
 def test_go_task_stop_with_pr(env, capsys):
     root, fake = env
-    task(root, reason="planner asked to stop", brake="budget")
-    write(root, "docs/briefs/0013-tasks.json", {"tasks": [{"id": "a", "level": "go"}]})
+    task(root, fake, reason="planner asked to stop", brake="budget")
+    task_list(root, fake, {"tasks": [{"id": "a", "level": "go"}]})
     pr(fake)
     _, data = view(capsys)
     assert data["waiting"][0]["reason"] == "planner asked to stop"
@@ -433,9 +441,9 @@ def test_checkpoint_name_only(env, capsys, record):
 
 @pytest.mark.parametrize("source", ["task update", "run log", "saved decision", "closed decision", "start check"])
 def test_last_moved_each_source(env, capsys, source):
-    root, _ = env
+    root, fake = env
     if source == "task update":
-        task(root, reason="budget used", brake="budget")
+        task(root, fake, reason="budget used", brake="budget")
     elif source == "run log":
         p = root / ".sousbot/runs/brief-0013/run-log.jsonl"
         p.parent.mkdir(parents=True)
@@ -491,8 +499,8 @@ def test_foreign_round_counted_and_saved_words_preserved(env, capsys):
 
 
 def test_no_origin_keeps_local_evidence(env, capsys, monkeypatch):
-    root, _ = env
-    task(root, reason="local evidence remains")
+    root, fake = env
+    task(root, fake, reason="local evidence remains")
     monkeypatch.delenv("SOUSBOT_REPO")
     code, text = run(capsys)
     assert code == 1
@@ -504,7 +512,7 @@ def test_all_tasks_merged_and_being_planned(env, capsys):
     root, fake = env
     _, text = run(capsys)
     assert "being planned" in text
-    task(root, reason="local stop")
+    task(root, fake, reason="local stop")
     pr(fake, merged=True)
     _, text = run(capsys)
     assert "building" in text
@@ -518,7 +526,7 @@ def test_merged_task_owner_question_does_not_wait(env, capsys):
     data = json.loads(p.read_text(encoding="utf-8"))
     data["task"] = "a"
     p.write_text(json.dumps(data), encoding="utf-8")
-    task(root, "needs_planner", needs={"kind": "owner", "detail": "Old question"})
+    task(root, fake, "needs_planner", needs={"kind": "owner", "detail": "Old question"})
     pr(fake, merged=True)
     _, data = view(capsys)
     assert len(data["waiting"]) == 1
@@ -537,7 +545,7 @@ def test_saved_decision_of_merged_task_still_waits(env, capsys, state, extra):
     record = json.loads(path.read_text(encoding="utf-8"))
     record["task"] = "a"
     path.write_text(json.dumps(record), encoding="utf-8")
-    task(root, "needs_planner", needs={"kind": "owner", "detail": "Old question"})
+    task(root, fake, "needs_planner", needs={"kind": "owner", "detail": "Old question"})
     pr(fake, merged=True)
     code, text = run(capsys)
     assert code == 0
@@ -565,8 +573,8 @@ def test_saved_decision_of_merged_task_still_waits(env, capsys, state, extra):
 ])
 def test_task_level_uses_run_state(env, capsys, listed, local, expected):
     root, fake = env
-    task(root, reason=READY, **({"level": local} if local is not None else {}))
-    write(root, "docs/briefs/0013-tasks.json", {"tasks": [
+    task(root, fake, reason=READY, **({"level": local} if local is not None else {}))
+    task_list(root, fake, {"tasks": [
         {"id": "a", "level": listed, "loosens_guard": False}]})
     pr(fake)
     code, text = run(capsys)
@@ -599,9 +607,9 @@ def test_denied_question_listing(env, capsys, monkeypatch, json_output):
 
 
 def test_owner_question_multiline_words(env, capsys):
-    root, _ = env
+    root, fake = env
     detail = "Choose the export.\nKeep the accents: café."
-    task(root, "needs_planner", needs={"kind": "owner", "detail": detail, "options": ["a", "b"]})
+    task(root, fake, "needs_planner", needs={"kind": "owner", "detail": detail, "options": ["a", "b"]})
     _, text = run(capsys)
     assert detail in text
 
@@ -617,7 +625,7 @@ def test_due_decision_keeps_saved_note(env, capsys):
 @pytest.mark.parametrize("payload", [{}, {"door": "unknown"}, []])
 def test_damaged_handoff_falls_back_to_owner(env, capsys, payload):
     root, fake = env
-    task(root, reason=READY, handoffs=["a-build"])
+    task(root, fake, reason=READY, handoffs=["a-build"])
     write(root, ".sousbot/runs/brief-0013/handoffs/a-build.json", payload)
     pr(fake)
     code, data = view(capsys)
@@ -629,7 +637,7 @@ def test_damaged_handoff_falls_back_to_owner(env, capsys, payload):
 @pytest.mark.parametrize("local_status", ["done", "merged"])
 def test_github_open_overrides_local_finish(env, capsys, local_status):
     root, fake = env
-    task(root, local_status, reason="merged locally")
+    task(root, fake, local_status, reason="merged locally")
     pr(fake)
     code, data = view(capsys)
     assert code == 0
@@ -659,9 +667,9 @@ def test_planning_document_confirmed_absent(env, capsys):
 
 @pytest.mark.parametrize("worker", [123, {"events": 123}])
 def test_damaged_worker_keeps_other_evidence(env, capsys, worker):
-    root, _ = env
+    root, fake = env
     saved(root)
-    task(root, "running", worker=worker)
+    task(root, fake, "running", worker=worker)
     code, text = run(capsys)
     assert code == 1
     assert "state.json" in text and "worker" in text
@@ -679,7 +687,7 @@ def test_damaged_worker_keeps_other_evidence(env, capsys, worker):
 ])
 def test_damaged_advisor_records_wait_for_owner(env, capsys, fields):
     root, fake = env
-    task(root, reason=READY, **fields)
+    task(root, fake, reason=READY, **fields)
     pr(fake)
     code, text = run(capsys)
     assert code == 1
@@ -723,9 +731,9 @@ def test_log_unicode_separator_is_not_a_line_break(env, capsys):
 @pytest.mark.parametrize("denied", ["folder", "state"])
 def test_run_access_denied_keeps_other_evidence(env, capsys, monkeypatch, denied):
     from sousbot import status
-    root, _ = env
+    root, fake = env
     saved(root)
-    state = task(root, reason="local stop")
+    state = task(root, fake, reason="local stop")
     if denied == "folder":
         original = status.os.scandir
 
@@ -792,10 +800,19 @@ def test_plain_log_movement_is_short_and_json_keeps_record(env, capsys):
 def test_denied_local_file_keeps_readable_facts(env, capsys, monkeypatch, part, operation):
     root, fake = env
     saved(root)
+    if part == "tasks":
+        original_main_file = github.main_file
+
+        def main_file(slug, path):
+            if path == "docs/briefs/0013-tasks.json":
+                raise github.GitHubError("task list unavailable")
+            return original_main_file(slug, path)
+
+        monkeypatch.setattr(github, "main_file", main_file)
     fields = dict(reason=READY, handoffs=["a-build"])
     if part == "worker":
         fields = dict(worker={"events": str(root / "worker-events.jsonl")})
-    task(root, "running" if part == "worker" else "stopped", **fields)
+    task(root, fake, "running" if part == "worker" else "stopped", **fields)
     pr(fake)
     targets = {
         "log": (".sousbot/runs/brief-0013/run-log.jsonl", "brief 0013 run-log.jsonl"),
@@ -860,3 +877,217 @@ def test_denied_checkpoint_keeps_readable_facts(env, capsys, monkeypatch, operat
     code, data = view(capsys)
     assert code == 1 and expected in data["unread"]
     assert data["project"] == "acme/app" and data["waiting"][0]["title"] == "Choose café storage"
+
+
+EMPTY_WAITING = ("Found nothing in the saved questions, tasks and pull requests it could read. "
+                 "A question asked only in a chat does not show here.")
+
+
+def test_merged_entry_discards_local_review(env, capsys, monkeypatch):
+    root, fake = env
+    task(root, fake, reason=READY, step="pr_open", brake="stop_task",
+         needs={"kind": "owner", "detail": "Old owner question"})
+    pr(fake, merged=True)
+    data = status.collect(root)
+    assert data["unread"] == []
+    entry = data["tasks"][0]
+    assert set(entry) == {"kind", "task", "level", "status", "pr"}
+    expected = "a [stop]: merged; PR #1: Change 1 https://github.com/acme/app/pull/1"
+    assert status.render(data).split("\nTasks\n")[1] == expected
+    code, output = view(capsys)
+    assert code == 0 and output["tasks"] == [entry]
+    # The open list can predate the merge that the history read observes.
+    monkeypatch.setattr(github, "open_main_prs", lambda slug: fake.state()["pulls"])
+    data = status.collect(root)
+    assert data["waiting"] == [] and data["tasks"] == [entry]
+    assert status.render(data).split("\nTasks\n")[1] == expected
+    code, output = view(capsys)
+    assert code == 0 and output["waiting"] == [] and output["tasks"] == [entry]
+
+
+@pytest.mark.parametrize("unread", [False, True])
+def test_draft_task_list_only_when_main_unreadable(env, capsys, monkeypatch, unread):
+    root, _ = env
+    write(root, "docs/briefs/0013-tasks.json", {"tasks": [{"id": "draft", "level": "go"}]})
+    if unread:
+        original = github.main_file
+
+        def main_file(slug, path):
+            if path == "docs/briefs/0013-tasks.json":
+                raise github.GitHubError("task list unavailable")
+            return original(slug, path)
+
+        monkeypatch.setattr(github, "main_file", main_file)
+    data = status.collect(root)
+    text = status.render(data)
+    if unread:
+        assert [t["task"] for t in data["tasks"]] == ["draft"]
+        assert "Tasks come from a draft on this computer." in text
+        assert "could not read docs/briefs/0013-tasks.json on main: task list unavailable" in text
+    else:
+        assert data["tasks"] == []
+        assert "Brief 0013: being planned." in text
+        assert "draft" not in text
+    code, output = view(capsys)
+    assert code == int(unread) and output["tasks"] == data["tasks"]
+    if not unread:
+        write(root, ".sousbot/runs/brief-0013/state.json", {"tasks": {
+            "local": {"status": "stopped", "level": "stop", "reason": "Saved local work"}}})
+        data = status.collect(root)
+        assert [item["task"] for item in data["tasks"]] == ["local"]
+        assert "Brief 0013: being planned." in status.render(data)
+        code, output = view(capsys)
+        assert code == 0 and output["tasks"] == data["tasks"]
+
+
+@pytest.mark.parametrize("box", [False, True])
+def test_empty_waiting_exact_words(env, capsys, box):
+    root, fake = env
+    if box:
+        state = fake.state()
+        state["comments"] = {"1": [{"id": 1, "body": "Brief 0012\n- [ ] in real use?",
+                                    "author_association": "OWNER"}]}
+        fake.set(state)
+    data = status.collect(root)
+    text = status.render(data)
+    expected = EMPTY_WAITING + (" Open real-use boxes are listed below." if box else "")
+    assert text.split("Waiting for you\n")[1].split("\nTasks")[0] == expected
+    code, output = view(capsys)
+    assert code == 0 and output["waiting"] == data["waiting"]
+    saved(root)
+    data = status.collect(root)
+    text = status.render(data)
+    assert EMPTY_WAITING not in text
+    assert "Open real-use boxes are listed below." not in text
+    code, output = view(capsys)
+    assert code == 0 and output["waiting"] == data["waiting"]
+
+
+def older_task(root, fake, *, local_status="stopped", closed_brief=False):
+    passed(root)
+    state = fake.state()
+    state["contents"]["docs/briefs/0012-old.md"] = "Status: Done\n" if closed_brief else "Status: Building\n"
+    fake.set(state)
+    write(root, ".sousbot/runs/brief-0012/state.json", {"tasks": {"old": {
+        "status": local_status, "level": "stop", "reason": "Older task needs checking",
+        "pid": 999999, "step": "build"}}})
+
+
+@pytest.mark.parametrize("local_status", ["stopped", "failed", "needs_planner", "running"])
+def test_older_unfinished_task_waits(env, capsys, monkeypatch, local_status):
+    root, fake = env
+    older_task(root, fake, local_status=local_status)
+    monkeypatch.setattr("sousbot.taskcmd.pid_alive", lambda pid: False)
+    data = status.collect(root)
+    assert data["unread"] == []
+    item = data["waiting"][0]
+    assert item["brief"] == "0012" and item["task"] == "old"
+    assert item["status"] == ("failed" if local_status == "running" else local_status)
+    assert "brief 0012; old [stop]" in status.render(data)
+    code, output = view(capsys)
+    assert code == 0 and output["waiting"][0] == item
+
+
+@pytest.mark.parametrize("case", ["closed", "merged", "open_pr"])
+def test_older_task_not_duplicated_or_finished(env, capsys, case):
+    root, fake = env
+    older_task(root, fake)
+    assert status.collect(root)["waiting"][0]["task"] == "old"
+    if case == "closed":
+        state = fake.state()
+        state["contents"]["docs/briefs/0012-old.md"] = "Status: Done\n"
+        fake.set(state)
+    if case != "closed":
+        pr(fake, branch="task/0012-old", merged=case == "merged")
+    data = status.collect(root)
+    assert data["unread"] == []
+    if case == "open_pr":
+        assert len(data["waiting"]) == 1 and data["waiting"][0]["pr"]["number"] == 1
+    else:
+        assert data["waiting"] == []
+    code, text = run(capsys)
+    assert code == 0
+    assert "Older task needs checking" not in text
+
+
+@pytest.mark.parametrize("failure", ["history", "briefs"])
+def test_older_task_unread_evidence(env, capsys, monkeypatch, failure):
+    root, fake = env
+    older_task(root, fake)
+    original = github.gh_api
+
+    def api(endpoint, **kwargs):
+        fields = kwargs.get("fields", {})
+        if failure == "history" and fields.get("head") == "acme:task/0012-old":
+            raise github.GitHubError("history unavailable")
+        if failure == "briefs" and "/contents/docs/briefs" in endpoint:
+            raise github.GitHubError("briefs unavailable")
+        return original(endpoint, **kwargs)
+
+    monkeypatch.setattr(github, "gh_api", api)
+    data = status.collect(root)
+    text = status.render(data)
+    if failure == "history":
+        assert data["waiting"][0]["task"] == "old"
+        assert "could not check on GitHub whether it is merged" in text
+        assert any("old pull requests" in line for line in data["unread"])
+    else:
+        assert data["waiting"] == []
+        assert ("could not check whether these briefs are closed; their unfinished tasks "
+                "are not listed: 0012") in text
+    code, output = view(capsys)
+    assert code == 1 and output["unread"] == data["unread"]
+
+
+def test_version_identifies_project_copy(env, capsys, monkeypatch):
+    root, _ = env
+    for own_copy in (True, False):
+        monkeypatch.setattr(status, "__file__", str((root if own_copy else root.parent) / "src/sousbot/status.py"))
+        data = status.collect(root)
+        expected = f"sousbot {data['version']}"
+        if own_copy:
+            expected += " (this project's own copy, not the one installed for you)"
+        assert status.render(data).splitlines()[1] == expected
+        code, text = run(capsys)
+        assert code == 0 and text.splitlines()[1] == expected
+
+
+def test_equal_closed_decision_times_use_saved_order(env, capsys):
+    root, _ = env
+    path = saved(root, state="answered")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["decisions"].extend(dict(record["decisions"][0], number=n) for n in (2, 3))
+    path.write_text(json.dumps(record), encoding="utf-8")
+    data = status.collect(root)
+    assert data["last_moved"]["detail"] == "0013-01#3: answered"
+    assert "closed decision: 0013-01#3: answered" in status.render(data)
+    code, output = view(capsys)
+    assert code == 0 and output["last_moved"] == data["last_moved"]
+
+
+@pytest.mark.parametrize("failure", ["open_list", "task_history"])
+def test_single_pr_read_failure(env, capsys, monkeypatch, failure):
+    root, fake = env
+    task(root, fake, reason="Retain readable task")
+    pr(fake)
+    original = github.gh_api
+
+    def api(endpoint, **kwargs):
+        fields = kwargs.get("fields", {})
+        if endpoint == "repos/acme/app/pulls" and (
+            (failure == "open_list" and fields.get("state") == "open") or
+            (failure == "task_history" and fields.get("head") == "acme:task/0013-a")
+        ):
+            raise github.GitHubError("single read failed")
+        return original(endpoint, **kwargs)
+
+    monkeypatch.setattr(github, "gh_api", api)
+    data = status.collect(root)
+    expected = ("could not read open pull requests on GitHub: single read failed"
+                if failure == "open_list" else "could not read task a pull requests: single read failed")
+    assert data["unread"] == [expected]
+    assert expected in status.render(data)
+    code, text = run(capsys)
+    assert code == 1 and expected in text and "Retain readable task" in text
+    code, output = view(capsys)
+    assert code == 1 and output["unread"] == [expected]
