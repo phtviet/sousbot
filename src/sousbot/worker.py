@@ -26,6 +26,8 @@ from sousbot.state import now
 
 ROLES = ("builder", "reviewer", "fixer")
 REASONING_EFFORT = {"builder": "medium", "fixer": "medium", "reviewer": "high"}
+MODEL = "gpt-6.1-sol"
+WINDOWS_SANDBOX = "elevated"
 SANDBOX = "workspace-write"
 OFFLINE_ENV = {"UV_OFFLINE": "1"}
 
@@ -118,6 +120,14 @@ class CodexWorker:
         return [
             find_executable(self.executable),
             "exec",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--disable", "plugins",
+            "--disable", "apps",
+            "--disable", "image_generation",
+            "-c", 'web_search="disabled"',
+            "-c", f'model="{MODEL}"',
+            "-c", f'windows.sandbox="{WINDOWS_SANDBOX}"',
             "--json",
             "--sandbox",
             request.sandbox,

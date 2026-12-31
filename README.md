@@ -105,7 +105,8 @@ issue or PR, including bodies and comments, into the checkpoint folder as
 copies without starting Codex.
 
 Codex runs through the worker launcher with `--sandbox read-only`, network off,
-and high reasoning effort. `--timeout SECONDS` changes the default 540-second
+and high reasoning effort. Workers ignore the owner's Codex settings and saved
+allow rules and have no account, web, plugin or image tools. `--timeout SECONDS` changes the default 540-second
 limit. Validated findings are saved as `review-codex.json` and `review-codex.md`,
 followed by one summary line with counts by priority. Failures keep events and
 stderr for diagnosis and do not produce a report. Existing reports are refused;

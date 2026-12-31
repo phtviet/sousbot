@@ -1,3 +1,4 @@
+import getpass
 import json
 from pathlib import Path
 
@@ -209,7 +210,7 @@ def test_checkpoint_copies_named_files_and_scrubbed_run(
     run.mkdir(parents=True)
     home = root / "example-home"
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    log = json.dumps({"path": str(home / "workers"), "type": "worker_run"}) + "\n"
+    log = json.dumps({"path": str(home / "workers"), "type": "worker_run", "text": f"/{getpass.getuser()}/tmp"}) + "\n"
     (run / "run-log.jsonl").write_text(log, encoding="utf-8")
     task = {"level": "stop", "base_sha": "base-sha", "round_bases": {"1": "round-sha"},
             "fix_round": 1, "pr": {"number": 23}, "reviewed_commit": "reviewed-sha",
@@ -230,6 +231,7 @@ def test_checkpoint_copies_named_files_and_scrubbed_run(
     assert checkpoint.with_name("example-tasks.json").read_bytes() == (briefs / "example-tasks.json").read_bytes()
     copied_log = checkpoint.with_name("run-log.jsonl").read_text(encoding="utf-8")
     assert json.loads(copied_log)["path"].startswith("~")
+    assert json.loads(copied_log)["text"] == f"/{getpass.getuser()}/tmp"
     excerpt = checkpoint.with_name("state-excerpt.md").read_text(encoding="utf-8")
     for value in ("t01-example", "t02-pending", "stop", "go", "base-sha", "round-sha",
                   "fix_round", "23", "reviewed-sha", "reviewed-tree", "pushed-sha", "~"):
