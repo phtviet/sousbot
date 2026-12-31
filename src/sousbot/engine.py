@@ -63,6 +63,15 @@ class DecisionError(Exception):
     """A planner decision that does not fit the task's state."""
 
 
+def _matching_paths(directory: Path, pattern: str) -> list[Path]:
+    """List matching names; only a missing directory counts as empty."""
+    try:
+        with os.scandir(directory) as entries:
+            return sorted(Path(entry.path) for entry in entries if Path(entry.name).match(pattern))
+    except FileNotFoundError:
+        return []
+
+
 def worker_runs_counted(store: RunStore) -> int:
     """Worker runs in the run log, plus finished ones still waiting for their recheck."""
     pending = sum(1 for t in store.read_state()["tasks"].values() if isinstance(t, dict) and t.get("pending_record"))
@@ -309,7 +318,7 @@ class Engine:
 
     def save_handoff(self, handoff: dict) -> str:
         self.store.ensure()
-        existing = sorted(self.store.handoffs_dir.glob(f"{self.task_id}-*.json"))
+        existing = _matching_paths(self.store.handoffs_dir, f"{self.task_id}-*.json")
         stem = f"{self.task_id}-{len(existing) + 1:02d}-{handoff['role']}"
         json_path = self.store.handoffs_dir / f"{stem}.json"
         json_path.write_text(json.dumps(handoff, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -477,7 +486,7 @@ class Engine:
             prompt += f"\n## The planner's ruling\n\n{ruling}\n"
         prompt += "\n<!-- sousbot reviewer prompt version 1 -->\n"
         self.store.ensure()
-        count = len(list(self.store.workers_dir.glob(f"{self.task_id}-reviewer-*.prompt.md")))
+        count = len(_matching_paths(self.store.workers_dir, f"{self.task_id}-reviewer-*.prompt.md"))
         (self.store.workers_dir / f"{self.task_id}-reviewer-{count + 1:02d}.prompt.md").write_text(
             prompt, encoding="utf-8")
         reviewed_commit = gitops.head_sha(self.worktree)

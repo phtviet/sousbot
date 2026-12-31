@@ -44,6 +44,36 @@ def record(repo, brief="0013"):
     return repo / ".sousbot" / "start-checks" / f"{brief}.json"
 
 
+@pytest.mark.parametrize("brief", ["0011", "0013"])
+@pytest.mark.parametrize("no_ci", [False, True])
+def test_higher_brief_requires_next_number(check_env, capsys, brief, no_ci):
+    repo, fake = check_env
+    document(fake, "0014", "Status: Done | Real use: confirmed")
+    if no_ci:
+        data = fake.state()
+        data["ci"] = {"state": "pending", "statuses": []}
+        fake.set(data)
+    assert run(brief) == 1
+    output = capsys.readouterr().err
+    assert "0015" in output and "0014" in output
+    if no_ci:
+        assert "CI on main" in output
+    assert not record(repo, brief).exists()
+
+
+def test_empty_comment_bodies_do_not_hide_boxes(check_env):
+    repo, fake = check_env
+    document(fake, "0012", "Status: Done")
+    data = fake.state()
+    data["comments"] = {"1": [{"id": 1}, {"id": 2, "body": None}, {"id": 3, "body": ""}]}
+    fake.set(data)
+    box(fake, checked=True)
+    result = startcheck.read_real_use_boxes(repo)
+    assert not result.errors
+    assert [(b["brief"], b["ticked"]) for b in result.boxes] == [("0012", True)]
+    assert run() == 0
+
+
 def test_closeout_refusal(check_env, capsys):
     repo, fake = check_env
     document(fake, "0012", "Status: Building | Real use: confirmed")
