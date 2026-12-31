@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from time import sleep
 
@@ -98,22 +99,32 @@ def codex_request(engine, state: dict, pr) -> dict | None:
                  and record.get("pr") == pr.number and record.get("head") == pr.head_sha), None)
 
 
-def find_request_comment(slug: str, number: int) -> dict | None:
-    """Recover the earliest request after the latest runner handoff, version 1."""
+def find_request_comment(comments: list[dict]) -> dict | None:
+    """Find the latest non-Codex request after the last handoff, version 2."""
     from sousbot.engine import HANDOFF_MARKER_RE
-
-    comments = github.api_list(f"repos/{slug}/issues/{number}/comments")
 
     def order(item):
         return parse_iso(item["created_at"]), int(item["id"])
 
     handoffs = [item for item in comments if HANDOFF_MARKER_RE.search(item.get("body") or "")]
     handoff = max(handoffs, key=order) if handoffs else None
-    requests = [item for item in comments if (item.get("body") or "").strip() == "@codex review"
-                and (handoff is None or
-                     ((item.get("user") or {}).get("login") ==
-                      (handoff.get("user") or {}).get("login") and order(item) > order(handoff)))]
-    return min(requests, key=order) if requests else None
+    requests = [item for item in comments
+                if (item.get("user") or {}).get("login") != BOT
+                and re.match(r"\s*@codex review(?![\w])", item.get("body") or "", re.IGNORECASE)
+                and (handoff is None or order(item) > order(handoff))]
+    return max(requests, key=order) if requests else None
+
+
+def latest_codex_request(engine, state: dict, pr, comments: list[dict]) -> dict | None:
+    """Combine recorded and visible requests without writing, version 1."""
+    request = codex_request(engine, state, pr)
+    found = find_request_comment(comments)
+    if found and (not request or (parse_iso(found["created_at"]), int(found["id"])) >
+                  (parse_iso(request["at"]), int(request.get("comment_id", 0)))):
+        return {"type": "codex_request", "task": engine.task_id, "pr": pr.number,
+                "head": pr.head_sha, "comment_id": int(found["id"]), "source": "found",
+                "at": found["created_at"]}
+    return request
 
 
 def record_codex_request(engine, pr, comment: dict, source: str) -> dict:
@@ -144,7 +155,7 @@ def codex_evidence(engine, state: dict, slug: str, pr, age: float, *, mutate=Fal
     closed = (settle_codex_findings(slug, number, state.get("codex_accepted") or [], threads)
               if mutate else {int(i["comment_id"]) for i in state.get("codex_accepted") or []}
               | {cid for thread in threads if thread.resolved for cid in thread.comment_ids})
-    request = codex_request(engine, state, pr)
+    request = latest_codex_request(engine, state, pr, comments)
     if request:
         age = (now() - parse_iso(request["at"])).total_seconds()
     review = review_state(comments, reactions, inline, pr.head_sha,
@@ -191,15 +202,13 @@ def step_merge(engine, state: dict) -> None:
             stop(reason)
         return
     age = (now() - parse_iso(state["pushed_at"])).total_seconds()
-    request = codex_request(engine, state, pr)
-    if not request:
-        found = find_request_comment(slug, number)
-        if found:
-            request = record_codex_request(engine, pr, found, "found")
+    review, comments, inline, closed = codex_evidence(engine, state, slug, pr, age, mutate=True)
+    request = latest_codex_request(engine, state, pr, comments)
     if request and state.get("codex_request") != request:
+        if request.get("source") == "found" and request not in engine.store.read_log():
+            engine.store.append_log(request)
         engine.update(codex_request=request, codex_started_sha=None)
         state = engine.state()
-    review, comments, inline, closed = codex_evidence(engine, state, slug, pr, age, mutate=True)
     if not request and review.status in ("absent", "failed", "timeout"):
         comment = github.post_comment(slug, number, "@codex review")
         request = record_codex_request(engine, pr, comment, "posted")
@@ -207,7 +216,7 @@ def step_merge(engine, state: dict) -> None:
     if review.started:
         engine.update(codex_started_sha=pr.head_sha)
     if review.status == "clean":
-        settled = any(item.get("commit_id") == pr.head_sha and item.get("id") in closed
+        settled = any(item.get("original_commit_id") == pr.head_sha and item.get("id") in closed
                       and (item.get("user") or {}).get("login") == BOT for item in inline)
         codex_note = "findings settled" if settled else "reviewed the latest commit"
     elif review.status == "absent":

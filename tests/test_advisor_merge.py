@@ -434,3 +434,43 @@ def test_manual_merge_after_attempt_is_not_advisor_merge(eligible, fake_gh, monk
     assert engine.store.read_log() == before
     assert engine.state()["status"] == "stopped"
     assert all(c["method"] == "GET" for c in fake_gh.calls())
+
+
+@pytest.mark.parametrize("way", ["older_thumbs", "moved_inline", "earlier_same_commit"])
+def test_advisor_stale_review_never_merges(eligible, fake_gh, unsafe_review_payload, way):
+    payload = unsafe_review_payload(way, iso(merge.now()))
+    data = fake_gh.state()
+    data["comments"]["1"] = payload["comments"]
+    data["review_comments"] = payload["inline"]
+    data["reactions"] = payload["reactions"]
+    fake_gh.set(data)
+    before = eligible[0].store.state_path.read_bytes()
+    with pytest.raises(advise.AdviseError, match="Codex"):
+        run(eligible)
+    assert eligible[0].store.state_path.read_bytes() == before
+    assert not any(c["path"].endswith("/merge") for c in fake_gh.calls())
+
+
+@pytest.mark.parametrize("completion", ["none", "open", "clean"])
+def test_advisor_sees_manual_request_after_runner_stops(eligible, fake_gh, completion):
+    from datetime import timedelta
+    from test_merge import issue_comment
+    at = merge.now() - timedelta(minutes=1)
+    engine = eligible[0]
+    data = fake_gh.state()
+    data["comments"]["1"] = [
+        issue_comment(10, iso(at - timedelta(seconds=1)), "<!-- sousbot-handoff:run/reviewer -->"),
+        issue_comment(20, iso(at), "@codex review please", "other")]
+    if completion != "none":
+        data["comments"]["1"].append(dict(marker(unresolved=completion == "open"),
+                                          updated_at=iso(at + timedelta(seconds=1))))
+    fake_gh.set(data)
+    if completion == "clean":
+        run(eligible)
+        assert engine.state()["status"] == "done"
+    else:
+        with pytest.raises(advise.AdviseError, match="Codex"):
+            run(eligible)
+        assert not any(c["path"].endswith("/merge") for c in fake_gh.calls())
+    assert not engine.state().get("codex_request")
+    assert not any(r["type"] == "codex_request" for r in engine.store.read_log())

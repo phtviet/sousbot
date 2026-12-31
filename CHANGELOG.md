@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.52 - 2026-12-31
+
+- Count only completed Codex status comments for the final commit as a review.
+- Discover the latest review request on both merge routes and wait when a
+  requested review reports findings whose full arrival cannot be established.
+- Add deterministic review event orders and strengthen merge timing tests.
+
 ## 0.1.51 - 2026-12-31
 
 - Workers ignore user settings and saved allow rules, disable account, web,

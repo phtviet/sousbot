@@ -101,7 +101,8 @@ def test_marker_requires_current_completed_review(sha, status, expected):
 
 
 def finding(comment_id=42, sha="head", priority="P1"):
-    return {"id": comment_id, "commit_id": sha, "body": f"[{priority}] Fix this", "user": {"login": BOT},
+    # R14: these findings originated on this commit, rather than moving there.
+    return {"id": comment_id, "commit_id": sha, "original_commit_id": sha, "body": f"[{priority}] Fix this", "user": {"login": BOT},
             "path": "x.py", "line": 2}
 
 
@@ -136,8 +137,9 @@ def test_open_finding_blocks_whatever_the_marker_flag(unresolved):
 
 
 def test_closed_findings_do_not_block_without_a_marker():
+    # R12/R15 deliberately replace the old inline/emoji completion rule.
     thumbs = [{"content": "+1", "user": {"login": BOT}}]
-    assert review_state([], thumbs, [finding()], "head", 601, closed_ids={42}).status == "clean"
+    assert review_state([], thumbs, [finding()], "head", 601, closed_ids={42}).status == "absent"
     assert review_state([], thumbs, [finding()], "head", 601).status == "findings"
 
 
@@ -146,9 +148,10 @@ def test_closed_findings_do_not_block_without_a_marker():
     (1799, [{"content": "eyes", "user": {"login": BOT}}], "waiting"),
     (1800, [{"content": "eyes", "user": {"login": BOT}}], "timeout"),
     (601, [{"content": "eyes", "user": {"login": "someone"}}], "absent"),
-    (1, [{"content": "+1", "user": {"login": BOT}}], "clean"),
+    (1, [{"content": "+1", "user": {"login": BOT}}], "waiting"),
 ])
 def test_fallback_deadlines(age, reactions, expected):
+    # R12/R15 deliberately replace the old inline/emoji completion rule.
     assert review_state([], reactions, [], "head", age).status == expected
 
 
@@ -161,9 +164,10 @@ def test_marker_wins_over_thumbs_up_and_other_authors():
 
 
 def test_stale_marker_does_not_disable_current_emoji_fallback():
+    # R12/R15 deliberately replace the old inline/emoji completion rule.
     thumbs = [{"content": "+1", "user": {"login": BOT}, "created_at": "2026-12-02T00:00:01Z"}]
     assert review_state([marker("old")], thumbs, [], "head", 601,
-                        pushed_at="2026-12-02T00:00:00Z").status == "clean"
+                        pushed_at="2026-12-02T00:00:00Z").status == "absent"
 
 
 @pytest.mark.parametrize("status", ["completed", "running", "failed"])
@@ -213,9 +217,10 @@ def test_old_failed_review_cannot_fail_current_completed_review():
 
 
 def test_settled_legacy_findings_complete_the_review():
+    # R12/R15 deliberately replace the old inline/emoji completion rule.
     # No marker and no thumbs up: Codex delivered its findings and all are settled.
     result = review_state([], [], [finding()], "head", 1, eyes_seen=True, closed_ids={42})
-    assert result.status == "clean"
+    assert result.status == "waiting"
     # An unsettled one still blocks.
     assert review_state([], [], [finding()], "head", 1, eyes_seen=True).status == "findings"
 
@@ -258,12 +263,13 @@ def test_new_failure_after_request_has_specific_reason():
 @pytest.mark.parametrize("evidence", ["comment", "thumbs", "eyes"])
 @pytest.mark.parametrize("timestamp", [BEFORE, REQUEST, AFTER, None])
 def test_requested_review_filters_start_and_completion_evidence(evidence, timestamp):
+    # R12/R15 deliberately replace the old inline/emoji completion rule.
     item = {"user": {"login": BOT}, "created_at": timestamp}
     inline = [dict(item, **finding(priority="P2"))] if evidence == "comment" else []
     reactions = [dict(item, content="+1" if evidence == "thumbs" else "eyes")] if not inline else []
     result = review_state([], reactions, inline, "head", 601, requested_at=REQUEST)
-    assert result.status == ("clean" if timestamp == AFTER and evidence != "eyes" else "waiting")
-    assert result.started == (timestamp == AFTER and evidence == "eyes")
+    assert result.status == "waiting"
+    assert result.started == (evidence == "eyes")
 
 
 def test_request_preserves_earlier_unresolved_findings_until_settled():
@@ -278,10 +284,11 @@ def test_request_preserves_earlier_unresolved_findings_until_settled():
 
 
 def test_new_completed_marker_can_report_earlier_settled_findings():
+    # R12/R15 deliberately replace the old inline/emoji completion rule.
     completed = dict(marker(unresolved=True), updated_at=AFTER)
     old_finding = dict(finding(), created_at=BEFORE)
     assert review_state([completed], [], [old_finding], "head", 1,
-                        requested_at=REQUEST, closed_ids={42}).status == "clean"
+                        requested_at=REQUEST, closed_ids={42}).status == "waiting"
     # Without a new completion signal, the old settled comment is not a review.
     assert review_state([], [], [old_finding], "head", 1,
                         requested_at=REQUEST, closed_ids={42}).status == "waiting"
@@ -291,6 +298,7 @@ def test_new_completed_marker_can_report_earlier_settled_findings():
 @pytest.mark.parametrize("offset", [-600, 600])
 @pytest.mark.parametrize("evidence", ["marker", "inline", "reaction"])
 def test_request_evidence_uses_github_times_with_machine_clock_offset(offset, evidence):
+    # R12/R15 deliberately replace the old inline/emoji completion rule.
     from datetime import timedelta
     from sousbot.state import parse_iso
 
@@ -309,7 +317,8 @@ def test_request_evidence_uses_github_times_with_machine_clock_offset(offset, ev
             [inline_after if later else inline_before] if evidence == "inline" else [],
             "head", age, requested_at=REQUEST,
             pushed_at="2026-12-21T00:30:00Z")
-    assert check(True, (machine - requested).total_seconds()).status == "clean"
+    assert check(True, (machine - requested).total_seconds()).status == (
+        "clean" if evidence == "marker" else "waiting")
     assert check(False, (machine - requested).total_seconds()).status == "waiting"
     assert check(False, 1799).status == "waiting"
     assert check(False, 1800).status == "timeout"
@@ -318,3 +327,31 @@ def test_request_evidence_uses_github_times_with_machine_clock_offset(offset, ev
     old_p1 = dict(finding(), created_at=BEFORE)
     result = review_state([after], [], [old_p1], "head", offset, requested_at=REQUEST)
     assert result.status == "findings"
+
+
+@pytest.mark.parametrize("way", ["older_thumbs", "moved_inline", "earlier_same_commit"])
+def test_three_stale_review_routes_are_not_clean(unsafe_review_payload, way):
+    payload = unsafe_review_payload(way, REQUEST)
+    result = review_state(payload["comments"], payload["reactions"], payload["inline"],
+                          "head", 1, requested_at=REQUEST if way == "earlier_same_commit" else None)
+    assert result.status != "clean"
+
+
+def test_moved_comment_is_not_final_commit_visibility():
+    moved = dict(finding(priority="P2"), original_commit_id="old")
+    result = review_state([marker(unresolved=True)], [], [moved], "head", 1)
+    assert result.status == "waiting"
+    # Visibility uses original_commit_id, but an open serious thread uses commit_id.
+    moved["body"] = "[P1] Still open"
+    assert review_state([marker()], [], [moved], "head", 1).status == "findings"
+
+
+@pytest.mark.parametrize("offset", [-600, 600])
+def test_local_push_time_never_filters_eyes_or_completion(offset):
+    from datetime import timedelta
+    from sousbot.state import iso, parse_iso
+    pushed = iso(parse_iso(REQUEST) + timedelta(seconds=offset))
+    eyes = [{"user": {"login": BOT}, "content": "eyes", "created_at": BEFORE}]
+    assert review_state([], eyes, [], "head", 601, pushed_at=pushed).status == "waiting"
+    assert review_state([], eyes, [], "head", 1800, pushed_at=pushed).status == "timeout"
+    assert review_state([marker()], eyes, [], "head", offset, pushed_at=pushed).status == "clean"

@@ -27,8 +27,14 @@ def origin(project: Path) -> Path:
     return Path(git(project, "remote", "get-url", "origin"))
 
 
-def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_gh) -> None:
-    # R4: previously relied on a go task getting no request.
+@pytest.mark.parametrize("clock_shift", [-2, 2])
+def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_gh, monkeypatch, clock_shift) -> None:
+    # R16: use passed CI so the test clock cannot make CI win the timeout race.
+    from datetime import timedelta
+    from sousbot import github, merge
+    clock = merge.now
+    monkeypatch.setattr(merge, "now", lambda: clock() + timedelta(seconds=clock_shift))
+    monkeypatch.setattr(github, "ci_state", lambda *args: ("passed", ""))
     fake_codex.set({"builder": [PASS], "reviewer": [{}]})
     main_before = git(origin(project), "rev-parse", "main")
     state = run(project)
@@ -36,7 +42,7 @@ def test_review_passed_pushes_and_opens_the_pr(project: Path, fake_codex, fake_g
     assert state["status"] == "stopped" and state["step"] == "pr_open"
     assert state["reason"] == (
         "no Codex review after a request; ready for your review; "
-        f"{state['pr']['url']}; CI: pending; Codex: no Codex review after a request")
+        f"{state['pr']['url']}; CI: passed; Codex: no Codex review after a request")
     assert state["pr"] == {"number": 1, "url": "https://github.com/acme/app/pull/1"}
 
     pushed = git(origin(project), "rev-parse", "task/0001-a")
