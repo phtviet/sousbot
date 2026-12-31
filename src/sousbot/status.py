@@ -307,7 +307,8 @@ def collect(root: Path) -> dict:
             entry["brief"] = brief
         else:
             data["tasks"].append(entry)
-        if not merged and (pr or entry["status"] in ("stopped", "failed", "needs_planner")):
+        alive_wait = result.get("status") == "running" and result.get("usage_limit")
+        if not merged and not alive_wait and (pr or entry["status"] in ("stopped", "failed", "needs_planner")):
             entry["next_actor"] = _actor(root, brief, definition, local, result, pr, unread)
             if older and not history_read:
                 entry["next_actor"] += "; could not check on GitHub whether it is merged"
@@ -457,6 +458,8 @@ def _entry(item: dict) -> str:
         return f"PR #{pr['number']}: {pr.get('title', '')} {pr.get('html_url', '')}" + (" from a fork" if item["from_fork"] else "")
     if kind == "task":
         text = f"{item['task']} [{item['level']}]: {item['status']}"
+        if item.get("usage_limit"):
+            text += "; " + taskcmd.usage_limit_text(item["usage_limit"])
         if item.get("brief"):
             text = f"brief {item['brief']}; " + text
         for key in ("step", "local_status", "brake", "reason", "error", "next_actor"):

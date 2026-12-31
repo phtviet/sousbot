@@ -278,6 +278,9 @@ def _start_claimed(
         return Outcome(1, f"refused: {reason}")
 
     if local is not None and fresh:
+        waiting = local.get("usage_limit")
+        if waiting and parse_iso(waiting["until"]) > now():
+            return Outcome(1, "refused: " + usage_limit_text(waiting))
         if pr_state == "open":
             return Outcome(1, f"refused: --fresh would abandon the open PR {pr.url}")
         if local.get("status") == RUNNING and pid_alive(local.get("pid")):
@@ -566,7 +569,7 @@ def report(task_id: str, state: dict | None) -> dict:
         "elapsed_s": round(_elapsed(state)),
     }
     if status == RUNNING:
-        if state.get("pid") and not pid_alive(state.get("pid")):
+        if (state.get("pid") or state.get("usage_limit")) and not pid_alive(state.get("pid")):
             result["status"] = FAILED
             result["error"] = (
                 f"the runner process ended during step {state.get('step')}; "
@@ -581,6 +584,8 @@ def report(task_id: str, state: dict | None) -> dict:
         result["brake"] = state.get("brake")
     elif status == FAILED:
         result["error"] = state.get("error")
+    if result["status"] == RUNNING and state.get("usage_limit"):
+        result["usage_limit"] = dict(state["usage_limit"])
     if state.get("pr"):
         result["pr"] = state["pr"]
     return result
@@ -608,6 +613,11 @@ def wait_task(repo_root: Path, task_id: str, timeout_s: float = WAIT_DEFAULT_S) 
     return result
 
 
+def usage_limit_text(waiting: dict) -> str:
+    local = parse_iso(waiting["until"]).astimezone().strftime("%Y-%m-%d %H:%M")
+    return f"waiting for a usage limit until {local}; retry {waiting['retry']} of 2"
+
+
 def format_report(result: dict) -> str:
     lines = [f"{result['task']}: {result['status']}"]
     if result.get("step"):
@@ -615,6 +625,8 @@ def format_report(result: dict) -> str:
             f"step: {result['step']}, fix round {result.get('fix_round', 0)}, "
             f"level {result.get('level')}, elapsed {_duration(result.get('elapsed_s', 0))}"
         )
+    if result.get("usage_limit"):
+        lines.append(usage_limit_text(result["usage_limit"]))
     act = result.get("activity")
     if act:
         if act.get("worker"):

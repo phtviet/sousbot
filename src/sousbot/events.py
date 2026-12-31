@@ -31,6 +31,7 @@ class EventSummary:
     output_tokens: int = 0
     last_message: str | None = None
     errors: list[str] = field(default_factory=list)
+    turn_failures: list[str] = field(default_factory=list)
     event_count: int = 0
     last_event_type: str | None = None
     thread_id: str | None = None
@@ -81,7 +82,7 @@ def parse_events(lines: Iterable[str]) -> EventSummary:
         elif kind == "turn.failed":
             error = event.get("error") or {}
             message = error.get("message") if isinstance(error, dict) else str(error)
-            summary.errors.append(str(message or "turn failed"))
+            summary.turn_failures.append(str(message or "turn failed"))
         elif kind == "error":
             summary.errors.append(str(event.get("message") or "error"))
         elif kind in ("item.started", "item.updated", "item.completed"):
