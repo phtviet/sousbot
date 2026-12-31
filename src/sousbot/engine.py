@@ -25,9 +25,11 @@ from sousbot.brakes import (
     BRAKE_BUDGET,
     BRAKE_FIX_ROUNDS,
     BRAKE_STOP_FILE,
+    BRAKE_USAGE_LIMIT,
     budget_reason,
     fix_round_reason,
     stop_file_reason,
+    usage_limit_wait,
 )
 from sousbot.events import parse_events_file
 from sousbot.github import GitHubError
@@ -160,6 +162,14 @@ class Engine:
             if reason:
                 self.stop(reason, brake=BRAKE_STOP_FILE, resume_step=step)
                 continue
+            waiting = state.get("usage_limit")
+            if waiting:
+                remaining = (parse_iso(waiting["until"]) - now()).total_seconds()
+                if remaining > 0:
+                    time.sleep(min(5, remaining))
+                    continue
+                self.update(usage_limit=None)
+                state = self.state()
             handler = self.handlers.get(step)
             advanced = True
             if handler is None:
@@ -226,6 +236,31 @@ class Engine:
             self.update(needs={**needs, **exc.detail})
             return None
         self.update(worker_pid=None)
+        if result.usage_limit is not None:
+            limit = result.usage_limit
+            self.store.append_log(worker_run_record(
+                role=role, task=self.task_id, start=result.start, end=result.end,
+                turns=result.events.turns, input_tokens=result.events.input_tokens,
+                output_tokens=result.events.output_tokens, exit="usage limit",
+                verified="n/a" if role == "reviewer" else "no",
+                planned_files=self.task.files, actual_files=self.actual_files(state)))
+            gitops.discard_changes(self.worktree)
+            retries = int(state.get("usage_limit_retries", 0))
+            self.update(attempt=attempt - 1, worker=None, usage_limit_retries=retries + 1)
+            detail = "usage limit: " + limit.message
+            if limit.reset is not None:
+                detail += f" (reset {iso(limit.reset)})"
+            reason = budget_reason(worker_runs_counted(self.store), self.tasks.worker_run_budget)
+            if reason:
+                self.stop(reason + "; " + detail, brake=BRAKE_BUDGET, resume_step=state["step"],
+                          usage_limit=None)
+                return None
+            until = usage_limit_wait(limit.reset, result.end, now(), retries)
+            if until is None:
+                self.stop(detail, brake=BRAKE_USAGE_LIMIT, resume_step=state["step"], usage_limit=None)
+            else:
+                self.update(usage_limit={"until": iso(until), "retry": retries + 1})
+            return None
         output, errors, retry = check_handoff(result.last_message, attempt)
         if output is not None and (result.timed_out or result.exit_code != 0):
             # A handoff from a run that failed is not trusted, however valid it looks.
@@ -967,13 +1002,14 @@ def _settle_codex_findings(state: dict, findings: list[dict], kind: str, decisio
 
 
 def resume_after_brake(store: RunStore, task_id: str) -> dict:
-    """Carry on a task that a budget or STOP-file brake stopped, from the same step."""
+    """Carry on a task stopped by a resumable brake, from the same step."""
     state = store.task_state(task_id)
     if state is None or state.get("status") != STOPPED or not state.get("resume_step"):
         raise DecisionError(f"task {task_id} has no brake to resume from")
     return store.update_task(
         task_id, status=RUNNING, step=state["resume_step"], resume_step=None, brake=None,
         reason=None, runner=None,
+        **({"usage_limit_retries": 0} if state.get("brake") == BRAKE_USAGE_LIMIT else {}),
     )
 
 

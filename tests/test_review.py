@@ -197,6 +197,23 @@ def test_default_timeout():
     assert build_parser().parse_args(["review", "checkpoint.md"]).timeout == 540
 
 
+@pytest.mark.parametrize("time", ["Try again later.", "Try again at Dec 30th, 2027 4:15 AM."])
+def test_review_names_limit_without_waiting(checkpoint, review_gh, fake_codex, capsys, time, monkeypatch):
+    from sousbot.worker import CodexWorker
+    def fast_init(self):
+        self.executable = "codex"
+        self.poll_seconds = 0
+    monkeypatch.setattr(CodexWorker, "__init__", fast_init)
+    message = "Quota exceeded " + time
+    fake_codex.set({"reviewer": [{"exit_code": 1, "events": [
+        {"type": "turn.failed", "error": {"message": message}}]}]})
+    assert invoke(checkpoint) == 1
+    output = capsys.readouterr().out
+    assert "usage limit" in output and message in output
+    assert "waiting" not in output
+    assert len(fake_codex.calls()) == 1
+
+
 @pytest.mark.parametrize("prepare_only", [False, True])
 def test_checkpoint_copies_named_files_and_scrubbed_run(
     checkpoint, review_gh, fake_codex, monkeypatch, prepare_only,

@@ -221,7 +221,13 @@ def review_checkpoint(checkpoint: Path, *, prepare_only: bool = False, timeout: 
                 )
                 result = CodexWorker().run(request)
                 if result.timed_out or result.exit_code != 0:
-                    print(f"review failed: Codex {result.exit_text}; see {result.stderr_path}")
+                    detail = ""
+                    if result.usage_limit is not None:
+                        limit = result.usage_limit
+                        detail = f"; usage limit: {limit.message}"
+                        if limit.reset is not None:
+                            detail += f" (reset {limit.reset.isoformat()})"
+                    print(f"review failed: Codex {result.exit_text}{detail}; see {result.stderr_path}")
                     return 1
                 try:
                     data = _report(result.last_message)

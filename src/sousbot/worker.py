@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Protocol
 
+from sousbot.codex_limit import UsageLimit, read_limit
 from sousbot.events import EventSummary, parse_events_file
 from sousbot.handoff import WORKER_OUTPUT_SCHEMA
 from sousbot.proctree import kill_tree, start_process
@@ -73,6 +74,7 @@ class WorkerResult:
     last_message: str | None
     events_path: Path
     stderr_path: Path
+    usage_limit: UsageLimit | None = None
 
     @property
     def exit_text(self) -> str:
@@ -206,4 +208,5 @@ class CodexWorker:
             last_message=last_message,
             events_path=request.events_path,
             stderr_path=request.stderr_path,
+            usage_limit=read_limit(summary.turn_failures, end) if timed_out or process.returncode != 0 else None,
         )

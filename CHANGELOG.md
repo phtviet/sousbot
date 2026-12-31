@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.53 - 2026-12-31
+
+- Recognise usage limits from failed turns and read local reset times, rejecting
+  ambiguous, skipped and stale times.
+- Preserve committed work and wait for bounded retries across runner restarts,
+  checking STOP files every five seconds and keeping worker-run counts accurate.
+- Show saved waits in task wait and status, and name limits in checkpoint reviews.
+
 ## 0.1.52 - 2026-12-31
 
 - Count only completed Codex status comments for the final commit as a review.

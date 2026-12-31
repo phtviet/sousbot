@@ -59,7 +59,8 @@ def test_errors_and_junk_lines() -> None:
         json.dumps({"type": "turn.failed", "error": {"message": "usage limit reached"}}),
         json.dumps({"type": "item.completed", "item": "not an object"}),
     ])
-    assert summary.errors == ["stream disconnected", "usage limit reached"]
+    assert summary.errors == ["stream disconnected"]
+    assert summary.turn_failures == ["usage limit reached"]
     assert summary.event_count == 3
 
 

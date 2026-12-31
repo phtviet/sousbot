@@ -11,6 +11,7 @@ A response may hold:
   "output":    the final JSON object (default: a done handoff)
   "raw_output": the final message as text, used instead of "output"
   "exit_code": the process exit code (default 0)
+  "events":    extra JSON events, including turn.failed and error
   "sleep":     seconds to wait before finishing
   "silent":    true to print no events at all
 
@@ -119,6 +120,8 @@ def run_exec(args: list) -> int:
     else:
         text = json.dumps(dict(DEFAULT_OUTPUT, **response.get("output", {})))
     emit({"type": "item.completed", "item": {"id": "m", "type": "agent_message", "text": text}})
+    for event in response.get("events", []):
+        emit(event)
     emit({"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 10, "output_tokens": 20}})
     last = option(args, "--output-last-message", "-o")
     if last:
