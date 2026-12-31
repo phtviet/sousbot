@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.50 - 2026-12-31
+
+- Show merged tasks with their pull request and without stale local review details.
+- Distinguish approved task lists on main from drafts on this computer, and show
+  unfinished tasks from other briefs with the limits of the available evidence.
+- Explain an empty waiting list, identify the project's own running copy, and use
+  saved order to settle equal event times in the status view.
+
 ## 0.1.49 - 2026-12-31
 
 - Plan brief 0014, the first half of the guards: the review of the final commit, what a

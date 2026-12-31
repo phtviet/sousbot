@@ -116,6 +116,7 @@ def collect(root: Path) -> dict:
     data = dict(format=1, project=None, version=version("sousbot"), brief=None,
                 last_moved=None, waiting=[], put_off=[], withdrawn=[], tasks=[],
                 real_use=[], start_checks=[], next=None, notes=[], unread=[])
+    data["project_copy"] = Path(__file__).resolve().is_relative_to(root.resolve())
     unread, notes = data["unread"], data["notes"]
     try:
         data["project"] = github.repo_slug(root)
@@ -207,16 +208,19 @@ def collect(root: Path) -> dict:
     if current:
         path = f"docs/briefs/{current}-tasks.json"
         text = None
+        main_read = False
         if slug:
             try:
                 text = github.main_file(slug, path)
+                main_read = True
             except github.GitHubError as exc:
                 unread.append(f"could not read {path} on main: {exc}")
         try:
-            if text is None:
+            if not main_read:
                 try:
                     (root / path).stat()
                     text = (root / path).read_text(encoding="utf-8")
+                    notes.append("Tasks come from a draft on this computer.")
                 except FileNotFoundError:
                     pass
             if text is not None:
@@ -233,14 +237,32 @@ def collect(root: Path) -> dict:
         task_defs.extend({"id": key, "level": local.get("level", "unknown")}
                          for key, local in runs.get(current, {}).items() if key not in known)
     used_prs, merged_ids = set(), set()
-    for definition in task_defs:
+    definitions = [(current, definition) for definition in task_defs]
+    definitions.extend((brief, {"id": key, "level": local.get("level", "unknown")})
+                       for brief, tasks in runs.items() if brief != current
+                       and not (brief in statuses and statuses[brief].closed)
+                       for key, local in tasks.items())
+    unchecked_briefs = set()
+    for brief, definition in definitions:
         task_id = definition["id"]
-        branch = f"task/{current}-{task_id}"
-        local = runs.get(current, {}).get(task_id, {})
+        older = brief != current
+        branch = f"task/{brief}-{task_id}"
+        local = runs.get(brief, {}).get(task_id, {})
+        try:
+            result = taskcmd.report(task_id, local) if local else {"status": "not started"}
+        except (OSError, ValueError, TypeError) as exc:
+            unread.append(f"could not read task {task_id} run activity: {exc}")
+            result = dict(local)
+        if older:
+            if result.get("status") not in ("stopped", "failed", "needs_planner"):
+                continue
+            if not listing_read or (brief in statuses and statuses[brief].errors):
+                unchecked_briefs.add(brief)
+                continue
         matching = [p for p in open_prs if p.get("head", {}).get("ref") == branch
                     and (p.get("head", {}).get("repo") or {}).get("full_name") == slug]
         pr = matching[0] if matching else None
-        merged = False
+        merged = None
         history_read = False
         if slug:
             try:
@@ -251,41 +273,48 @@ def collect(root: Path) -> dict:
                         "per_page": "100", "page": str(page)})
                     if not isinstance(history, list):
                         raise github.GitHubError("expected pull request list")
-                    merged |= any(p.get("merged_at") and p.get("base", {}).get("ref") == "main"
-                                  and p.get("head", {}).get("ref") == branch
-                                  and (p.get("head", {}).get("repo") or {}).get("full_name") == slug
-                                  for p in history)
+                    merged = next((p for p in history if p.get("merged_at")
+                                   and p.get("base", {}).get("ref") == "main"
+                                   and p.get("head", {}).get("ref") == branch
+                                   and (p.get("head", {}).get("repo") or {}).get("full_name") == slug), merged)
                     if len(history) < 100:
                         break
                     page += 1
                 history_read = True
             except github.GitHubError as exc:
                 unread.append(f"could not read task {task_id} pull requests: {exc}")
-        try:
-            result = taskcmd.report(task_id, local) if local else {"status": "not started"}
-        except (OSError, ValueError, TypeError) as exc:
-            unread.append(f"could not read task {task_id} run activity: {exc}")
-            result = dict(local)
+        if merged and pr:
+            used_prs.add(pr["number"])
+        if older and (merged or pr):
+            continue
         level = local.get("level")
         entry = dict(result, kind="task", task=task_id,
                      level=level if level in ("go", "stop") else definition["level"])
         if local.get("needs"):
             entry["needs"] = local["needs"]
         if merged:
-            entry["status"] = "merged"
+            entry = dict(kind="task", task=task_id, level=entry["level"], status="merged", pr=merged)
             merged_ids.add(task_id)
         elif result.get("status") in ("done", "merged") and (pr or history_read):
             entry["local_status"] = result["status"]
             entry["status"] = "open" if pr else "no PR found"
         elif pr:
             entry["status"] = result.get("status") if local else "open"
-        if pr:
+        if pr and not merged:
             entry["pr"] = pr
             used_prs.add(pr["number"])
-        data["tasks"].append(entry)
+        if older:
+            entry["brief"] = brief
+        else:
+            data["tasks"].append(entry)
         if not merged and (pr or entry["status"] in ("stopped", "failed", "needs_planner")):
-            entry["next_actor"] = _actor(root, current, definition, local, result, pr, unread)
+            entry["next_actor"] = _actor(root, brief, definition, local, result, pr, unread)
+            if older and not history_read:
+                entry["next_actor"] += "; could not check on GitHub whether it is merged"
             data["waiting"].append(dict(entry))
+    if unchecked_briefs:
+        unread.append("could not check whether these briefs are closed; their unfinished tasks "
+                      "are not listed: " + ", ".join(sorted(unchecked_briefs)))
     if current and task_defs and len(merged_ids) == len(task_defs):
         notes.append("All tasks merged; the close-out comes next.")
     for pr in open_prs:
@@ -317,7 +346,8 @@ def collect(root: Path) -> dict:
                     item["due"] = f"put off to brief {decision['to']}, which has come"
                 task_id = round_.get("task")
                 joined = next((e for e in data["waiting"] if e.get("kind") == "task"
-                               and e.get("task") == task_id and round_["brief"] == current), None)
+                               and e.get("task") == task_id
+                               and round_["brief"] == e.get("brief", current)), None)
                 if joined is not None:
                     joined.setdefault("decisions", []).append(item)
                 else:
@@ -408,7 +438,7 @@ def _last_moved(root, brief, rounds, records, runs, data):
         except (OSError, UnicodeError) as exc:
             data["unread"].append(f"could not read brief {brief} run-log.jsonl: {exc}")
     if events:
-        data["last_moved"] = max(events, key=lambda event: event[0])[1]
+        data["last_moved"] = max(reversed(events), key=lambda event: event[0])[1]
 
 
 def _entry(item: dict) -> str:
@@ -427,6 +457,8 @@ def _entry(item: dict) -> str:
         return f"PR #{pr['number']}: {pr.get('title', '')} {pr.get('html_url', '')}" + (" from a fork" if item["from_fork"] else "")
     if kind == "task":
         text = f"{item['task']} [{item['level']}]: {item['status']}"
+        if item.get("brief"):
+            text = f"brief {item['brief']}; " + text
         for key in ("step", "local_status", "brake", "reason", "error", "next_actor"):
             if item.get(key):
                 text += f"; {key}: {item[key]}"
@@ -450,7 +482,8 @@ def _entry(item: dict) -> str:
 
 
 def render(data: dict) -> str:
-    lines = [f"Project: {data['project'] or 'unknown'}", f"sousbot {data['version']}",
+    copy = " (this project's own copy, not the one installed for you)" if data.get("project_copy") else ""
+    lines = [f"Project: {data['project'] or 'unknown'}", f"sousbot {data['version']}{copy}",
              f"Brief: {data['brief'] or 'between briefs'}", *data["notes"]]
     if data["last_moved"]:
         moved = data["last_moved"]
@@ -461,8 +494,15 @@ def render(data: dict) -> str:
         lines.append(f"When the run last moved: {moved['at']}; brief {moved['brief']}; {moved['source']}: {detail}")
     lines.append("Waiting for you")
     lines.extend(_entry(item) for item in data["waiting"])
+    if not data["waiting"]:
+        text = ("Found nothing in the saved questions, tasks and pull requests it could read. "
+                "A question asked only in a chat does not show here.")
+        if data["real_use"]:
+            text += " Open real-use boxes are listed below."
+        lines.append(text)
     lines.append("Tasks")
-    waiting_ids = {item.get("task") for item in data["waiting"] if item.get("kind") == "task"}
+    waiting_ids = {item.get("task") for item in data["waiting"] if item.get("kind") == "task"
+                   and "brief" not in item}
     lines.extend(_entry(item) for item in data["tasks"] if item["task"] not in waiting_ids)
     lines.extend("Put off: " + _entry(item) for item in data["put_off"])
     # The selected brief is current, or the last closed brief between briefs.
