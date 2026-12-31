@@ -90,7 +90,8 @@ def test_recording_codex_comments_preserves_merge_decision(merge_engine, fake_gh
 
     data = fake_gh.state()
     data["comments"]["1"] = [marker(unresolved=True)]
-    data["review_comments"] = [inline_comment(priority=priority)]
+    # R14: this fixture represents findings originally made on the head.
+    data["review_comments"] = [dict(inline_comment(priority=priority), original_commit_id="head")]
     fake_gh.set(data)
     monkeypatch.setattr(merge, "remove_worktree", lambda engine: [])
     state = merge_engine.run()
@@ -330,25 +331,24 @@ def test_completed_review_merges_without_no_review_note(merge_engine, fake_gh, m
 
 
 def test_eyes_seen_is_remembered_when_reaction_disappears(merge_engine, fake_gh, monkeypatch):
-    # R4/R7: previously relied on a go task getting no request.
+    # R16: poll after eyes disappear before either deadline can expire.
     from sousbot import merge
     current = merge.now()
     monkeypatch.setattr(merge, "now", lambda: current)
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
     data = fake_gh.state()
     data["reactions"] = [{"content": "eyes", "user": {"login": BOT}}]
     fake_gh.set(data)
-    def finish_wait(_):
-        nonlocal current
-        current += timedelta(seconds=1801)
-        data = fake_gh.state()
-        data["reactions"] = []
-        fake_gh.set(data)
-        merge_engine.update(pushed_at=iso(merge.now() - timedelta(seconds=1801)))
-    monkeypatch.setattr(merge, "sleep", finish_wait)
-    state = merge_engine.run()
-    assert state["status"] == "stopped"
-    assert_review_stop(state, "no Codex review after a request")
-    assert not fake_gh.state()["pulls"][0].get("merged")
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert merge_engine.state()["codex_started_sha"] == "head"
+    data["reactions"] = []
+    fake_gh.set(data)
+    current += timedelta(seconds=1)
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert merge_engine.state()["status"] == "running"
+    assert not request_records(merge_engine)
+    assert_no_merge(fake_gh)
+
 
 
 @pytest.mark.parametrize("conclusion", [None, "failure", "cancelled"])
@@ -435,10 +435,10 @@ def test_marker_on_later_page_is_read(merge_engine, fake_gh):
 
 
 def codex_findings(fake_gh, ids, resolved=(), replies=()):
-    """Codex's review of `head`: the marker flag set, and one P1 thread per comment id."""
+    """R14 fixture: findings originate on head, rather than moving there."""
     data = fake_gh.state()
     data["comments"]["1"] = [marker(unresolved=True)]
-    data["review_comments"] = [{"id": i, "commit_id": "head", "user": {"login": BOT},
+    data["review_comments"] = [{"id": i, "commit_id": "head", "original_commit_id": "head", "user": {"login": BOT},
                                 "body": f"[P1] Issue {i}", "path": "x.py", "line": 2} for i in ids]
     data["threads"] = [{"id": f"T{i}", "isResolved": i in resolved, "comments": {"nodes": [
         {"databaseId": i, "body": f"[P1] Issue {i}"},
@@ -622,6 +622,28 @@ def test_stop_task_reports_checks_without_merging(merge_engine, fake_gh, monkeyp
     assert not fake_gh.state()["pulls"][0].get("merged")
     assert not any(call["path"].endswith("/merge") for call in fake_gh.calls())
     assert fake_gh.state()["comments"]["1"] == data["comments"]["1"]
+
+
+@pytest.mark.parametrize("original_commit_id,note", [
+    ("old", "reviewed the latest commit"),
+    ("head", "findings settled"),
+])
+def test_settled_findings_note_uses_original_commit(
+        merge_engine, fake_gh, monkeypatch, original_commit_id, note):
+    from sousbot import merge
+
+    merge_engine.update(level="stop")
+    codex_findings(fake_gh, [42], resolved={42})
+    data = fake_gh.state()
+    data["comments"]["1"] = [marker()]
+    data["review_comments"][0]["original_commit_id"] = original_commit_id
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: pytest.fail("completed review must not wait"))
+
+    state = merge_engine.run()
+
+    assert state["status"] == "stopped"
+    assert f"CI: passed; Codex: {note}" in state["reason"]
 
 
 @pytest.mark.parametrize("review", ["failed", "timeout"])
@@ -812,14 +834,17 @@ def test_missing_stop_review_requests_once_across_resume(merge_engine, fake_gh, 
 
 
 @pytest.mark.parametrize("outcome", ["clean", "failed", "timeout", "findings"])
-def test_requested_review_outcomes(merge_engine, fake_gh, monkeypatch, outcome):
+@pytest.mark.parametrize("startup_delay", [0, 5])
+def test_requested_review_outcomes(merge_engine, fake_gh, monkeypatch, outcome, startup_delay):
     from sousbot import merge
 
-    current = now()
+    # R16: a slow setup must not leave the request on the fixture's older clock.
+    current = merge.now() + timedelta(seconds=startup_delay)
     monkeypatch.setattr(merge, "now", lambda: current)
     monkeypatch.setattr(merge, "sleep", lambda _: None)
     merge_engine.update(level="stop", pushed_at=iso(current - timedelta(hours=1)))
     data = fake_gh.state()
+    data["comment_created_at"] = iso(current)
     data["comments"]["1"] = [dict(marker(status="failed"), updated_at=iso(current - timedelta(seconds=1)))]
     if outcome == "findings":
         data["review_comments"] = [dict(inline_comment(42, priority="P1"),
@@ -1017,12 +1042,12 @@ def test_go_request_comment_already_on_pr_filters_review_before_merge(
 
 
 @pytest.mark.parametrize("case,found_id", [
-    ("no_handoff", 30), ("no_handoff_other_account", 30), ("other_account", None), ("older_request", None),
-    ("equal_time_higher_id", 30), ("two_requests", 30),
-    ("two_handoffs_same_second", None), ("two_requests_same_second", 30),
-    ("latest_handoff_author", 30), ("not_exact_body", None),
+    ("no_handoff", 30), ("no_handoff_other_account", 30), ("other_account", 30), ("older_request", None),
+    ("equal_time_higher_id", 30), ("two_requests", 40),
+    ("two_handoffs_same_second", None), ("two_requests_same_second", 40),
+    ("latest_handoff_author", 30), ("not_exact_body", 30),
 ])
-def test_request_discovery_uses_latest_handoff_and_earliest_request(
+def test_request_discovery_uses_latest_handoff_and_latest_request(
         merge_engine, fake_gh, monkeypatch, case, found_id):
     from sousbot import merge
     at = merge.now()
@@ -1059,7 +1084,8 @@ def test_request_discovery_uses_latest_handoff_and_earliest_request(
     assert record["source"] == ("found" if found_id else "posted")
     if found_id:
         assert record["comment_id"] == found_id
-        assert record["at"] == same
+        # T-o/T-p deliberately count other authors, trailing words and the latest request.
+        assert record["at"] == (later if case == "two_requests" else same)
     assert sum(c["method"] == "POST" and c["path"].endswith("/issues/1/comments") for c in fake_gh.calls()) == (0 if found_id else 1)
     assert_no_merge(fake_gh)
 
@@ -1140,8 +1166,91 @@ def test_go_each_non_clean_review_status_blocks_merge_endpoint(merge_engine, fak
     from sousbot import merge
     from sousbot.codex_review import ReviewState
 
+    # R16: a recorded request makes absent reach the gate without replacement.
+    merge_engine.update(codex_request={"head": "head", "pr": 1, "at": iso(merge.now())})
     review = ReviewState(status, "review not clean")
     monkeypatch.setattr(merge, "codex_evidence", lambda *args, **kwargs: (review, [], [], set()))
     monkeypatch.setattr(merge, "sleep", lambda _: None)
     merge.step_merge(merge_engine, merge_engine.state())
+    assert_no_merge(fake_gh)
+
+
+@pytest.mark.parametrize("way", ["older_thumbs", "moved_inline", "earlier_same_commit"])
+def test_go_stale_review_never_merges(merge_engine, fake_gh, monkeypatch, unsafe_review_payload, way):
+    from sousbot import merge
+    payload = unsafe_review_payload(way, iso(merge.now()))
+    data = fake_gh.state()
+    data["comments"]["1"] = payload["comments"]
+    data["review_comments"] = payload["inline"]
+    data["reactions"] = payload["reactions"]
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert_no_merge(fake_gh)
+
+
+@pytest.mark.parametrize("body,author,counts", [
+    ("@codex review please", "other", True), ("  \n@CODEX REVIEW", "other", True),
+    ("@codex review", BOT, False), ("> @codex review", "owner", False),
+    ("@codex reviewer", "owner", False), ("@codex review_foo", "owner", False),
+    ("@codex review2", "owner", False),
+])
+def test_request_words(body, author, counts):
+    from sousbot import merge
+    item = issue_comment(1, "2026-12-01T00:00:00Z", body, author)
+    assert bool(merge.find_request_comment([item])) == counts
+
+
+def test_later_request_overrides_recorded_request(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    at = merge.now()
+    merge_engine.update(codex_request={"head": "head", "pr": 1, "comment_id": 1,
+                                      "at": iso(at - timedelta(seconds=2))})
+    data = fake_gh.state()
+    data["comments"]["1"] = [dict(marker(), updated_at=iso(at - timedelta(seconds=1))),
+                               issue_comment(2, iso(at))]
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert merge_engine.state()["codex_request"]["comment_id"] == 2
+    assert_no_merge(fake_gh)
+
+
+@pytest.mark.parametrize("requested", [False, True])
+@pytest.mark.parametrize("kind", ["settled", "P2"])
+def test_flagged_completed_review_request_rule(merge_engine, fake_gh, monkeypatch, requested, kind):
+    from sousbot import merge
+    at = merge.now() - timedelta(minutes=31)
+    data = fake_gh.state()
+    data["comments"]["1"] = ([issue_comment(50, iso(at))] if requested else []) + [
+        dict(marker(unresolved=True), updated_at=iso(at + timedelta(seconds=1)))]
+    data["review_comments"] = [dict(inline_comment(42, priority="P1" if kind == "settled" else "P2"),
+                                    original_commit_id="head")]
+    if kind == "settled":
+        merge_engine.update(codex_accepted=[{"comment_id": 42}])
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "remove_worktree", lambda _: [])
+    state = merge_engine.run()
+    if requested:
+        assert_review_stop(state, "Codex reviewed the final commit after a request and reports open findings; "
+                           "the runner cannot tell whether all are visible")
+        assert_no_merge(fake_gh)
+    else:
+        assert state["status"] == "done"
+
+
+
+def test_found_request_log_recovery_does_not_duplicate_record(merge_engine, fake_gh, monkeypatch):
+    from sousbot import merge
+    at = iso(merge.now())
+    record = {"type": "codex_request", "task": "a", "pr": 1, "head": "head",
+              "comment_id": 50, "source": "found", "at": at}
+    merge_engine.store.append_log(record)
+    data = fake_gh.state()
+    data["comments"]["1"] = [issue_comment(50, at)]
+    fake_gh.set(data)
+    monkeypatch.setattr(merge, "sleep", lambda _: None)
+    merge.step_merge(merge_engine, merge_engine.state())
+    assert request_records(merge_engine) == [record]
+    assert merge_engine.state()["codex_request"] == record
     assert_no_merge(fake_gh)

@@ -39,6 +39,17 @@ def pytest_report_header() -> str:
 
 
 @pytest.fixture(autouse=True)
+def windows_git_long_paths(monkeypatch):
+    """Keep nested worktree test paths readable by Git on Windows, version 1."""
+    if os.name == "nt":
+        # Recovery tests pass revision ranges that Git also probes as paths.
+        count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{count}", "core.longpaths")
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{count}", "true")
+        monkeypatch.setenv("GIT_CONFIG_COUNT", str(count + 1))
+
+
+@pytest.fixture(autouse=True)
 def fast_merge_clock(monkeypatch):
     """Merge waits advance a virtual clock, never wall time."""
     from datetime import timedelta
@@ -278,9 +289,9 @@ def wait_for_runner_exit(repo: Path, task_id: str, timeout: float = 60) -> None:
 def merge_engine(tmp_path, fake_gh, monkeypatch):
     from datetime import timedelta
 
-    from sousbot import gitops
+    from sousbot import gitops, merge
     from sousbot.engine import Engine
-    from sousbot.state import RunStore, iso, now
+    from sousbot.state import RunStore, iso
     from sousbot.stoplist import SousbotConfig
     from sousbot.tasks import Task, TaskList
     from sousbot.events import EventSummary
@@ -290,10 +301,11 @@ def merge_engine(tmp_path, fake_gh, monkeypatch):
     task = Task(id="a", goal="x", done_when="x", files=["x"], depends_on=[], level="go", test_command="x")
     tasks = TaskList(path=tmp_path / "0001-tasks.json", brief="x", tasks=[task], worker_run_budget=20)
     store = RunStore(tmp_path, "merge")
+    # R16: measure push age on the same clock as the merge step.
     store.replace_task("a", {"status": "running", "step": "pr_open", "level": "go", "fix_round": 2,
         "pr": {"number": 1, "url": "url"}, "pushed_sha": "head",
         "base_sha": "base", "reviewed_tree": "tree",
-        "pushed_at": iso(now() - timedelta(seconds=601)), "last_recheck": {"verified": "yes"}})
+        "pushed_at": iso(merge.now() - timedelta(seconds=601)), "last_recheck": {"verified": "yes"}})
     fake_gh.add_pr("task/0001-a", sha="head")
     data = fake_gh.state()
     data.update(ci={"state": "success", "statuses": [{"state": "success"}]}, checks={"check_runs": []})
@@ -307,3 +319,30 @@ def merge_engine(tmp_path, fake_gh, monkeypatch):
     ))
     engine.update(reviewed_handoff=stem)
     return engine
+
+
+@pytest.fixture
+def unsafe_review_payload():
+    """Three stale-review routes, version 1; identical evidence for both merge paths."""
+    from test_codex_review import BOT, marker
+
+    def payload(way, at):
+        from datetime import timedelta
+        from sousbot.state import iso, parse_iso
+        before = iso(parse_iso(at) - timedelta(seconds=1))
+        after = iso(parse_iso(at) + timedelta(seconds=1))
+        data = {"comments": [], "inline": [], "reactions": []}
+        if way == "older_thumbs":
+            data["comments"] = [marker("old")]
+            data["reactions"] = [{"content": "+1", "user": {"login": BOT}, "created_at": after}]
+        else:
+            data["inline"] = [{"id": 42, "commit_id": "head", "original_commit_id":
+                               "old" if way == "moved_inline" else "head",
+                               "body": "[P2] Earlier finding", "user": {"login": BOT},
+                               "created_at": before}]
+            if way == "earlier_same_commit":
+                data["comments"] = [{"id": 50, "body": "@codex review", "created_at": at,
+                                     "user": {"login": "owner"}},
+                                    dict(marker(unresolved=True), updated_at=after)]
+        return data
+    return payload
