@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.51 - 2026-12-31
+
+- Workers ignore user settings and saved allow rules, disable account, web,
+  plugin and image tools, and pass a fixed model and Windows sandbox kind.
+- Use the same Windows sandbox kind for runner rechecks and worktree cleanup.
+- Scrub joined user names from GitHub payload text while preserving names GitHub
+  reads and keeping review copies on home-folder removal only.
+
 ## 0.1.50 - 2026-12-31
 
 - Show merged tasks with their pull request and without stale local review details.

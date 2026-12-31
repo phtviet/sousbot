@@ -11,6 +11,7 @@ failed PR creation is checked against GitHub instead.
 from __future__ import annotations
 
 import json
+import getpass
 import base64
 import binascii
 import os
@@ -143,6 +144,60 @@ def _without_home(payload: object) -> object:
     return replace(payload)
 
 
+def _without_username(payload: object, path: str) -> object:
+    """Scrub joined user names in outgoing text, version 3."""
+    names = {re.split(r"[\\/]+", str(Path.home()).rstrip("/\\"))[-1]}
+    try:
+        names.add(getpass.getuser())
+    except (OSError, KeyError, ImportError):
+        pass
+    names.discard("")
+    if not names:
+        return payload
+    candidate = re.compile(
+        r"(?<![^\W_])(?:" + "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+        + r")(?![^\W_])", re.IGNORECASE,
+    )
+    repo = re.match(r"repos/([^/]+/[^/]+)", path)
+    # Bare links and slugs must stand alone; a scheme identifies a link anywhere.
+    standalone_start = r"(?<![^\s(<\[{\"'`=])"
+    protected = (r"<!--\s*sousbot-.*?-->|"
+                 r"(?:https?://|" + standalone_start + r")github\.com/[\w-]+/|"
+                 r"\b[0-9a-f]{7,40}\b")
+    if repo:
+        slug_start = r"(?:" + standalone_start + r"|(?<=:)(?<!\b[a-z]:))"
+        slug_end = r"(?=$|[\s)>\]}\"'`#@]|[.,:;!?](?![^\W_]))"
+        protected += r"|" + slug_start + re.escape(repo[1]) + slug_end
+    protect = re.compile(protected, re.IGNORECASE | re.DOTALL)
+
+    def text(value: str) -> str:
+        spans = [m.span() for m in protect.finditer(value)]
+
+        def substitute(match: re.Match) -> str:
+            start, end = match.span()
+            if any(a <= start < b for a, b in spans):
+                return match[0]
+            before, after = value[:start], value[end:]
+            joined = (before.endswith(("/", "\\", "~")) or after.startswith(("/", "\\", "~"))
+                      or (len(before) >= 2 and before[-1] in "-_." and before[-2].isalnum())
+                      or (len(after) >= 2 and after[0] in "-_." and after[1].isalnum()))
+            return "USER" if joined else match[0]
+
+        return candidate.sub(substitute, value)
+
+    def replace(value: object) -> object:
+        if isinstance(value, str):
+            return text(value)
+        if isinstance(value, dict):
+            return {key: item if key in {"head", "base", "sha", "query", "variables"}
+                    else replace(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [replace(item) for item in value]
+        return value
+
+    return replace(payload)
+
+
 def gh_api(
     path: str,
     *,
@@ -172,7 +227,7 @@ def gh_api(
             "w", suffix=".json", delete=False, encoding="utf-8"
         )
         with handle:
-            json.dump(_without_home(payload), handle)
+            json.dump(_without_username(_without_home(payload), path), handle)
         input_path = handle.name
         command += ["--input", input_path]
     try:

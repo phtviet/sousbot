@@ -1,3 +1,4 @@
+import getpass
 import json
 import subprocess
 from pathlib import Path
@@ -73,7 +74,8 @@ def test_gh_api_removes_home_from_json_payload(monkeypatch, home) -> None:
         "body": "Files: ~\\repo and ~/repo",
         "nested": [{"text": "~/repo ~\\\\repo"}],
         "boundaries": ["~", '"~"', "'~'", "~ \t~\n"],
-        "unchanged": payload["unchanged"],
+        "unchanged": [f"{home}extra/repo", f"{home}".replace("worker.test", "USER") + ".backup",
+                      "ordinary text", 7, False, None],
         "~": "path in a key",
     }]
     assert payload["boundaries"][0] == home, "the caller's payload is not changed"
@@ -416,3 +418,130 @@ def test_open_main_prs_refuses_bad_response(monkeypatch, payload):
     monkeypatch.setattr(github, "gh_api", lambda *a, **k: payload)
     with pytest.raises(GitHubError, match="expected a list"):
         github.open_main_prs("acme/app")
+
+
+@pytest.mark.parametrize("name", ["homeperson", "systemperson", "SYSTEMPERSON"])
+@pytest.mark.parametrize("text,expected", [
+    ("/tmp/{n}/file", "/tmp/USER/file"),
+    (r"C:\\tmp\\{n}\\file", r"C:\\tmp\\USER\\file"),
+    ("tmp-{n}-123", "tmp-USER-123"), ("a-{n}-b", "a-USER-b"),
+    ("~{n}", "~USER"), ("{n}~", "USER~"),
+    (r"C:\{n}", r"C:\USER"), ("/{n}/", "/USER/"),
+    ("a_{n}.log", "a_USER.log"), ("{n}.log", "USER.log"),
+    ("branch task/{n}-fix", "branch task/USER-fix"),
+    ("{n}", "{n}"), ("Hello {n}.", "Hello {n}."),
+    ("long{n}word/path", "long{n}word/path"),
+    ("https://github.com/{n}/app/issues/1", "https://github.com/{n}/app/issues/1"),
+    ("http://github.com/{n}/app", "http://github.com/{n}/app"),
+    ("(github.com/{n}/app)", "(github.com/{n}/app)"),
+    ("/tmp/github.com/{n}/pkg", "/tmp/github.com/USER/pkg"),
+    (r"C:\tmp\github.com\{n}\pkg", r"C:\tmp\github.com\USER\pkg"),
+    ("https://notgithub.com/{n}/app", "https://notgithub.com/USER/app"),
+    ("https://github.com.example/{n}/app", "https://github.com.example/USER/app"),
+    ("https://github.com/a/b/blob/main/tmp-{n}-1/x",
+     "https://github.com/a/b/blob/main/tmp-USER-1/x"),
+    (r"(github.com/a/b),C:\tmp\{n}\f", r"(github.com/a/b),C:\tmp\USER\f"),
+    ("repo {n}/app", "repo {n}/app"),
+    ("repo {n}/app.", "repo {n}/app."),
+    ("{n}/app.log", "USER/app.log"),
+    ("<!-- sousbot-task/{n}-test -->", "<!-- sousbot-task/{n}-test -->"),
+])
+def test_gh_api_username_rule(monkeypatch, name, text, expected):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/homeperson")))
+    monkeypatch.setattr(getpass, "getuser", lambda: "systemperson")
+    monkeypatch.setattr(github, "_gh", lambda: "gh")
+    written = []
+
+    def run(command, **kwargs):
+        written.append(json.loads(Path(command[command.index("--input") + 1]).read_text(encoding="utf-8")))
+        return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(github.subprocess, "run", run)
+    text, expected = text.format(n=name), expected.format(n=name)
+    github.gh_api(f"repos/{name}/app/issues/1/comments", method="POST", payload={"body": text})
+    assert written == [{"body": expected}]
+
+
+@pytest.mark.parametrize("prefix,bare_link,slug", [
+    ("", True, True), (" ", True, True), ("\t", True, True), ("\n", True, True),
+    ("(", True, True), ("[", True, True), ("{", True, True), ("<", True, True),
+    ('"', True, True), ("'", True, True), ("`", True, True), ("=", True, True),
+    ("url=", True, True), (":", False, True), ("repo:", False, True),
+    ("C:", False, False), ("c:", False, False),
+    ("tmp-", False, False), ("tmp_", False, False), ("tmp.", False, False),
+    ("/tmp/", False, False), ("/", False, False), ("~", False, False),
+    ("\\", False, False), ("C:\\tmp\\", False, False),
+    (")", False, False), ("]", False, False), ("}", False, False), (">", False, False),
+    (",", False, False), (";", False, False), ("!", False, False), ("?", False, False),
+    ("longer/", False, False),
+])
+@pytest.mark.parametrize("kind", ["slug", "bare", "http", "https"])
+def test_gh_api_username_exemption_prefixes(monkeypatch, prefix, bare_link, slug, kind):
+    middle = {"slug": "", "bare": "github.com/", "http": "http://github.com/",
+              "https": "https://github.com/"}[kind]
+    exempt = slug if kind == "slug" else bare_link if kind == "bare" else True
+    text = prefix + middle + "systemperson/app"
+    expected = text if exempt else prefix + middle + "USER/app"
+    _assert_gh_api_username_text(monkeypatch, text, expected)
+
+
+@pytest.mark.parametrize("suffix,exempt", [
+    ("", True), (" ", True), ("\t", True), ("\n", True),
+    (")", True), ("]", True), ("}", True), (">", True),
+    ('"', True), ("'", True), ("`", True), ("#123", True), ("@main", True),
+    *[(punctuation + tail, exempt)
+      for punctuation in ".,:;!?"
+      for tail, exempt in [("", True), (" ", True), ("next", False), ("1", False)]],
+    ("/file", False), ("\\file", False), ("-fix", False), ("_fix", False),
+    ("~", False), ("=", False), ("(", False), ("[", False), ("{", False),
+    ("<", False), ("next", False), ("1", False),
+])
+def test_gh_api_username_slug_suffixes(monkeypatch, suffix, exempt):
+    text = "systemperson/app" + suffix
+    expected = text if exempt else "USER/app" + suffix
+    _assert_gh_api_username_text(monkeypatch, text, expected)
+
+
+def _assert_gh_api_username_text(monkeypatch, text, expected):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/homeperson")))
+    monkeypatch.setattr(getpass, "getuser", lambda: "systemperson")
+    monkeypatch.setattr(github, "_gh", lambda: "gh")
+    written = []
+
+    def run(command, **kwargs):
+        written.append(json.loads(Path(command[command.index("--input") + 1]).read_text(encoding="utf-8")))
+        return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(github.subprocess, "run", run)
+    github.gh_api("repos/systemperson/app/issues/1/comments", method="POST", payload={"body": text})
+    assert written == [{"body": expected}]
+
+
+@pytest.mark.parametrize("field", ["head", "base", "sha", "query", "variables"])
+def test_gh_api_username_excluded_fields(monkeypatch, fake_gh, field):
+    monkeypatch.setattr(getpass, "getuser", lambda: "systemperson")
+    value = {"nested": "task/systemperson-fix"} if field == "variables" else "task/systemperson-fix"
+    github.gh_api("repos/acme/app/issues/1/comments", method="POST", payload={"body": "text", field: value})
+    assert fake_gh.calls()[-1]["payload"][field] == value
+
+
+def test_gh_api_preserves_commit_ids(monkeypatch, fake_gh):
+    monkeypatch.setattr(getpass, "getuser", lambda: "abc1234")
+    text = "commit abc1234def456 and /abc1234/"
+    github.gh_api("repos/acme/app/issues/1/comments", method="POST", payload={"body": text})
+    assert fake_gh.calls()[-1]["payload"]["body"] == text
+
+
+def test_gh_api_username_without_user_variable(monkeypatch, fake_gh):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/homeperson")))
+    for variable in ("LOGNAME", "USER", "LNAME", "USERNAME"):
+        monkeypatch.delenv(variable, raising=False)
+
+    def missing_user():
+        raise ModuleNotFoundError("No module named 'pwd'")
+
+    monkeypatch.setattr(getpass, "getuser", missing_user)
+    github.gh_api("repos/acme/app/issues/1/comments", method="POST", payload={
+        "body": "tmp-homeperson-1 /home/homeperson/file",
+    })
+    assert fake_gh.calls()[-1]["payload"]["body"] == "tmp-USER-1 ~/file"

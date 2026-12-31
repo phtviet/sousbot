@@ -32,6 +32,7 @@ from sousbot.handoff import parse_worker_output
 from sousbot.secrets import SecretHit, scan_diff
 from sousbot.stoplist import stop_file_matches
 from sousbot.proctree import kill_tree, start_process
+from sousbot.worker import WINDOWS_SANDBOX
 
 SANDBOX_PROFILE = ":workspace"
 SANDBOX_MARKER = "sousbot-sandbox-ok"
@@ -105,7 +106,8 @@ def _windows_split(command: str) -> list[str]:
 
 
 def sandbox_prefix(codex: str, workdir: Path) -> list[str]:
-    return [codex, "sandbox", "-P", SANDBOX_PROFILE, "-C", str(workdir), "--"]
+    return [codex, "sandbox", "-c", f'windows.sandbox="{WINDOWS_SANDBOX}"',
+            "-P", SANDBOX_PROFILE, "-C", str(workdir), "--"]
 
 
 def worktree_python(workdir: Path) -> Path:

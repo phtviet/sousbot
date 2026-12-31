@@ -319,3 +319,51 @@ def test_prompts_explain_advisor_decision_field(tmp_path):
     text = reviewer_prompt(TASK, "brief.md", "base", "checked", tmp_path)
     assert "Advisor decisions on this task" in text
     assert "advisor_decision" in text and "any priority" in text
+
+
+GUARD_SWITCHES = [
+    ("--ignore-user-config",), ("--ignore-rules",),
+    ("--disable", "plugins"), ("--disable", "apps"),
+    ("--disable", "image_generation"), ("-c", 'web_search="disabled"'),
+]
+
+
+@pytest.mark.parametrize("switch", GUARD_SWITCHES)
+@pytest.mark.parametrize("role", ["builder", "fixer", "reviewer", "plan-review"])
+def test_worker_guard_switch(tmp_path, fake_codex, fake_gh, monkeypatch, switch, role):
+    if role == "plan-review":
+        from sousbot.cli import main
+        from sousbot import github
+        monkeypatch.setattr(github, "gh_api", lambda path, **kwargs:
+                            {"body": "Map", "title": "Map"} if path.endswith("issues/1") else [])
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".git").mkdir()
+        (tmp_path / "AGENTS.md").write_text("## sousbot\nmap-issue: 1\n", encoding="utf-8")
+        checkpoint = tmp_path / "checkpoint.md"
+        checkpoint.write_text("## Planner verdict\nProceed.\n", encoding="utf-8")
+        fake_codex.set({"reviewer": [{"raw_output": '{"findings": []}'}]})
+        with pytest.raises(SystemExit) as exc:
+            main(["review", str(checkpoint)])
+        assert exc.value.code == 0
+    else:
+        CodexWorker(poll_seconds=0.01).run(request(tmp_path, role))
+    argv = fake_codex.calls()[0]["argv"]
+    assert argv[0] == "exec"
+    assert any(tuple(argv[i:i + len(switch)]) == switch for i in range(1, len(argv)))
+
+
+@pytest.mark.parametrize("role,sandbox", [("builder", "workspace-write"),
+    ("fixer", "workspace-write"), ("reviewer", "workspace-write"), ("reviewer", "read-only")])
+def test_worker_model_and_sandbox_kind(tmp_path, fake_codex, role, sandbox):
+    CodexWorker(poll_seconds=0.01).run(request(tmp_path, role, sandbox=sandbox))
+    argv = fake_codex.calls()[0]["argv"]
+    for setting in ('model="gpt-6.1-sol"', 'windows.sandbox="elevated"'):
+        assert any(argv[i:i + 2] == ["-c", setting] for i in range(len(argv)))
+
+
+@pytest.mark.parametrize("value", ["gpt-6.1-sol", "elevated"])
+def test_worker_settings_have_one_source(value):
+    source = Path(__file__).resolve().parents[1] / "src"
+    occurrences = [(p, p.read_text(encoding="utf-8").count(value)) for p in source.rglob("*.py")]
+    assert sum(count for _, count in occurrences) == 1
+    assert next(p.name for p, count in occurrences if count) == "worker.py"

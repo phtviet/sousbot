@@ -11,6 +11,9 @@ from pathlib import Path
 
 import pytest
 
+for _user_variable in ("LOGNAME", "USER", "LNAME", "USERNAME"):
+    os.environ[_user_variable] = "fictionalaccount"
+
 FAKES = Path(__file__).resolve().parent / "fakes"
 
 

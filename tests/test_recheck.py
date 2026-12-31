@@ -55,7 +55,11 @@ def test_passing_tests_in_the_sandbox(repo: Path, fake_codex) -> None:
     assert result.stop_files == {} and result.secrets == []
     assert "tests ran" in result.test.output_tail
     sandbox_calls = fake_codex.calls("sandbox")
-    assert sandbox_calls[-1]["argv"][:5] == ["sandbox", "-P", ":workspace", "-C", str(repo)]
+    assert len(sandbox_calls) == 2
+    for call in sandbox_calls:
+        assert call["argv"][:8] == [
+            "sandbox", "-c", 'windows.sandbox="elevated"', "-P", ":workspace", "-C", str(repo), "--",
+        ]
 
 
 def test_sandbox_probe_uses_the_worktrees_python(repo: Path, fake_codex) -> None:
