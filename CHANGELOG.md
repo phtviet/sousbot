@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.49 - 2026-12-31
+
+- Plan brief 0014, the first half of the guards: the review of the final commit, what a
+  worker is offered, waiting out a usage limit, and the repairs of `sousbot status`, with
+  its task list and decision records 0110 to 0116.
+- Put `src/sousbot/worker.py`, the file that starts the workers, on the stop list.
+- Add the outside model's reading of the drafts to the planner's approval steps, as a
+  trial until brief 0016 (#210).
+- Record briefs 0009 and 0012 as confirmed in real use.
+- Name the usage limit in the definition of "brake" in `CONTEXT.md`.
+
 ## 0.1.48 - 2026-12-30
 
 - Close out brief 0013, project view and main chat, delivered in 0.1.47: the brief report,
