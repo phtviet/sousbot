@@ -106,7 +106,8 @@ run-log notes. Post a map-issue comment whose first line is
 `Brief NNNN (<name>) is delivered`, with the number and name from the brief and the box below it:
 `- [ ] in real use? <the brief's exact real-use check>` checkbox, avoiding duplicates
 on resume. Leave it unchecked until the owner confirms. The next feature waits for
-that confirmation, except when the next brief's run is the real-use check.
+that confirmation. The next brief may start before real use only when the Status line
+says `checked by brief NNNN's run`, with the next brief's number.
 For any earlier brief whose real-use check was this run, ask the owner to
 tick the earlier brief's box; never tick it yourself.
 Do not auto-merge the stop-level close-out PR.

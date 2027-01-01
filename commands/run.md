@@ -12,9 +12,9 @@ by the planner, reuse that answer. Ask about any setting you cannot read; never 
 a setting's value without evidence. Use high effort and auto mode; if unavailable,
 show the owner how to enable the needed setting and wait before execution.
 
-Load `${CLAUDE_PLUGIN_ROOT}/skills/planner/SKILL.md` and its `start.md` for coordination:
 Follow start.md's start check before the first checkpoint of every new brief,
 including both interview routes below.
+Load `${CLAUDE_PLUGIN_ROOT}/skills/planner/SKILL.md` and its `start.md` for coordination:
 
 - With no argument, start the interview skill in suggestion mode.
 - With an existing brief path, run that brief with its approved task list as today;

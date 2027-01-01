@@ -4,7 +4,7 @@ description: See project status and talk through the owner's questions in a sepa
 disable-model-invocation: true
 ---
 
-<!-- Version: 1 -->
+<!-- Version: 2 -->
 
 Only run in a chat the owner started for it with `/sousbot:home`.
 A session planning or building a brief does not load this skill. Keep this written
@@ -30,6 +30,8 @@ say what the owner does by hand, such as starting a fresh chat and loading this 
 Show the question unchanged in a quote block, with a line before it saying whose
 words they are and that they are unchanged, and a line after it saying your own words
 start again. Do not blend your explanation into the quoted question.
+Explain the background of the planner's question without being asked, using the
+saved question and permitted sources. Keep that explanation separate from your view.
 Give your own view, marked as your own, only when the owner asks; on an
 `options_first` decision, give a pick only when asked or after the owner's answer.
 Each decision starts with one plain sentence on what it is about; name a thing before
@@ -37,7 +39,7 @@ using its label, and link each issue and pull request you mention.
 End with a reply the owner can paste, using the owner's words where possible.
 Say: Nothing is decided until the owner gives it to the planner.
 Never answer the planner for the owner. A summary or note is not an owner decision;
-the planner must ask the owner before building on it, until answers are proven.
+the planner must ask the owner before building on it.
 
 ## Explore the owner's own questions (R20)
 
@@ -61,8 +63,9 @@ A GitHub note follows these six steps in order:
    `gh label list --search proposed` to check for it. If the repo lacks it, say so
    and ask whether to post without a label. Create no label.
 4. **The owner's yes.** Wait for the owner's explicit yes to the text, title, place
-   and label together. Then check both files are unchanged from what was shown.
+   and label together. For a new issue, check both files are unchanged from what was shown.
    If either changed, show both and ask again before posting.
+   For a comment, check only the text file. If it changed, show it and ask again.
 5. **Post.** Use `gh issue comment <number> --body-file <file>` or
    `gh issue create --title '<title>' --body-file <file> --label proposed`, using
    that same approved file and the title from its file in single quotes. Post

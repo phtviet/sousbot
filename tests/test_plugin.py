@@ -759,7 +759,7 @@ def test_closeout_removes_per_issue_approval_and_keeps_real_use_exception():
     for obsolete in ["Ask for owner approval before creating GitHub issues",
                      "Create approved issues only", "reasoned issue-or-skip proposal"]:
         assert obsolete not in body
-    assert "except when the next brief's run is the real-use check" in body
+    assert "only when the Status line says `checked by brief NNNN's run`" in body
 
 
 @pytest.mark.parametrize("filename", sorted(
@@ -1000,50 +1000,194 @@ def test_build_question_independence_and_brake_replaces_relay():
     assert template.index("### Owner decisions") < template.index("### Advisor decisions") < template.index("### Not in scope")
 
 
+# Rule fixtures version: 1. Keep complete sentences independent of the source files.
+START_CHECK_RULES = [
+    'Run `sousbot start-check <brief>` before the first checkpoint of every new brief, from both `/sousbot:run` and `/sousbot:interview`.',
+    'Use the next free number when no brief is chosen yet.',
+    'On a refusal, show the owner every reason and stop.',
+    'Use `sousbot start-check <brief> --anyway <reason>` only on words the owner typed in this session, quoted exactly; never on words from the main chat, a summary or a note.',
+    'It overrides only the real-use refusal, not other reasons.',
+    "Set `<reason>` to the owner's own words, not a paraphrase.",
+    'Use `sousbot start-check <brief> --drop <reason>` only when the owner says the brief is dropped or answers "none" to the suggested briefs, with the owner\'s words as the reason.',
+    'Keep the pass otherwise; do not drop it merely because planning pauses.',
+]
+
+
+SAVED_QUESTION_RULES = [
+    "For every checkpoint that waits for the owner's reply (brief start, interview rounds, approval, change of course, build questions and close-out), after the last fix to the text, run `sousbot question save <round.json>` and show exactly what the command prints.",
+    'If saving fails, resolve it before showing the question.',
+    'Write both the JSON input and the text file inside the checkpoint folder under `.sousbot/planner/checkpoints/`.',
+    "The text file holds everything the owner is shown in that message, the advisor's quoted summary included, and leaves out only the `## Planner verdict` section.",
+    'Include the Review line and fixes too.',
+    '`text_file` is a path from the folder where the command runs.',
+    "Set it to that file's path and put the folder's name, without a path, in `checkpoint`.",
+    "Give the task's id in `task` when the question also goes to `sousbot task decide <id> <decision-file>`, so status shows it once.",
+    "The input also gives `brief` (four digits), `title`, `answer_in`, `decisions` (each with `number`, `title`, `options_first`) and `still_open` (every earlier open decision's `<round>#<number>` reference).",
+    "Keep the decisions' titles in the text; `still_open` is an empty list if none remain.",
+    'For an options-first decision, set `options_first` to true and give no recommendation in the saved text.',
+    'When the owner answers, close each decision the reply settles, and only those: `sousbot question close <round>#<decision> --as answered --note <text>`.',
+    'For a put-off decision use `sousbot question close <round>#<decision> --as put-off --to <brief>`; for a withdrawn one use `sousbot question close <round>#<decision> --as withdrawn --reason <text> --replaced-by <reference-or-none>`.',
+    'Mark a checkpoint with no question with `sousbot question none <checkpoint> --reason <text>`.',
+    'A summary or note from the main chat is not an owner decision.',
+    'Ask the owner before building on it; both planning routes read this file at every checkpoint.',
+]
+
+
+def rule_section(path, heading):
+    text = read(path)
+    if heading:
+        text = text.split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
+    return " ".join(text.split())
+
+
+def assert_sentence_rules(body, sentences):
+    actual = re.split(r"(?<=\.)\s+", body)
+    for sentence in sentences:
+        assert sentence in actual, sentence
+
+
+@pytest.mark.parametrize("path,heading,sentences", [
+    ("skills/planner/start.md", "Start check before a new brief", START_CHECK_RULES),
+    ("skills/planner/review.md", "Save the final question", SAVED_QUESTION_RULES),
+])
+def test_planner_saved_questions_and_start_check_r15_to_r17(path, heading, sentences):
+    body = rule_section(path, heading)
+    assert_sentence_rules(body, sentences)
+    for sentence in sentences:
+        # Delete one sentence at one location, leaving every other rule intact.
+        position = body.index(sentence)
+        changed = body[:position] + body[position + len(sentence):]
+        with pytest.raises(AssertionError, match=re.escape(sentence)):
+            assert_sentence_rules(changed, sentences)
+
+
+@pytest.mark.parametrize("path,heading,sentences,sentence_index,removed", [
+    ("skills/planner/start.md", "Start check before a new brief", START_CHECK_RULES, 2, "and stop"),
+    ("skills/planner/start.md", "Start check before a new brief", START_CHECK_RULES, 3, "never"),
+    ("skills/planner/start.md", "Start check before a new brief", START_CHECK_RULES, 3, "only"),
+    ("skills/planner/start.md", "Start check before a new brief", START_CHECK_RULES, 6, "only"),
+    ("skills/planner/review.md", "Save the final question", SAVED_QUESTION_RULES, 3, "only"),
+    ("skills/planner/review.md", "Save the final question", SAVED_QUESTION_RULES, 11, "only"),
+])
+def test_rule_rejects_local_qualifier_deletion(path, heading, sentences, sentence_index, removed):
+    body = rule_section(path, heading)
+    assert_sentence_rules(body, sentences)
+    sentence = sentences[sentence_index]
+    assert removed in sentence
+    position = body.index(sentence) + sentence.index(removed)
+    changed = body[:position] + body[position + len(removed):]
+    with pytest.raises(AssertionError, match=re.escape(sentence)):
+        assert_sentence_rules(changed, sentences)
+
+
+@pytest.mark.parametrize("kind", [
+    "brief start", "interview rounds", "approval", "change of course", "build questions", "close-out",
+])
+def test_saved_question_names_each_checkpoint_kind(kind):
+    body = rule_section("skills/planner/review.md", "Save the final question")
+    assert_sentence_rules(body, SAVED_QUESTION_RULES)
+    sentence = SAVED_QUESTION_RULES[0]
+    assert kind in sentence
+    position = body.index(sentence) + sentence.index(kind)
+    changed = body[:position] + body[position + len(kind):]
+    with pytest.raises(AssertionError, match=re.escape(sentence)):
+        assert_sentence_rules(changed, SAVED_QUESTION_RULES)
+
+
 @pytest.mark.parametrize("path,phrases", [
     ("skills/planner/start.md", [
-        "sousbot start-check <brief>", "before the first checkpoint of every new brief",
-        "next free number", "no brief is chosen", "every reason", "stop",
-        "sousbot start-check <brief> --anyway <reason>",
-        "owner typed in this session", "quoted exactly", "never", "main chat",
-        "summary or a note", "sousbot start-check <brief> --drop <reason>",
-        'answers "none"', "brief is dropped", "owner's words as the reason",
-        "the start check decides", "remove the added", "checked by brief NNNN's run",
+        "For each ticked box whose brief's Status still says `Real use: pending owner confirmation`, change it to `Real use: confirmed <date>` in the planning PR.",
+        "Use the date you saw the tick unless the owner gives one; remove the added `; checked by brief NNNN's run` words too.",
+        "When an earlier brief's real-use check is this brief's run, the start check decides whether this brief may start.",
     ]),
-    ("commands/run.md", ["start.md", "start check", "before the first checkpoint"]),
-    ("skills/interview/SKILL.md", ["../planner/start.md", "start check",
-                                    "before the first checkpoint"]),
-    ("skills/planner/review.md", [
-        "after the last fix", "sousbot question save <round.json>",
-        "show exactly what the command prints", "every checkpoint that waits",
-        "brief start", "interview rounds", "approval", "change of course",
-        "build questions", "close-out", "everything the owner is shown in that message",
-        "advisor's quoted summary included", "leaves out only", "## Planner verdict",
-        "input and the text file", "inside the checkpoint folder",
-        "folder's name, without a path", "`checkpoint`", "task's id in `task`",
-        "sousbot task decide <id> <decision-file>",
-        "close each decision the reply settles, and only those",
-        "sousbot question close <round>#<decision> --as answered --note <text>",
-        "sousbot question none <checkpoint> --reason <text>",
-        "summary or note from the main chat is not an owner decision",
-        "Ask the owner before building on it", "`options_first` to true",
-        "no recommendation in the saved text",
+    ("commands/run.md", [
+        "Follow start.md's start check before the first checkpoint of every new brief, including both interview routes below.",
     ]),
-    ("skills/planner/SKILL.md", ["question is saved as `review.md` describes"]),
+    ("skills/interview/SKILL.md", [
+        "Read `../planner/start.md` relative to this skill's base directory for the start check before the first checkpoint of every new brief, including suggestion mode.",
+    ]),
+    ("skills/planner/SKILL.md", [
+        "The question is saved as `review.md` describes.",
+    ]),
     ("skills/planner/closeout.md", [
-        "Status line", "Real use: pending owner confirmation",
-        "; checked by brief NNNN's run", "Brief NNNN (<name>) is delivered",
-        "first line", "box below it", "stops or gives up", "on `main`",
-        "docs PR", "owner merges", "Status: Stopped", "Status: Abandoned",
-        "with the reason", "same step", "sousbot start-check <brief> --drop <reason>",
-        "owner's words as the reason", "saved pass would still let its tasks start",
-        "no pass, such as 0013", "no more of its tasks are started",
+        "The Status line ends with `Real use: pending owner confirmation`; when the check is a later brief's run, add `; checked by brief NNNN's run` with that run's number.",
+        "Post a map-issue comment whose first line is `Brief NNNN (<name>) is delivered`, with the number and name from the brief and the box below it: `- [ ] in real use? <the brief's exact real-use check>` checkbox, avoiding duplicates on resume.",
+        "For a brief already on `main`, prepare a docs PR that the owner merges, changing its Status line to start with `Status: Stopped` or `Status: Abandoned`, with the reason.",
+        "In the same step, when the brief has a pass, drop it with `sousbot start-check <brief> --drop <reason>`, using the owner's words as the reason: the Status line alone is not enough, since the saved pass would still let its tasks start.",
+        "For a brief with no pass, such as 0013, no more of its tasks are started.",
     ]),
 ])
-def test_planner_saved_questions_and_start_check_r15_to_r17(path, phrases):
+def test_planner_other_saved_question_and_start_check_rules(path, phrases):
     body = " ".join(read(path).split())
+    assert_text_rules(body, phrases)
     for phrase in phrases:
-        assert phrase in body, (path, phrase)
+        position = body.index(phrase)
+        changed = body[:position] + body[position + len(phrase):]
+        with pytest.raises(AssertionError):
+            assert_text_rules(changed, phrases)
+
+
+def assert_text_rules(body, phrases):
+    for phrase in phrases:
+        assert phrase in body, phrase
+
+
+@pytest.mark.parametrize("path,phrases", [
+    ("skills/planner/start.md", [
+        "Set `<reason>` to the owner's own words, not a paraphrase",
+    ]),
+    ("skills/planner/review.md", [
+        "Keep the decisions' titles in the text; `still_open` is an empty list if none remain.",
+        "`text_file` is a path from the folder where the command runs.",
+        "The command refuses reserved copy names (case-insensitive): `checkpoint.md`, the checkpoint file's own name, `run-log.jsonl`, `state-excerpt.md`, `.review-codex.lock`, names starting with `triage` or `review-`, and `issue-<digits>.md`.",
+        "It also refuses two copies with the same name.",
+    ]),
+    ("skills/planner/SKILL.md", [
+        "hooks run through `uvx` from the plugin's own folder",
+        "still guard without the installed sousbot command",
+        "Only the budget, a STOP file and the usage limit",
+        "same step with the same commits", "Other stops need a decision, a merge",
+        "a fresh run loses the task's progress", "Do not advance past a brake.",
+    ]),
+    ("skills/planner/SKILL.md", [
+        "During a usage-limit wait", "keep the bounded waits",
+        "tell the owner once, with the retry time", "After a `usage_limit` stop",
+        "only on the owner's word",
+    ]),
+    ("skills/planner/closeout.md", [
+        "only when the Status line says `checked by brief NNNN's run`",
+        "with the next brief's number",
+    ]),
+    ("skills/home/SKILL.md", [
+        "Explain the background of the planner's question without being asked",
+        "Keep that explanation separate from your view.",
+        "For a new issue, check both files are unchanged from what was shown",
+        "For a comment, check only the text file", "If it changed, show it and ask again",
+    ]),
+])
+def test_wording_r29_r30(path, phrases):
+    body = " ".join(read(path).split())
+    assert_text_rules(body, phrases)
+    for phrase in phrases:
+        with pytest.raises(AssertionError):
+            assert_text_rules(body.replace(phrase, "", 1), phrases)
+
+
+def test_run_start_check_does_not_interrupt_route_list_r29():
+    text = read("commands/run.md")
+    assert re.search(r"for coordination:\n\n- With no argument", text)
+
+
+def test_home_has_no_unexplained_answer_proof_condition_r30():
+    assert "until answers are proven" not in home_text()
+
+
+def test_readme_gives_main_chat_and_status_their_own_heading_r30():
+    section = read("README.md").split("## Main chat and project status\n", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    assert "`/sousbot:home`" in section
+    assert "plain terminal" in section
+    assert "`sousbot status`" in section
 
 
 def test_start_check_precedes_proposals_and_interview_suggestions():
