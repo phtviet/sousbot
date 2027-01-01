@@ -79,6 +79,13 @@ This is the checklist both reviewers apply to each checkpoint.
     test that refuses the read, a folder listing included. Fail when the brief or a test
     covers only a missing or a damaged file. In brief 0013 a folder that could not be
     listed was read as empty in three tasks (#233, #234, #235).
+17. **Does the test of each guard rule fail when only that rule is taken out?** Pass when
+    the "done when" of each task that builds or changes a guard asks, for each rule, for a
+    test whose example no other rule blocks and, for a rule that is wording, for a test that
+    compares the whole sentence in its own section. Fail when a test could stay green
+    because another rule blocks the same example or the word stands elsewhere. In brief
+    0014 this was found in three tasks (#252, #254, #255), and each case was proved by
+    taking the rule out.
 
 The checklist grows from each close-out's retro, through the close-out PR.
 Propose additions for lessons from the run in that PR, which a person merges.

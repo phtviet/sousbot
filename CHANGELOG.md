@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.56 - 2027-01-02
+
+- Close out brief 0014, the guards, merges first, delivered in 0.1.55: the brief report,
+  the advisor's updated continuity notes and checklist item 17, which asks that the test
+  of a rule fails when only that rule is taken out.
+
 ## 0.1.55 - 2027-01-01
 
 - Clarify planner start checks, saved questions, hook execution, resumable stops,
