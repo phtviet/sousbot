@@ -1,6 +1,7 @@
 """Task-start gate integration, version 1. These tests own their records."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +14,39 @@ def command_start():
     with pytest.raises(SystemExit) as result:
         cli.main(["task", "start", "docs/briefs/0001-tasks.json", "a"])
     return result.value.code
+
+
+@pytest.mark.parametrize("text,reason", [
+    ("broken", "Expecting value"), ("", "Expecting value"),
+    ("[]", "expected an object"), ('{"tasks": []}', "tasks must be an object"),
+    ('{"tasks": {"other": []}}', "task other must be an object"),
+    ('{"tasks": {}}', "state read denied"),
+])
+def test_damaged_run_state_changes_nothing(project, monkeypatch, capsys, text, reason):
+    store = RunStore.for_brief(project, "0001")
+    store.state_path.parent.mkdir(parents=True, exist_ok=True)
+    store.state_path.write_text(text, encoding="utf-8")
+    before = {p.relative_to(project): p.read_bytes() for p in project.rglob("*") if p.is_file()}
+    if reason == "state read denied":
+        read = Path.read_text
+
+        def denied(path, *args, **kwargs):
+            if path == store.state_path:
+                raise PermissionError("state read denied")
+            return read(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", denied)
+    monkeypatch.chdir(project)
+    monkeypatch.setattr("sousbot.taskcmd.spawn_detached", lambda *a, **kw: pytest.fail("runner started"))
+    monkeypatch.setattr("sousbot.taskcmd.notify.sync", lambda *a, **kw: pytest.fail("notice attempted"))
+    monkeypatch.setattr("sousbot.taskcmd.claim", lambda *a: pytest.fail("claim attempted"))
+    assert command_start() == 1
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert len(output.splitlines()) == 1
+    assert "state.json" in output and reason in output
+    assert "Traceback" not in output
+    assert {p.relative_to(project): p.read_bytes() for p in project.rglob("*") if p.is_file()} == before
 
 
 @pytest.fixture(autouse=True)

@@ -41,7 +41,7 @@ from sousbot.events import parse_events_file
 from sousbot.init import COMMIT_FIRST, hook_active, origin_hook_problem
 from sousbot.state import RunStore, iso, now, parse_iso
 from sousbot.stoplist import SousbotConfig, read_config
-from sousbot.tasks import Task, TaskList, load_task_list
+from sousbot.tasks import Task, TaskList, TaskListError, load_task_list
 from sousbot.proctree import kill_tree, start_process, stop_process_tree
 from sousbot.worker import CodexWorker
 from sousbot.worktree import (
@@ -173,6 +173,27 @@ def start_task(
     fresh: bool = False,
     spawn: Callable[[TaskContext], int] = spawn_runner,
 ) -> Outcome:
+    context_error = None
+    try:
+        ctx = load_context(repo_root, tasks_path, task_id)
+    except TaskListError as exc:
+        # Keep setup refusals first when there is no valid task to start.
+        context_error = exc
+    else:
+        try:
+            data = json.loads(ctx.store.state_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("expected an object")
+            if not isinstance(data.get("tasks"), dict):
+                raise ValueError("tasks must be an object")
+            for name, task in data["tasks"].items():
+                if not isinstance(task, dict):
+                    raise ValueError(f"task {name} must be an object")
+        except FileNotFoundError:
+            pass  # A run with no state yet may start.
+        except (OSError, ValueError, UnicodeError, RecursionError) as exc:
+            reason = " ".join(str(exc).splitlines())
+            return Outcome(1, f"refused: {ctx.store.state_path}: {reason}")
     if not hook_active(repo_root):
         return Outcome(1, "refused: pre-push hook is not active; run sousbot init")
     problem = origin_hook_problem(repo_root)
@@ -189,7 +210,8 @@ def start_task(
         main_sha = gitops.check_local_main(repo_root)
     except gitops.GitError as exc:
         return Outcome(1, f"refused: {exc}")
-    ctx = load_context(repo_root, tasks_path, task_id)
+    if context_error is not None:
+        raise context_error
     deliver_by = time.monotonic() + notify.COMMAND_S
     notify.sync(ctx.store, deadline=deliver_by)
     try:

@@ -71,7 +71,7 @@ def read_real_use_boxes(repo_root: Path, slug: str | None = None) -> RealUseBoxe
         comments = github.api_list(f"repos/{slug}/issues/{match[1]}/comments")
         for comment in comments:
             brief = None
-            for line in comment.get("body", "").splitlines():
+            for line in (comment.get("body") or "").splitlines():
                 named = re.match(r"^Brief ([0-9]{4})\b", line)
                 if named and brief is None:
                     brief = named[1]
@@ -245,6 +245,9 @@ def _check_locked(repo_root: Path, brief: str, anyway: str | None,
     earlier = sorted(n for n in statuses if n < brief)
     last = earlier[-1] if earlier else None
     own = statuses.get(brief)
+    if any(n > brief for n in statuses):
+        highest = max(statuses)
+        reasons.append(f"brief {highest} is already on main; use next free number {int(highest) + 1:04d}")
     if own and own.closed:
         reasons.append(f"brief {brief} is already closed on main")
     if last and not statuses[last].closed:
@@ -253,7 +256,7 @@ def _check_locked(repo_root: Path, brief: str, anyway: str | None,
         sha = github.main_commit(slug)
         state, detail = github.ci_state(slug, sha)
         if state != "passed":
-            if listing_read and not earlier and detail == "no CI checks reported":
+            if listing_read and not (statuses.keys() - {brief}) and detail == "no CI checks reported":
                 notes.append("first brief: no CI checks reported on main")
             else:
                 reasons.append(f"CI on main: {detail or state}")

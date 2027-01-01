@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.54 - 2027-01-01
+
+- Refuse damaged or unreadable task state before fetching, posting or claiming a run.
+- Raise on denied handoff, reviewer-prompt and hook listings, and check source listings
+  against a documented exception list.
+- Refuse brief numbers below the highest on main, name the next free number, and
+  skip map-issue comments with missing or empty text.
+
 ## 0.1.53 - 2026-12-31
 
 - Recognise usage limits from failed turns and read local reset times, rejecting

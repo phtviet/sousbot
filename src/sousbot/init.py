@@ -138,6 +138,16 @@ def origin_hook_problem(root: Path) -> str | None:
     return None
 
 
+def _hook_files(directory: Path) -> list[Path]:
+    """List hooks without hiding a denied directory."""
+    try:
+        with os.scandir(directory) as entries:
+            paths = [Path(entry.path) for entry in entries]
+    except FileNotFoundError:
+        return []
+    return [p for p in paths if p.is_file() and not p.name.endswith(".sample")]
+
+
 def enable_hook(root: Path) -> bool:
     if hook_active(root):
         return True
@@ -150,8 +160,7 @@ def enable_hook(root: Path) -> bool:
     if not hooks_dir.is_absolute():
         hooks_dir = root / hooks_dir
     existing = sorted({str(p) for directory in (hooks_dir, target.parent)
-                       for p in directory.glob("*")
-                       if p.is_file() and not p.name.endswith(".sample")})
+                       for p in _hook_files(directory)})
     if configured.returncode == 0 or existing:
         print(f"Existing core.hooksPath: {configured.stdout.strip() or '(unset)'}; hooks: {existing}")
         print(f"Would install {target} and set core.hooksPath to .githooks; other hook folders would be disabled.")
