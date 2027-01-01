@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.55 - 2027-01-01
+
+- Clarify planner start checks, saved questions, hook execution, resumable stops,
+  usage-limit waits and the condition for starting before real-use confirmation.
+- Explain question background in the main chat, distinguish issue and comment
+  approval checks, and give project status its own README heading.
+- Check each wording requirement and removal of each start-check and saved-question
+  rule, and cover brief names that mention another brief's number.
+
 ## 0.1.54 - 2027-01-01
 
 - Refuse damaged or unreadable task state before fetching, posting or claiming a run.

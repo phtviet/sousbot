@@ -30,6 +30,10 @@ Read this file at each checkpoint, including questions not named above.
    and, for run evidence, `Run: .sousbot/runs/<run-id>` (the run folder).
    Use repo-relative paths inside those folders, with no `..` components.
    An interview round held before the brief is written has none.
+   The command refuses reserved copy names (case-insensitive): `checkpoint.md`,
+   the checkpoint file's own name, `run-log.jsonl`, `state-excerpt.md`,
+   `.review-codex.lock`, names starting with `triage` or `review-`, and
+   `issue-<digits>.md`. It also refuses two copies with the same name.
    The command copies the named brief, task list, run log and state excerpt into
    the checkpoint folder; missing or refused paths must be resolved before review.
 3. For subagent-only checkpoints (brief start, interview rounds, build questions and
@@ -93,12 +97,14 @@ If saving fails, resolve it before showing the question. Write both the JSON inp
 the text file inside the checkpoint folder under `.sousbot/planner/checkpoints/`.
 The text file holds everything the owner is shown in that message, the advisor's quoted
 summary included, and leaves out only the `## Planner verdict` section. Include the
-Review line and fixes too. Set `text_file` to that file's path and put the folder's name,
+Review line and fixes too. `text_file` is a path from the folder where the command runs.
+Set it to that file's path and put the folder's name,
 without a path, in `checkpoint`. Give the task's id in `task` when the question also
 goes to `sousbot task decide <id> <decision-file>`, so status shows it once.
 The input also gives `brief` (four digits), `title`, `answer_in`, `decisions` (each
 with `number`, `title`, `options_first`) and `still_open` (every earlier open decision's
-`<round>#<number>` reference). Keep these titles in the text; use an empty list if none remain.
+`<round>#<number>` reference). Keep the decisions' titles in the text;
+`still_open` is an empty list if none remain.
 For an options-first decision, set `options_first` to true and give no recommendation
 in the saved text. When the owner answers, close each decision the reply settles, and
 only those: `sousbot question close <round>#<decision> --as answered --note <text>`.

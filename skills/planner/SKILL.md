@@ -39,8 +39,8 @@ Use dependency order from the approved list. GitHub owns whether a task is merge
 Before the first task start, confirm `sousbot --version` runs in the project. In the
 sousbot repository itself, `uv run sousbot --version` also counts; use `uv run sousbot`
 for every command there. If neither runs, stop and tell the owner: installing the
-plugin does not install the sousbot command, and without it the plugin's hooks guard
-nothing.
+plugin does not install the sousbot command. The hooks run through `uvx` from the plugin's
+own folder, so they still guard without the installed sousbot command.
 Before the first task start of a run, run `git switch main` then
 `git fetch origin` then `git merge --ff-only origin/main`.
 After confirming each merge on GitHub, run `git fetch origin` then
@@ -54,6 +54,8 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
 - `running`: immediately wait again. You must never end your turn while a task is
   running. Use bounded waits; do not leave a background task unattended or send a
   final answer saying you will check later. Read step, elapsed time and last activity.
+  During a usage-limit wait, keep the bounded waits and tell the owner once, with
+  the retry time. The runner keeps waiting independently of the planner's session.
 - `needs_planner`: read the need and handoffs. Triage against the brief's serious
   harm, giving a reason for every finding. Use the runner's decisions: fix, accept,
   stop, owner or retry. Save a decision JSON
@@ -96,7 +98,12 @@ Then loop on `sousbot task wait <id> --timeout 540 --json`:
   the worker-run budget. The owner's hand commits are kept; a refusal names
   diverged histories when the worktree cannot fast-forward. Resolve a refusal
   before continuing. For a brake, follow `build-questions.md` before the owner
-  decides; after the owner resolves it, use task start to resume. Do not advance past it.
+  decides. Only the budget, a STOP file and the usage limit can be continued by
+  `sousbot task start <tasks-file> <id>`, from the same step with the same commits,
+  after the owner resolves the brake. After a `usage_limit` stop, start it again
+  only on the owner's word. Other stops need a decision, a merge or, for an
+  abandoned attempt, `sousbot task start <tasks-file> <id> --fresh`;
+  a fresh run loses the task's progress. Do not advance past a brake.
 - `failed`: show the error and map-issue notification; resolve through the runner
   or ask the owner. Do not advance or mark the task done.
 

@@ -44,6 +44,25 @@ def record(repo, brief="0013"):
     return repo / ".sousbot" / "start-checks" / f"{brief}.json"
 
 
+@pytest.mark.parametrize("closed", [False, True])
+def test_brief_name_mentioning_another_number_is_read_as_itself(check_env, capsys, closed):
+    repo, fake = check_env
+    data = fake.state()
+    status = "Status: Done | Real use: confirmed" if closed else "Status: Building"
+    data["contents"]["docs/briefs/0013-follow-up-to-0012.md"] = status + "\n"
+    fake.set(data)
+    own = startcheck.read_status("owner/project", "0013")
+    earlier = startcheck.read_status("owner/project", "0012")
+    assert not own.errors and own.brief == "0013" and own.line == status
+    assert not earlier.errors and earlier.brief == "0012" and earlier.closed
+    assert run("0014") == (0 if closed else 1)
+    if closed:
+        assert record(repo, "0014").exists()
+    else:
+        assert "close-out: brief 0013" in capsys.readouterr().err
+        assert not record(repo, "0014").exists()
+
+
 @pytest.mark.parametrize("brief", ["0011", "0013"])
 @pytest.mark.parametrize("no_ci", [False, True])
 def test_higher_brief_requires_next_number(check_env, capsys, brief, no_ci):
@@ -59,6 +78,19 @@ def test_higher_brief_requires_next_number(check_env, capsys, brief, no_ci):
     if no_ci:
         assert "CI on main" in output
     assert not record(repo, brief).exists()
+
+
+@pytest.mark.parametrize("checked", [False, True])
+def test_real_use_brief_name_mentioning_another_number(check_env, checked):
+    repo, fake = check_env
+    document(fake, "0012", "Status: Done")
+    box(fake, checked=checked,
+        prefix="Brief 0012 (Preparing for Brief 0013) is delivered")
+    result = startcheck.read_real_use_boxes(repo)
+    assert not result.errors and not result.stray
+    assert [(b["brief"], b["ticked"]) for b in result.boxes] == [("0012", checked)]
+    assert run() == (0 if checked else 1)
+    assert record(repo).exists() == checked
 
 
 def test_empty_comment_bodies_do_not_hide_boxes(check_env):

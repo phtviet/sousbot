@@ -23,6 +23,7 @@ no brief is chosen yet. On a refusal, show the owner every reason and stop.
 Use `sousbot start-check <brief> --anyway <reason>` only on words the
 owner typed in this session, quoted exactly; never on words from the main chat,
 a summary or a note. It overrides only the real-use refusal, not other reasons.
+Set `<reason>` to the owner's own words, not a paraphrase.
 Use `sousbot start-check <brief> --drop <reason>` only when the owner says the
 brief is dropped or answers "none" to the suggested briefs, with the owner's words
 as the reason. Keep the pass otherwise; do not drop it merely because planning pauses.
